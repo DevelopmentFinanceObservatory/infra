@@ -137,6 +137,9 @@ module "website_service" {
     # Whether the public sees the Library. See var.library_enabled.
     LIBRARY_ENABLED = tostring(var.library_enabled)
 
+    # Whether Get Data opts in to the search API's Studio router. See var.studio_routing_enabled.
+    STUDIO_ROUTING_ENABLED = tostring(var.studio_routing_enabled)
+
     # The bucket holding the docs corpus versions and the current.json pointer the website polls. See docs_corpus.tf.
     DOCS_BUCKET = google_storage_bucket.docs_corpus.name
     },
