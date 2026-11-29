@@ -142,6 +142,9 @@ module "website_service" {
 
     # Whether Get Data opts in to the search API's Studio router. See var.studio_routing_enabled.
     STUDIO_ROUTING_ENABLED = tostring(var.studio_routing_enabled)
+
+    # Whether `/studio?studio=prompt` serves the Prompt layout. See var.studio_prompt_enabled.
+    STUDIO_PROMPT_ENABLED = tostring(var.studio_prompt_enabled)
     },
     # Set only behind a proxy chain. Omitted when null, so the app keeps its default of 0. See var.trusted_proxy_hops.
     var.trusted_proxy_hops == null ? {} : { TRUSTED_PROXY_HOPS = tostring(var.trusted_proxy_hops) },

@@ -72,6 +72,9 @@ library_enabled = false
 # Whether Get Data moves questions that need analysis into Studio. True only while this environment's search API serves studio_routing.
 studio_routing_enabled = true
 
+# Whether /studio?studio=prompt serves the Prompt layout. True only while this environment's Studio harness serves the Prompt layout's fields.
+studio_prompt_enabled = false
+
 # Version of dfo-prod-website-api-key-tag-secrets that the service mounts. A rotation sets this to each new version in turn. See README, "API key tag secrets".
 api_key_tag_secrets_version = "1"
 
