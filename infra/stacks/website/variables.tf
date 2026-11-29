@@ -113,6 +113,12 @@ variable "studio_routing_enabled" {
   default     = false
 }
 
+variable "studio_prompt_enabled" {
+  description = "Whether a visitor who opens `/studio?studio=prompt` gets Studio's Prompt layout, set as STUDIO_PROMPT_ENABLED. While false every visitor gets today's layout. The Prompt layout sends `hold_removals` and other fields that the Studio harness refuses with 422 until it serves them, so set this true only where that harness is live."
+  type        = bool
+  default     = false
+}
+
 variable "datasets_pin_principal_secret_id" {
   description = "Secret Manager id of the datasets pin principal secret. Copied from the `apis` stack's `google_secret_manager_secret.datasets_pin_principal.secret_id`. A plain value keeps this stack's plan independent of whether the `apis` stack has created the secret yet, which a `data \"google_secret_manager_secret\"` lookup would not. See README."
   type        = string
