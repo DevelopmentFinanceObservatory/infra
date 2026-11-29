@@ -52,6 +52,12 @@ data "google_secret_manager_secret" "langfuse_secret_key" {
   secret_id = "${var.namespace}-langfuse-secret-key"
 }
 
+# TypeSafe's API key for the Jev calls that rank the public MCP's Next: lines,
+# created by hand like the Gemini key and only referenced here.
+data "google_secret_manager_secret" "typesafe" {
+  secret_id = "${var.namespace}-ai-typesafe-api-key"
+}
+
 locals {
   # Langfuse Cloud EU, the region the Langfuse keys above belong to.
   langfuse_base_url = "https://cloud.langfuse.com"
@@ -82,6 +88,7 @@ module "ai_service" {
     # Both Langfuse mounts read `latest`; see the `ai` stack README's "Langfuse tracing" section.
     LANGFUSE_PUBLIC_KEY = { secret_id = data.google_secret_manager_secret.langfuse_public_key.secret_id }
     LANGFUSE_SECRET_KEY = { secret_id = data.google_secret_manager_secret.langfuse_secret_key.secret_id }
+    DFO_JEV_API_KEY     = { secret_id = data.google_secret_manager_secret.typesafe.secret_id }
     # No version pin, unlike the two below: this stack doesn't own the
     # version resource, so this mount always reads whatever the `apis` stack
     # most recently rotated to. A rotation there reaches this service only
