@@ -94,6 +94,12 @@ data "google_service_account" "apis_deployer" {
   account_id = "dfo-apis-deployer@${var.project_id}.iam.gserviceaccount.com"
 }
 
+# The dfo-ai CI deployer executes the maintenance Job's `list-frame-references`
+# before a deploy (datasets_maintenance_job.tf).
+data "google_service_account" "ai_deployer" {
+  account_id = "dfo-ai-deployer@${var.project_id}.iam.gserviceaccount.com"
+}
+
 locals {
   # The website origin and the dataset-link flag every process that renders
   # a dataset bundle reads: the apis service, the datasets worker

@@ -164,7 +164,8 @@ secret WIF_SA foundation $1_deployer_service_account"
     ai)
         printf '%s\n' \
             "var AR_REPO foundation artifact_registry_datacommons_repository_id" \
-            "var SERVICE_AI ai service_name"
+            "var SERVICE_AI ai service_name" \
+            "var JOB_DATASETS_MAINTENANCE apis datasets_maintenance_job_name"
         [ "$2" = dfo-prod ] && printf '%s\n' "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name"
         ;;
     apis)
