@@ -140,9 +140,68 @@ resource "google_service_account_iam_member" "graph_release_job_deployer_act_as"
 # ─────────────────────────────────────────────────────────────────────────────
 
 variable "graph_release_bootstrap_image" {
-  description = "Overrides the image the graph release Job is created with. The deploy pipeline replaces it per execution; null (the default) bootstraps from local.live_apis_image, the tag the apis service is currently running."
+  description = "Overrides the image both the scheduled and the candidate graph release Job are created with. The deploy pipeline replaces it per execution; null (the default) bootstraps from local.live_apis_image, the tag the apis service is currently running."
   type        = string
   default     = null
+}
+
+# The scheduled Job and the candidate Job below run one definition, held in
+# this local, so the candidate builds exactly what the scheduled Job would on
+# the image the deploy hands it. `lifecycle` and `depends_on` cannot come from
+# a local, so each Job repeats them.
+locals {
+  graph_release_job = {
+    # No retry. The Scheduler polls every 2 minutes and the job's lease
+    # keeps overlapping executions from both building, so a retry only
+    # delays the poll that would have started the next attempt.
+    max_retries = 0
+
+    # Equal to the lease ttl in dfo-apis's graph_release.job. A lease
+    # lapses after that long because Cloud Run has killed the run holding
+    # it by then, and the job has no renewal, so the two values move
+    # together.
+    timeout = "1800s"
+
+    image   = coalesce(var.graph_release_bootstrap_image, local.live_apis_image)
+    command = ["python"]
+    args    = ["-m", "graph_release.job"]
+
+    limits = {
+      cpu    = "2"
+      memory = "8Gi"
+    }
+
+    service_account = google_service_account.graph_release_job.email
+
+    # The same private path the service and the migrate Job use; the mixer
+    # sits on a public address, reached over the default route.
+    vpc_network    = module.psc_network.network_id
+    vpc_subnetwork = module.psc_network.subnetwork_id
+    vpc_egress     = "PRIVATE_RANGES_ONLY"
+
+    # The list order matches the scheduled Job's existing env order.
+    # Reordering it plans an in-place update.
+    env = [
+      { name = "GRAPH_RELEASE_URI", value = "gs://${google_storage_bucket.graph_release.name}/" },
+      { name = "GRAPH_RELEASE_SPANNER_PROJECT", value = var.project_id },
+      { name = "GRAPH_RELEASE_SPANNER_INSTANCE", value = var.dc_spanner_instance_id },
+      { name = "GRAPH_RELEASE_SPANNER_DATABASE", value = var.dc_spanner_database_id },
+      { name = "DATACOMMONS_SERVICE_NAME", value = "projects/${var.project_id}/locations/${var.region}/services/${var.datacommons_service_name}" },
+      # Our mixer and its SDMX API, which the gate reads. The dev graph
+      # serves reads anonymously, so DATASETS_GRAPH_TOKEN stays unset, as on
+      # the apis service.
+      { name = "DATASETS_GRAPH_BASE_URL", value = var.datasets_graph_base_url },
+      { name = "DATASETS_SDMX_BASE_URL", value = var.datasets_sdmx_base_url },
+      # The builder starts one search catalogue execution after each
+      # publish, through the Cloud Run Admin API. It does so whenever the
+      # variable is set, whatever graph_release_coverage says: without the
+      # flag the execution finds an unchanged build key and exits. Both Jobs
+      # name the scheduled search catalogue Job, which writes the root the
+      # serving image reads.
+      { name = "SEARCH_CATALOGUE_JOB_NAME", value = "projects/${var.project_id}/locations/${var.region}/jobs/${google_cloud_run_v2_job.search_catalogue.name}" },
+      { name = "SPANNER_DISABLE_BUILTIN_METRICS", value = "true" },
+    ]
+  }
 }
 
 resource "google_cloud_run_v2_job" "graph_release" {
@@ -154,92 +213,34 @@ resource "google_cloud_run_v2_job" "graph_release" {
 
   template {
     template {
-      service_account = google_service_account.graph_release_job.email
-
-      # No retry. The Scheduler polls every 2 minutes and the job's lease
-      # keeps overlapping executions from both building, so a retry only
-      # delays the poll that would have started the next attempt.
-      max_retries = 0
-
-      # Equal to the lease ttl in dfo-apis's graph_release.job. A lease
-      # lapses after that long because Cloud Run has killed the run holding
-      # it by then, and the job has no renewal, so the two values move
-      # together.
-      timeout = "1800s"
+      service_account = local.graph_release_job.service_account
+      max_retries     = local.graph_release_job.max_retries
+      timeout         = local.graph_release_job.timeout
 
       containers {
-        image   = coalesce(var.graph_release_bootstrap_image, local.live_apis_image)
-        command = ["python"]
-        args    = ["-m", "graph_release.job"]
+        image   = local.graph_release_job.image
+        command = local.graph_release_job.command
+        args    = local.graph_release_job.args
 
         resources {
-          limits = {
-            cpu    = "2"
-            memory = "8Gi"
+          limits = local.graph_release_job.limits
+        }
+
+        dynamic "env" {
+          for_each = local.graph_release_job.env
+          content {
+            name  = env.value.name
+            value = env.value.value
           }
-        }
-
-        env {
-          name  = "GRAPH_RELEASE_URI"
-          value = "gs://${google_storage_bucket.graph_release.name}/"
-        }
-
-        env {
-          name  = "GRAPH_RELEASE_SPANNER_PROJECT"
-          value = var.project_id
-        }
-
-        env {
-          name  = "GRAPH_RELEASE_SPANNER_INSTANCE"
-          value = var.dc_spanner_instance_id
-        }
-
-        env {
-          name  = "GRAPH_RELEASE_SPANNER_DATABASE"
-          value = var.dc_spanner_database_id
-        }
-
-        env {
-          name  = "DATACOMMONS_SERVICE_NAME"
-          value = "projects/${var.project_id}/locations/${var.region}/services/${var.datacommons_service_name}"
-        }
-
-        # Our mixer and its SDMX API, which the gate reads. The dev graph
-        # serves reads anonymously, so DATASETS_GRAPH_TOKEN stays unset, as on
-        # the apis service.
-        env {
-          name  = "DATASETS_GRAPH_BASE_URL"
-          value = var.datasets_graph_base_url
-        }
-
-        env {
-          name  = "DATASETS_SDMX_BASE_URL"
-          value = var.datasets_sdmx_base_url
-        }
-
-        # The builder starts one search catalogue execution after each
-        # publish, through the Cloud Run Admin API. It does so whenever the
-        # variable is set, whatever graph_release_coverage says: without the
-        # flag the execution finds an unchanged build key and exits.
-        env {
-          name  = "SEARCH_CATALOGUE_JOB_NAME"
-          value = "projects/${var.project_id}/locations/${var.region}/jobs/${google_cloud_run_v2_job.search_catalogue.name}"
-        }
-
-        env {
-          name  = "SPANNER_DISABLE_BUILTIN_METRICS"
-          value = "true"
         }
       }
 
-      # The same private path the service and the migrate Job use; the mixer
-      # sits on a public address, reached over the default route.
       vpc_access {
         network_interfaces {
-          network    = module.psc_network.network_id
-          subnetwork = module.psc_network.subnetwork_id
+          network    = local.graph_release_job.vpc_network
+          subnetwork = local.graph_release_job.vpc_subnetwork
         }
-        egress = "PRIVATE_RANGES_ONLY"
+        egress = local.graph_release_job.vpc_egress
       }
     }
   }
@@ -277,8 +278,86 @@ resource "google_cloud_run_v2_job_iam_member" "graph_release_job_catalogue_invok
 }
 
 output "graph_release_job_name" {
-  description = "Name of the graph release Job. The deploy workflow runs `gcloud run jobs update --image` against it before it deploys the datasets worker and the apis service."
+  description = "Name of the scheduled graph release Job. The deploy workflow moves it to the new image with `gcloud run jobs update --image` after traffic moves, so its scheduled ticks publish the format the serving image reads."
   value       = google_cloud_run_v2_job.graph_release.name
+}
+
+# The candidate Job has no Scheduler trigger and no alerting. dfo-apis's
+# deploy moves it to the new image and runs it (verify, build, verify) before
+# traffic moves, so a release format change is built and checked on the image
+# that will serve it while the scheduled Job stays on the serving image and
+# keeps publishing the format the serving revisions read. The deploy moves the
+# scheduled Job to the new image after the traffic move. It runs as the
+# scheduled Job's service account, so it holds every grant above: the bucket,
+# the Spanner database, the DC service and the search catalogue invoker. The
+# alert filters below name the scheduled Job exactly, so a candidate
+# execution neither alerts nor counts as a heartbeat.
+resource "google_cloud_run_v2_job" "graph_release_candidate" {
+  name     = "${var.namespace}-graph-release-candidate"
+  location = var.region
+  project  = var.project_id
+
+  deletion_protection = var.stateless_deletion_protection
+
+  template {
+    template {
+      service_account = local.graph_release_job.service_account
+      max_retries     = local.graph_release_job.max_retries
+      timeout         = local.graph_release_job.timeout
+
+      containers {
+        image   = local.graph_release_job.image
+        command = local.graph_release_job.command
+        args    = local.graph_release_job.args
+
+        resources {
+          limits = local.graph_release_job.limits
+        }
+
+        dynamic "env" {
+          for_each = local.graph_release_job.env
+          content {
+            name  = env.value.name
+            value = env.value.value
+          }
+        }
+      }
+
+      vpc_access {
+        network_interfaces {
+          network    = local.graph_release_job.vpc_network
+          subnetwork = local.graph_release_job.vpc_subnetwork
+        }
+        egress = local.graph_release_job.vpc_egress
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+      client,
+      client_version,
+    ]
+  }
+
+  depends_on = [
+    google_spanner_database_iam_member.graph_release_job_spanner_reader,
+    google_storage_bucket_iam_member.graph_release_job_object_user,
+  ]
+}
+
+resource "google_cloud_run_v2_job_iam_member" "graph_release_candidate_deployer_run_developer" {
+  project  = google_cloud_run_v2_job.graph_release_candidate.project
+  location = google_cloud_run_v2_job.graph_release_candidate.location
+  name     = google_cloud_run_v2_job.graph_release_candidate.name
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${data.google_service_account.apis_deployer.email}"
+}
+
+output "graph_release_candidate_job_name" {
+  description = "Name of the unscheduled graph release candidate Job. The deploy workflow points it at the new image and runs a verify, a build and a verify execution against it before the datasets worker moves and before traffic moves."
+  value       = google_cloud_run_v2_job.graph_release_candidate.name
 }
 
 # ─────────────────────────────────────────────────────────────────────────────

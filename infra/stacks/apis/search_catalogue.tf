@@ -112,9 +112,84 @@ resource "google_service_account_iam_member" "search_catalogue_job_deployer_act_
 # ─────────────────────────────────────────────────────────────────────────────
 
 variable "search_catalogue_bootstrap_image" {
-  description = "Overrides the image the search catalogue Job is created with. The deploy pipeline replaces it per execution; null (the default) bootstraps from local.live_apis_image, the tag the apis service is currently running."
+  description = "Overrides the image both the scheduled and the candidate search catalogue Job are created with. The deploy pipeline replaces it per execution; null (the default) bootstraps from local.live_apis_image, the tag the apis service is currently running."
   type        = string
   default     = null
+}
+
+# The scheduled Job and the candidate Job below run one definition, held in
+# this local, so the candidate builds exactly what the scheduled Job would on
+# the image the deploy hands it. `lifecycle` and `depends_on` cannot come from
+# a local, so each Job repeats them, and the GEMINI_API_KEY secret reference,
+# which a plain name and value cannot carry, follows `env` in each.
+locals {
+  search_catalogue_job = {
+    # No retry. A failed build waits for the next start: a publish, a
+    # deploy, or the Scheduler tick while var.search_catalogue_tick is
+    # true.
+    max_retries = 0
+
+    # Equal to _MAX_RUN_SECONDS in dfo-apis's search.catalogue.job, which
+    # it also uses as the grace before pruning old builds. The lease is
+    # separate: it lapses LEASE_TTL_SECONDS (600) after it is taken, and
+    # a run that meets a held lease waits up to one lease for it, so the
+    # timeout leaves a waiting run time to load, build and publish. A
+    # build takes about 90 seconds.
+    timeout = "1800s"
+
+    image   = coalesce(var.search_catalogue_bootstrap_image, local.live_apis_image)
+    command = ["python"]
+    args    = ["-m", "search.catalogue.job"]
+
+    # A build peaks near 1.2 GB resident. It loads the coverage index and
+    # the origin catalogue the apis service holds, so the limits match
+    # the service's and grow with the same data. One CPU suffices because
+    # the run waits on Gemini and the graph.
+    limits = {
+      cpu    = "1"
+      memory = "4Gi"
+    }
+
+    service_account = google_service_account.search_catalogue_job.email
+
+    # The same private path the service and the migrate Job use; the graph,
+    # Gemini and GCS sit on public addresses, reached over the default
+    # route.
+    vpc_network    = module.psc_network.network_id
+    vpc_subnetwork = module.psc_network.subnetwork_id
+    vpc_egress     = "PRIVATE_RANGES_ONLY"
+
+    # The list order matches the scheduled Job's existing env order.
+    # Reordering it plans an in-place update.
+    env = concat(
+      [
+        { name = "SEARCH_CATALOGUE_URI", value = "gs://${google_storage_bucket.search_catalogue.name}/" },
+        { name = "ORIGIN_CATALOGUE_URI", value = "gs://${google_storage_bucket.origin_catalogue.name}/" },
+      ],
+      # The release graph_release.tf's builder publishes: the job keys its
+      # build on the release id and reads the code index and coverage from
+      # the release.
+      var.graph_release_coverage ? [
+        { name = "GRAPH_RELEASE_URI", value = "gs://${google_storage_bucket.graph_release.name}/" },
+        { name = "GRAPH_RELEASE_COVERAGE", value = "1" },
+      ] : [],
+      # The job builds from held_family and member walks, so it reads the
+      # origin catalogue from the same release the service does.
+      var.graph_release_origin ? [
+        { name = "GRAPH_RELEASE_ORIGIN", value = "1" },
+      ] : [],
+      # The engine settings main.tf gives the apis service, so a build
+      # checks each example against the engine users' requests reach.
+      # SEARCH_GRAPH_TOKEN stays unset, as README.md explains for the
+      # service. The job builds its graph client with an unknown
+      # generation, so it takes no DFO_GRAPH_GENERATION_SERVICE.
+      [
+        { name = "SEARCH_GRAPH_BASE", value = var.search_graph_base },
+        { name = "SEARCH_ENGINE_MODEL", value = var.search_engine_model },
+        { name = "UN_GRAPH_BASE_URL", value = var.un_graph_base_url },
+      ],
+    )
+  }
 }
 
 resource "google_cloud_run_v2_job" "search_catalogue" {
@@ -126,94 +201,25 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
 
   template {
     template {
-      service_account = google_service_account.search_catalogue_job.email
-
-      # No retry. A failed build waits for the next start: a publish, a
-      # deploy, or the Scheduler tick while var.search_catalogue_tick is
-      # true.
-      max_retries = 0
-
-      # Equal to _MAX_RUN_SECONDS in dfo-apis's search.catalogue.job, which
-      # it also uses as the grace before pruning old builds. The lease is
-      # separate: it lapses LEASE_TTL_SECONDS (600) after it is taken, and
-      # a run that meets a held lease waits up to one lease for it, so the
-      # timeout leaves a waiting run time to load, build and publish. A
-      # build takes about 90 seconds.
-      timeout = "1800s"
+      service_account = local.search_catalogue_job.service_account
+      max_retries     = local.search_catalogue_job.max_retries
+      timeout         = local.search_catalogue_job.timeout
 
       containers {
-        image   = coalesce(var.search_catalogue_bootstrap_image, local.live_apis_image)
-        command = ["python"]
-        args    = ["-m", "search.catalogue.job"]
+        image   = local.search_catalogue_job.image
+        command = local.search_catalogue_job.command
+        args    = local.search_catalogue_job.args
 
-        # A build peaks near 1.2 GB resident. It loads the coverage index and
-        # the origin catalogue the apis service holds, so the limits match
-        # the service's and grow with the same data. One CPU suffices because
-        # the run waits on Gemini and the graph.
         resources {
-          limits = {
-            cpu    = "1"
-            memory = "4Gi"
-          }
-        }
-
-        env {
-          name  = "SEARCH_CATALOGUE_URI"
-          value = "gs://${google_storage_bucket.search_catalogue.name}/"
-        }
-
-        env {
-          name  = "ORIGIN_CATALOGUE_URI"
-          value = "gs://${google_storage_bucket.origin_catalogue.name}/"
-        }
-
-        # The release graph_release.tf's builder publishes: the job keys its
-        # build on the release id and reads the code index and coverage from
-        # the release.
-        dynamic "env" {
-          for_each = var.graph_release_coverage ? [1] : []
-          content {
-            name  = "GRAPH_RELEASE_URI"
-            value = "gs://${google_storage_bucket.graph_release.name}/"
-          }
+          limits = local.search_catalogue_job.limits
         }
 
         dynamic "env" {
-          for_each = var.graph_release_coverage ? [1] : []
+          for_each = local.search_catalogue_job.env
           content {
-            name  = "GRAPH_RELEASE_COVERAGE"
-            value = "1"
+            name  = env.value.name
+            value = env.value.value
           }
-        }
-
-        # The job builds from held_family and member walks, so it reads the
-        # origin catalogue from the same release the service does.
-        dynamic "env" {
-          for_each = var.graph_release_origin ? [1] : []
-          content {
-            name  = "GRAPH_RELEASE_ORIGIN"
-            value = "1"
-          }
-        }
-
-        # The engine settings main.tf gives the apis service, so a build
-        # checks each example against the engine users' requests reach.
-        # SEARCH_GRAPH_TOKEN stays unset, as README.md explains for the
-        # service. The job builds its graph client with an unknown
-        # generation, so it takes no DFO_GRAPH_GENERATION_SERVICE.
-        env {
-          name  = "SEARCH_GRAPH_BASE"
-          value = var.search_graph_base
-        }
-
-        env {
-          name  = "SEARCH_ENGINE_MODEL"
-          value = var.search_engine_model
-        }
-
-        env {
-          name  = "UN_GRAPH_BASE_URL"
-          value = var.un_graph_base_url
         }
 
         env {
@@ -227,15 +233,12 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
         }
       }
 
-      # The same private path the service and the migrate Job use; the graph,
-      # Gemini and GCS sit on public addresses, reached over the default
-      # route.
       vpc_access {
         network_interfaces {
-          network    = module.psc_network.network_id
-          subnetwork = module.psc_network.subnetwork_id
+          network    = local.search_catalogue_job.vpc_network
+          subnetwork = local.search_catalogue_job.vpc_subnetwork
         }
-        egress = "PRIVATE_RANGES_ONLY"
+        egress = local.search_catalogue_job.vpc_egress
       }
     }
   }
@@ -264,8 +267,97 @@ resource "google_cloud_run_v2_job_iam_member" "search_catalogue_deployer_run_dev
 }
 
 output "search_catalogue_job_name" {
-  description = "Name of the search catalogue Job. The deploy workflow runs `gcloud run jobs update --image` against it with each new dfo-apis image."
+  description = "Name of the scheduled search catalogue Job. The deploy workflow moves it to the new image with `gcloud run jobs update --image` after traffic moves, so its runs refresh the format root the serving image reads."
   value       = google_cloud_run_v2_job.search_catalogue.name
+}
+
+# The candidate Job has no Scheduler trigger and no alerting, and the graph
+# release builder does not start it. dfo-apis's deploy moves it to the new
+# image and runs it (build, verify) before traffic moves, so a catalogue
+# format change is built and checked on the image that will serve it while
+# the scheduled Job stays on the serving image. The deploy moves the
+# scheduled Job to the new image after the traffic move. It runs as the
+# scheduled Job's service account, so it holds every grant above: its bucket,
+# the origin catalogue and graph release buckets and the Gemini secret. The
+# alert filters below name the scheduled Job exactly, so a candidate
+# execution neither alerts nor counts as a heartbeat.
+resource "google_cloud_run_v2_job" "search_catalogue_candidate" {
+  name     = "${var.namespace}-search-catalogue-candidate"
+  location = var.region
+  project  = var.project_id
+
+  deletion_protection = var.stateless_deletion_protection
+
+  template {
+    template {
+      service_account = local.search_catalogue_job.service_account
+      max_retries     = local.search_catalogue_job.max_retries
+      timeout         = local.search_catalogue_job.timeout
+
+      containers {
+        image   = local.search_catalogue_job.image
+        command = local.search_catalogue_job.command
+        args    = local.search_catalogue_job.args
+
+        resources {
+          limits = local.search_catalogue_job.limits
+        }
+
+        dynamic "env" {
+          for_each = local.search_catalogue_job.env
+          content {
+            name  = env.value.name
+            value = env.value.value
+          }
+        }
+
+        env {
+          name = "GEMINI_API_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = data.google_secret_manager_secret.search_catalogue_gemini.secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+
+      vpc_access {
+        network_interfaces {
+          network    = local.search_catalogue_job.vpc_network
+          subnetwork = local.search_catalogue_job.vpc_subnetwork
+        }
+        egress = local.search_catalogue_job.vpc_egress
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+      client,
+      client_version,
+    ]
+  }
+
+  depends_on = [
+    google_secret_manager_secret_iam_member.search_catalogue_job_gemini_accessor,
+    google_storage_bucket_iam_member.search_catalogue_job_object_user,
+    google_storage_bucket_iam_member.search_catalogue_job_origin_catalogue_viewer,
+  ]
+}
+
+resource "google_cloud_run_v2_job_iam_member" "search_catalogue_candidate_deployer_run_developer" {
+  project  = google_cloud_run_v2_job.search_catalogue_candidate.project
+  location = google_cloud_run_v2_job.search_catalogue_candidate.location
+  name     = google_cloud_run_v2_job.search_catalogue_candidate.name
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${data.google_service_account.apis_deployer.email}"
+}
+
+output "search_catalogue_candidate_job_name" {
+  description = "Name of the unscheduled search catalogue candidate Job. The deploy workflow points it at the new image and runs a build and a verify execution against it before the datasets worker moves and before traffic moves."
+  value       = google_cloud_run_v2_job.search_catalogue_candidate.name
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
