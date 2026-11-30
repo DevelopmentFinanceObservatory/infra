@@ -111,6 +111,10 @@ After a rollout, `curl <service-url>/status/telemetry` returns `{"telemetry": "l
 
 A rejected key pair leaves the state `langfuse`. The harness's startup credentials check logs a warning. Traces are accepted once the secret holds a valid pair and the service is rolled. They appear in the Langfuse project under the environment `dfo-dev-ai`.
 
+## Jev key
+
+The harness ranks the public MCP's `Next:` lines with Jev when `DFO_JEV_API_KEY` is set, and falls back to an unranked line when it is unset or Jev fails. This stack mounts it from the `dfo-dev-ai-typesafe-api-key` Secret Manager secret, which is not terraform-managed and is referenced through a `data "google_secret_manager_secret"` source like the Gemini key. It is a separate key from the `apis` stack's `dfo-dev-typesafe-api-key`, so the two services' usage and rotation stay apart. The module grants the runtime service account `roles/secretmanager.secretAccessor` on it. The mount reads `latest`, so a rotated key reaches the service on its next rollout.
+
 ## Langfuse export
 
 `langfuse_export.tf` builds the Cloud Run Job `<namespace>-langfuse-export`, which runs `python -m harness.langfuse_export` from the dfo-ai image every hour and loads Langfuse observation rows into the BigQuery dataset `langfuse_export` (EU multi-region). Each run replaces one partition per UTC day, from the latest loaded day minus one through today, and an empty table backfills from 2026-10-05. The job creates its own `observations` table; Terraform owns the dataset and its grants only. The dfo-ai repo's `deploy/README.md` describes the job's settings and its `--check-day` mode.
