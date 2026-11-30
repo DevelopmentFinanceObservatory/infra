@@ -68,24 +68,44 @@ resource "google_sql_user" "datasets_reference_gate" {
   deletion_policy = "ABANDON"
 }
 
-# The read-only database role. Postgres's predefined pg_read_all_data grants
-# SELECT on every table and USAGE on every schema, and nothing that writes,
-# so the Job reads the `datasets` and `presentation` schemas without a role
-# of dfo-apis's migrations. It reaches only the databases it may CONNECT to:
-# the two below, since the `dcp` stack revokes PUBLIC's CONNECT on both.
-# The script runs as dfo-infra-applier, whose cloudsqlsuperuser membership
-# lets it grant the predefined role; its first run either grants or fails
-# with a permission error.
+locals {
+  # The role dfo-apis's migrations grant the gate's reads to: dataset_store's
+  # 0053_reference_gate_reader.sql grants SELECT on the nine `datasets` tables
+  # the gate reads, and presentation_store's 0021_reference_gate_reader.sql
+  # the five `presentation` tables, each with USAGE on its schema. One name in
+  # every tier, so the migrations need no templating. Roles are instance-wide
+  # in Postgres, and both databases sit on the one platform instance.
+  datasets_reference_gate_reader_role = "reference_gate_reader"
+}
+
+# Creates the read-only role and makes the gate's IAM user a member, as
+# website/event_export.tf does for its exporter. Every privilege sits on the
+# role: CONNECT on both databases here, and USAGE and SELECT from dfo-apis's
+# migrations, which own the schemas and tables. Those migrations fail while
+# the role is missing, so this stack applies before an apis release carrying
+# them. The `dcp` stack revokes PUBLIC's CONNECT on both databases, so the
+# role's CONNECT is the user's only way in. Postgres has no CREATE ROLE IF NOT
+# EXISTS, so the DO block keeps a re-run from failing. The script connects to
+# `postgres`, as runtime_connect does, since roles and pg_database are shared
+# catalogs. The applier creates the role, and Postgres 16 and later give a
+# CREATEROLE creator ADMIN OPTION on it, which the GRANT to the user needs.
 resource "google_sql_provision_script" "datasets_reference_gate_read" {
   project     = var.project_id
   instance    = var.platform_postgres_instance_name
   database    = "postgres"
-  description = "Grants the reference gate's IAM user CONNECT on the datasets and presentation databases and pg_read_all_data."
+  description = "Creates the NOLOGIN role ${local.datasets_reference_gate_reader_role} if absent, grants it CONNECT on the datasets and presentation databases, and grants it to the reference gate's IAM user."
 
   script = <<-SQL
-    GRANT CONNECT ON DATABASE "${var.datasets_database_name}" TO "${google_sql_user.datasets_reference_gate.name}";
-    GRANT CONNECT ON DATABASE "${var.presentation_database_name}" TO "${google_sql_user.datasets_reference_gate.name}";
-    GRANT pg_read_all_data TO "${google_sql_user.datasets_reference_gate.name}";
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${local.datasets_reference_gate_reader_role}') THEN
+        CREATE ROLE "${local.datasets_reference_gate_reader_role}" NOLOGIN;
+      END IF;
+    END
+    $$;
+    GRANT CONNECT ON DATABASE "${var.datasets_database_name}" TO "${local.datasets_reference_gate_reader_role}";
+    GRANT CONNECT ON DATABASE "${var.presentation_database_name}" TO "${local.datasets_reference_gate_reader_role}";
+    GRANT "${local.datasets_reference_gate_reader_role}" TO "${google_sql_user.datasets_reference_gate.name}";
   SQL
 }
 
