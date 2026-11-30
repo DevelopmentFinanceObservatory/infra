@@ -123,7 +123,7 @@ The Job bootstraps from the image the service runs and ignores later image chang
 
 ## Handoff after `apply`
 
-`ai`'s deploy workflow reads `REGION`, `PROJECT_ID`, `AR_REPO`, `SERVICE_AI` and `JOB_DATASETS_MAINTENANCE` as variables and `WIF_PROVIDER` and `WIF_SA` as secrets from its `dev` GitHub Environment. Each is an output of this stack, `foundation` or `apis` (`datasets_maintenance_job_name`, so the `apis` stack is applied first), and `deploy_values` in `scripts/deploy-targets.sh` maps each name to its output. In dfo-prod the `production` environment also gets `JOB_LANGFUSE_EXPORT`, from the `langfuse_export_job_name` output, which dfo-dev's state lacks because the Job does not exist there.
+`ai`'s deploy workflow reads `REGION`, `PROJECT_ID`, `AR_REPO`, `SERVICE_AI` and `JOB_DATASETS_REFERENCE_GATE` as variables and `WIF_PROVIDER` and `WIF_SA` as secrets from its `dev` GitHub Environment. Each is an output of this stack, `foundation` or `apis` (`datasets_reference_gate_job_name`, so the `apis` stack is applied first), and `deploy_values` in `scripts/deploy-targets.sh` maps each name to its output. In dfo-prod the `production` environment also gets `JOB_LANGFUSE_EXPORT`, from the `langfuse_export_job_name` output, which dfo-dev's state lacks because the Job does not exist there.
 
 Run **`just handoff ai`** (`scripts/handoff.sh dfo-dev ai`) after applying the `foundation` and `ai` stacks, and again after either renames a resource it hands over. It reads those outputs and sets them on `ai`'s `dev` GitHub Environment with `gh`, using your GitHub login. Nothing else sets them.
 

@@ -210,23 +210,6 @@ resource "google_cloud_run_v2_job_iam_member" "datasets_maintenance_deployer_run
   member   = "serviceAccount:${data.google_service_account.apis_deployer.email}"
 }
 
-# dfo-ai's deployer executes `list-frame-references` before its deploy moves
-# the ai service onto an image that replays recipe version 2 alone, and waits
-# for the execution. An execution with `--args` is an override, which
-# roles/run.invoker does not cover. `--wait` polls the execution, which needs
-# the get and list permissions of roles/run.viewer;
-# roles/run.jobsExecutorWithOverrides holds none. No actAs grant on the
-# runtime identity is needed to execute a Job.
-resource "google_cloud_run_v2_job_iam_member" "datasets_maintenance_ai_deployer_executor" {
-  for_each = toset(["roles/run.jobsExecutorWithOverrides", "roles/run.viewer"])
-
-  project  = google_cloud_run_v2_job.datasets_maintenance.project
-  location = google_cloud_run_v2_job.datasets_maintenance.location
-  name     = google_cloud_run_v2_job.datasets_maintenance.name
-  role     = each.value
-  member   = "serviceAccount:${data.google_service_account.ai_deployer.email}"
-}
-
 output "datasets_maintenance_job_name" {
   description = "Name of the maintenance Job. Run a task by hand with `gcloud run jobs execute <name> --args=<task>`."
   value       = google_cloud_run_v2_job.datasets_maintenance.name

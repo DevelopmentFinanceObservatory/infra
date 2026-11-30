@@ -94,8 +94,8 @@ data "google_service_account" "apis_deployer" {
   account_id = "dfo-apis-deployer@${var.project_id}.iam.gserviceaccount.com"
 }
 
-# The dfo-ai CI deployer executes the maintenance Job's `list-frame-references`
-# before a deploy (datasets_maintenance_job.tf).
+# The dfo-ai CI deployer executes the reference gate Job before a deploy
+# (datasets_reference_gate_job.tf).
 data "google_service_account" "ai_deployer" {
   account_id = "dfo-ai-deployer@${var.project_id}.iam.gserviceaccount.com"
 }

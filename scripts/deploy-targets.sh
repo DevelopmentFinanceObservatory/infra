@@ -272,7 +272,7 @@ secret WIF_SA foundation ${1:-}_deployer_service_account"
         printf '%s\n' "$common" \
             "var AR_REPO foundation artifact_registry_datacommons_repository_id" \
             "var SERVICE_AI ai service_name" \
-            "var JOB_DATASETS_MAINTENANCE apis datasets_maintenance_job_name"
+            "var JOB_DATASETS_REFERENCE_GATE apis datasets_reference_gate_job_name"
         if [ "$2" = dfo-prod ]; then
             printf '%s\n' "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name"
         fi
