@@ -37,8 +37,8 @@ ses = {
 # account, for this service's run.app host. Public: the login page renders it.
 turnstile_site_key = "0x4AAAAAAFiLWYsFJwHodJgu"
 
-# Organisations whose verified accounts may open the Graph Explorer.
-graph_explorer_email_domains = ["one.org", "ods.coop", "ode.partners"]
+# Organisations the Graph Explorer secret admits until its full list is added.
+graph_explorer_placeholder_email_domains = ["one.org", "ods.coop", "ode.partners"]
 
 # Whether the public sees the Library. Admins can publish to it while it is off.
 library_enabled = false
