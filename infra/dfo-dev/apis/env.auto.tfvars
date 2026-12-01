@@ -63,3 +63,9 @@ search_catalogue_tick = false
 # Dev shares one Gemini key across callers.
 gemini_api_key_secret_id                  = "dfo-dev-gemini-api-key"
 search_catalogue_gemini_api_key_secret_id = "dfo-dev-gemini-api-key"
+
+# The publish and recipe routes refuse a version 1 recipe the rewrite cannot
+# bring to version 2. Strict analysis reads stay off until dfo-ai's release
+# that replays version 2 alone serves.
+datasets_recipe_write_fence                 = true
+datasets_analysis_refuse_unmigrated_recipes = false
