@@ -54,11 +54,12 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
         # an execution that names no task fails instead of exiting 0.
 
         # render-ahead renders as the datasets worker does, and the worker
-        # runs one operation per instance in 4 GiB (datasets_worker.tf).
+        # runs one operation per instance in 6 GiB (datasets_worker.tf).
+        # Cloud Run needs 2 vCPU for more than 4 GiB.
         resources {
           limits = {
-            cpu    = "1"
-            memory = "4Gi"
+            cpu    = "2"
+            memory = "6Gi"
           }
         }
 

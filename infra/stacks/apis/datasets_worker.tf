@@ -290,8 +290,11 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
 
       resources {
         limits = {
-          cpu    = "2"
-          memory = "4Gi"
+          cpu = "2"
+          # The datasets API prices a worker operation's render at up to
+          # 3,358 MiB (a 2,000,000-row groupby fold), and the process idles
+          # near 1,190 MiB, so 4 GiB cannot hold the largest fold.
+          memory = "6Gi"
         }
         cpu_idle          = true
         startup_cpu_boost = true
