@@ -63,8 +63,8 @@ alert_notification_channel = "Telemetry pipeline alerts: team"
 # The event export dataset, ID hashing key, Job and hourly trigger (event_export.tf).
 event_export_enabled = true
 
-# Organisations whose verified accounts may open the Graph Explorer.
-graph_explorer_email_domains = ["one.org", "ods.coop", "ode.partners"]
+# Organisations the Graph Explorer secret admits until its full list is added.
+graph_explorer_placeholder_email_domains = ["one.org", "ods.coop", "ode.partners"]
 
 # Whether the public sees the Library. Admins can publish to it while it is off.
 library_enabled = false
