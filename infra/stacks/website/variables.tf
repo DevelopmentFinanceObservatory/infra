@@ -90,14 +90,18 @@ variable "trusted_proxy_hops" {
   }
 }
 
-variable "graph_explorer_email_domains" {
-  description = "Email domains the Graph Explorer at /graph-explorer admits, joined with commas into GRAPH_EXPLORER_EMAIL_DOMAINS. The website matches each exactly against the domain of a signed-in reader's verified email (src/lib/auth/reader.ts). An empty list admits nobody."
+variable "graph_explorer_placeholder_email_domains" {
+  description = "Email domains the first version of the Graph Explorer secret holds at its first apply, so the service admits them before the full list is added out-of-band. Keep to domains that may appear in this public repository. See graph_explorer_domains.tf."
   type        = list(string)
-  default     = []
 
   validation {
-    condition     = alltrue([for domain in var.graph_explorer_email_domains : can(regex("^[a-z0-9-]+(\\.[a-z0-9-]+)+$", domain))])
-    error_message = "graph_explorer_email_domains must hold lower-case domains such as one.org, with no @ and no spaces."
+    condition     = length(var.graph_explorer_placeholder_email_domains) > 0
+    error_message = "graph_explorer_placeholder_email_domains must name at least one domain, since a secret version cannot be empty."
+  }
+
+  validation {
+    condition     = alltrue([for domain in var.graph_explorer_placeholder_email_domains : can(regex("^[a-z0-9-]+(\\.[a-z0-9-]+)+$", domain))])
+    error_message = "graph_explorer_placeholder_email_domains must hold lower-case domains such as one.org, with no @ and no spaces."
   }
 }
 

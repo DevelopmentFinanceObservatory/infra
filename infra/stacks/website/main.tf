@@ -134,9 +134,6 @@ module "website_service" {
     # Which environment this service is, for the environment property on telemetry events. One PostHog project serves every environment, so the events must say which one they came from.
     ENVIRONMENT = var.tier
 
-    # The email domains the Graph Explorer admits. Empty admits nobody. See var.graph_explorer_email_domains.
-    GRAPH_EXPLORER_EMAIL_DOMAINS = join(",", var.graph_explorer_email_domains)
-
     # Whether the public sees the Library. See var.library_enabled.
     LIBRARY_ENABLED = tostring(var.library_enabled)
     },
@@ -163,6 +160,8 @@ module "website_service" {
     MCP_API_TOKEN = { secret_id = data.google_secret_manager_secret.mcp_api_token.secret_id }
     # Key for TypeSafe's Jev model, which holds a Library publish or text edit to the evergreen rule. Not version-pinned: the secret is managed by hand and shared with the apis service, which also reads latest. See README.
     TYPESAFE_API_KEY = { secret_id = data.google_secret_manager_secret.typesafe.secret_id }
+    # The email domains the Graph Explorer admits. Empty admits nobody. See graph_explorer_domains.tf.
+    GRAPH_EXPLORER_EMAIL_DOMAINS = { secret_id = google_secret_manager_secret.website_graph_explorer_email_domains.secret_id }
     # Slack incoming webhook for feedback submissions. Not version-pinned:
     # values are added out-of-band and the newest must win. See README and
     # feedback_webhook.tf.
@@ -230,12 +229,13 @@ module "website_service" {
     subnetwork = module.psc_network.subnetwork_id
   }
 
-  # The first revision that mounts TURNSTILE_SECRET_KEY, INTERNAL_ENG_EMAILS, ADMIN_EMAILS or API_KEY_TAG_SECRETS must wait for that secret's first version (email_sign_in.tf, internal_eng_emails.tf, admin_emails.tf, api_key_tag_secrets.tf), or the mount cannot resolve. See the module README's "Ordering a revision on out-of-module resources" section.
+  # The first revision that mounts TURNSTILE_SECRET_KEY, INTERNAL_ENG_EMAILS, ADMIN_EMAILS, API_KEY_TAG_SECRETS or GRAPH_EXPLORER_EMAIL_DOMAINS must wait for that secret's first version (email_sign_in.tf, internal_eng_emails.tf, admin_emails.tf, api_key_tag_secrets.tf, graph_explorer_domains.tf), or the mount cannot resolve. See the module README's "Ordering a revision on out-of-module resources" section.
   readiness_dependencies = [
     google_secret_manager_secret_version.website_turnstile_secret_key_placeholder.id,
     google_secret_manager_secret_version.website_internal_eng_emails_placeholder.id,
     google_secret_manager_secret_version.website_admin_emails_placeholder.id,
     google_secret_manager_secret_version.website_api_key_tag_secrets.id,
+    google_secret_manager_secret_version.website_graph_explorer_email_domains_placeholder.id,
   ]
 }
 
