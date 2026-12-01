@@ -45,7 +45,15 @@ Then roll the service onto a new revision (see "Rolling onto a new revision").
 
 ## Graph Explorer readers
 
-`GRAPH_EXPLORER_EMAIL_DOMAINS` is `var.graph_explorer_email_domains` joined with commas: the email domains whose verified accounts may open the Graph Explorer. An empty list admits nobody.
+`GRAPH_EXPLORER_EMAIL_DOMAINS` is the list of email domains whose verified accounts may open the Graph Explorer, mounted from the secret `dfo-prod-website-graph-explorer-email-domains` (`graph_explorer_domains.tf`). The list sits in a secret so that a reader's own domain stays out of this public repository. The first version holds `graph_explorer_placeholder_email_domains`, and later changes to that variable leave the secret alone; add the full comma-separated list as a new version and roll the service ("Rolling onto a new revision"):
+
+```
+printf '%s' 'one.org,partner.example' | gcloud secrets versions add \
+  dfo-prod-website-graph-explorer-email-domains \
+  --project prod-fin-observatory --data-file=-
+```
+
+An empty list admits nobody.
 
 `LIBRARY_ENABLED` is `var.library_enabled` as `true` or `false`. While false, the Library at `/library` answers 404 to everyone except Library admins (`ADMIN_EMAILS`), who can publish to it from the Studio and open its pages to build its content. The footer and the sitemap leave it out. Setting it to true makes the Library public on the next apply, with no website rebuild.
 
