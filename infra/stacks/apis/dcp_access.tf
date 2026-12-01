@@ -43,3 +43,11 @@ resource "google_cloud_run_v2_service_iam_member" "dc_invoker_search_catalogue_j
   role     = "roles/run.invoker"
   member   = google_service_account.search_catalogue_job.member
 }
+
+resource "google_cloud_run_v2_service_iam_member" "dc_invoker_dc_workshop_backend" {
+  project  = var.project_id
+  location = var.region
+  name     = var.datacommons_service_name
+  role     = "roles/run.invoker"
+  member   = google_service_account.dc_workshop_backend.member
+}
