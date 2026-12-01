@@ -350,7 +350,13 @@ module "apis_service" {
     var.graph_release_origin ? { GRAPH_RELEASE_ORIGIN = "1" } : {},
     # Sets the size of the Jev call semaphore in each process, once
     # var.search_jev_max_concurrency is set. Unset leaves the dfo-apis default.
-    var.search_jev_max_concurrency != null ? { SEARCH_JEV_MAX_CONCURRENCY = tostring(var.search_jev_max_concurrency) } : {}
+    var.search_jev_max_concurrency != null ? { SEARCH_JEV_MAX_CONCURRENCY = tostring(var.search_jev_max_concurrency) } : {},
+    # The publish and recipe routes refuse a version 1 recipe the rewrite
+    # cannot bring to version 2, once var.datasets_recipe_write_fence is true.
+    var.datasets_recipe_write_fence ? { DATASETS_RECIPE_WRITE_FENCE = "true" } : {},
+    # The analysis route refuses a derived root whose recipe is not at
+    # version 2, once var.datasets_analysis_refuse_unmigrated_recipes is true.
+    var.datasets_analysis_refuse_unmigrated_recipes ? { DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES = "true" } : {}
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.apis_deployer.email}"]
