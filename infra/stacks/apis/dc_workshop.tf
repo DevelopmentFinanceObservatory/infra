@@ -1,12 +1,11 @@
-# The Data Commons workshop backend runs on Cloud Run as the service
-# dc-workshop-backend, under its own identity, and calls this environment's
-# private Data Commons service. The service is deployed by hand with
-# `just deploy-backend` from the dc-workshop repository and sits outside
-# Terraform, so this file holds
-# only what it needs from the project: the account, its three secrets, its
-# secret grants and the repository its images push to. Its `roles/run.invoker` grant on the Data Commons service sits
-# in dcp_access.tf with the other callers'. The account holds no project-level
-# role.
+# The Data Commons workshop backend runs on Cloud Run as the service dc-
+# workshop-backend, under its own identity, and calls this environment's
+# private Data Commons service. The service is deployed by hand with `just
+# deploy-backend` from the dc-workshop repository and sits outside Terraform,
+# so this file holds only what it needs from the project: the account, its
+# three secrets, its secret grants and the repository its images push to. Its
+# `roles/run.invoker` grant on the Data Commons service sits in dcp_access.tf
+# with the other callers'. The account holds no project-level role.
 resource "google_service_account" "dc_workshop_backend" {
   project      = var.project_id
   account_id   = "${var.namespace}-dc-workshop"
