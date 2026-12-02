@@ -1,5 +1,5 @@
-# The Data Commons workshop backend runs on Cloud Run as the service dc-
-# workshop-backend, under its own identity, and calls this environment's
+# The Data Commons workshop backend runs on Cloud Run as the service
+# dc-workshop-backend, under its own identity, and calls this environment's
 # private Data Commons service. The service is deployed by hand with `just
 # deploy-backend` from the dc-workshop repository and sits outside Terraform,
 # so this file holds only what it needs from the project: the account, its
