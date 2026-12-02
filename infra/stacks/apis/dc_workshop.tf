@@ -1,8 +1,8 @@
 # The Data Commons workshop backend runs on Cloud Run as its own identity and
 # calls this environment's private Data Commons service. The service itself is
 # deployed by hand with gcloud and sits outside Terraform, so this file holds
-# only what it needs from the project: the account, its three secrets and its
-# secret grants. Its `roles/run.invoker` grant on the Data Commons service sits
+# only what it needs from the project: the account, its three secrets, its
+# secret grants and the repository its images push to. Its `roles/run.invoker` grant on the Data Commons service sits
 # in dcp_access.tf with the other callers'. The account holds no project-level
 # role.
 resource "google_service_account" "dc_workshop_backend" {
@@ -30,8 +30,8 @@ resource "google_secret_manager_secret" "dc_workshop_dfo_api_key" {
   }
 }
 
-# A Gemini key used by the workshop alone, so a quota set on that key bounds
-# the workshop's spend at the provider without throttling other services.
+# The workshop's Gemini key has a secret of its own, so the key can change, or
+# move to one with its own provider quota, without touching other services.
 resource "google_secret_manager_secret" "dc_workshop_gemini_api_key" {
   secret_id = "${var.namespace}-dc-workshop-gemini-api-key"
 
@@ -77,4 +77,32 @@ output "dc_workshop_dfo_api_key_secret_id" {
 output "dc_workshop_gemini_api_key_secret_id" {
   description = "Secret Manager id of the workshop backend's own Gemini API key. Holds no version until one is added by hand."
   value       = google_secret_manager_secret.dc_workshop_gemini_api_key.secret_id
+}
+
+# The backend's images, pushed by the person deploying it. Ten versions stay
+# for a Cloud Run rollback, as in the website's repository.
+resource "google_artifact_registry_repository" "dc_workshop" {
+  location      = var.region
+  repository_id = "dc-workshop"
+  format        = "DOCKER"
+  description   = "Data Commons workshop backend images"
+
+  cleanup_policy_dry_run = false
+
+  cleanup_policies {
+    id     = "keep-recent"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 10
+    }
+  }
+
+  cleanup_policies {
+    id     = "delete-stale"
+    action = "DELETE"
+    condition {
+      older_than = "2592000s"
+      tag_state  = "TAGGED"
+    }
+  }
 }
