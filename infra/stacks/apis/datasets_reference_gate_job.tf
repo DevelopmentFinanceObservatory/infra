@@ -23,6 +23,13 @@ variable "datasets_reference_gate_accepts" {
   default     = []
 }
 
+# The same exceptions as one Cloud Storage object, read by the task when set.
+variable "datasets_reference_gate_accepts_uri" {
+  description = "Cloud Storage object holding the reference gate's accepted exceptions, as `gs://bucket/object#GENERATION`, set on the Job as REFERENCE_GATE_ACCEPTS_URI. The object lives in the pinned bucket. The owner of the references settles each entry. Empty leaves the variable unset."
+  type        = string
+  default     = ""
+}
+
 resource "google_service_account" "datasets_reference_gate" {
   project      = var.project_id
   account_id   = "${var.namespace}-reference-gate"
@@ -142,6 +149,14 @@ resource "google_cloud_run_v2_job" "datasets_reference_gate" {
         env {
           name  = "REFERENCE_GATE_ACCEPTS"
           value = join(" ", var.datasets_reference_gate_accepts)
+        }
+
+        dynamic "env" {
+          for_each = var.datasets_reference_gate_accepts_uri != "" ? [1] : []
+          content {
+            name  = "REFERENCE_GATE_ACCEPTS_URI"
+            value = var.datasets_reference_gate_accepts_uri
+          }
         }
 
         # The maintenance Job's connection settings, logging in as this
