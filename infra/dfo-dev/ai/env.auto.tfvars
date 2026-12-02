@@ -19,8 +19,3 @@ platform_dns_name                        = "bbd723248b19.3niso0mm9bket.northamer
 
 # Off so destroys and replaces stay unblocked.
 stateless_deletion_protection = false
-
-# Outside callers hold three fresh get_data builds per harness process, six across the two
-# instances. dfo-apis admits two outside builds per instance and refuses the rest with a
-# retryable 503, so its ledger, not this cap, bounds outside builds.
-external_mint_concurrency = 3
