@@ -1,6 +1,8 @@
-# The Data Commons workshop backend runs on Cloud Run as its own identity and
-# calls this environment's private Data Commons service. The service itself is
-# deployed by hand with gcloud and sits outside Terraform, so this file holds
+# The Data Commons workshop backend runs on Cloud Run as the service
+# dc-workshop-backend, under its own identity, and calls this environment's
+# private Data Commons service. The service is deployed by hand with
+# `just deploy-backend` from the dc-workshop repository and sits outside
+# Terraform, so this file holds
 # only what it needs from the project: the account, its three secrets, its
 # secret grants and the repository its images push to. Its `roles/run.invoker` grant on the Data Commons service sits
 # in dcp_access.tf with the other callers'. The account holds no project-level
@@ -30,8 +32,9 @@ resource "google_secret_manager_secret" "dc_workshop_dfo_api_key" {
   }
 }
 
-# The workshop's Gemini key has a secret of its own, so the key can change, or
-# move to one with its own provider quota, without touching other services.
+# The workshop's Gemini key has a secret of its own, so it can change without
+# touching other services. Gemini limits requests and tokens per Google Cloud
+# project, so only a key from a project the workshop alone uses has its own quota.
 resource "google_secret_manager_secret" "dc_workshop_gemini_api_key" {
   secret_id = "${var.namespace}-dc-workshop-gemini-api-key"
 
