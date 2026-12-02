@@ -24,7 +24,7 @@ STUDIO_TOKEN_SECRET := ENV + "-studio-api-token"
 # source ref). Every recipe that invokes datacommons-cli does so through this
 # pin, and an unpinned uvx call floats to whatever's latest on PyPI regardless
 # of the module ref this repo runs.
-DCP_CLI_VERSION := "1.1.6"
+DCP_CLI_VERSION := "1.1.7"
 
 # datacommons-cli finds its project, Spanner instance and database,
 # ingestion-helper URL and workflow service account by running

@@ -2,12 +2,12 @@
 
 This directory contains Terraform configuration for a new Data Commons Platform instance.
 
-Data Commons is an open knowledge graph for integrating and querying structured data across domains. The Data Commons Platform is the deployable infrastructure stack that runs Data Commons services in your GCP project.
+Data Commons is an open knowledge graph for integrating and querying structured data across domains.
+The Data Commons Platform is the deployable infrastructure stack that runs Data Commons services in your GCP project.
 
 ## Remote State Management
 
 Terraform state is configured to be stored remotely in Google Cloud Storage:
-
 - **Bucket**: `gs://tf-state-dfo-dev-dev-fin-observatory`
 - **Prefix**: `terraform/state/dfo-dev`
 
@@ -24,7 +24,6 @@ Set environment-specific values in `terraform.tfvars` (for example `project_id`,
 ## Learn More About Variables
 
 For the full list of supported module inputs and defaults, see:
-
 - https://github.com/datacommonsorg/datacommons/blob/main/infra/dcp/variables.tf
 - https://github.com/datacommonsorg/datacommons/blob/main/infra/dcp/outputs.tf
 - https://github.com/datacommonsorg/datacommons/blob/main/infra/dcp/terraform.tfvars.template
@@ -46,4 +45,5 @@ For the full list of supported module inputs and defaults, see:
    terraform apply
    ```
 
-Generated using the Data Commons CLI tool: https://github.com/datacommonsorg/datacommons
+Generated using the Data Commons CLI tool:
+https://github.com/datacommonsorg/datacommons
