@@ -85,3 +85,14 @@ variable "stateless_deletion_protection" {
   description = "Deletion protection for this stack's Cloud Run services and Jobs, the same flag the dcp stack passes to its Cloud Run resources. They hold no data of their own, so this guards against an accidental destroy or replace rather than data loss. Off in dfo-dev, so `terraform destroy` and replaces stay unblocked; on in dfo-prod."
   type        = bool
 }
+
+variable "external_mint_concurrency" {
+  description = "Fresh get_data builds one harness process holds for outside callers (EXTERNAL_MINT_CONCURRENCY). The service runs at most two instances, so outside callers hold at most twice this many builds across the platform. dfo-apis admits two outside builds per instance (a 960 MiB outside share of its ledger over a 480 MiB build charge) and refuses the rest with a retryable 503. Null leaves the variable unset, so data-mcp uses its default of 1."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.external_mint_concurrency == null ? true : (var.external_mint_concurrency >= 1 && var.external_mint_concurrency == floor(var.external_mint_concurrency))
+    error_message = "external_mint_concurrency must be null or a whole number of at least 1."
+  }
+}
