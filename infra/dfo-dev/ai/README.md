@@ -28,9 +28,11 @@ This stack sets two variables, `DFO_APIS_URL` and `DFO_SITE_ORIGIN`, for the dat
 
 The service receives `FRAME_STORE_BUCKET`, the name of the bucket for content-addressed analysis frames. The runtime service account can create and read objects. The bucket has no age rule, because a derived frame's object holds the only copy of its op-spec. The ai service does not yet write analysis frames to the bucket.
 
-## Studio engine
+## Studio tool transport
 
-The stack sets `STUDIO_ENGINE` to `orchestrator`. The value `orchestrator` makes one agent answer a studio turn by calling tools itself, and `graph`, the harness default when the variable is unset, makes the workflow graph answer. Removing the entry returns the service to the graph engine on the next apply. The variable is declared here because an apply removes any variable set outside this stack.
+`studio_tool_transport` sets `STUDIO_TOOL_TRANSPORT`, which dev sets to `in_process`. Studio's planner, compiler and approved-plan execution then call data-mcp and analysis-mcp inside the harness process (`harness.agents.build_studio_surface`). Direct search and fetch (`harness.mcp_client`'s resolver and executor), live refresh and the background mint admission call the same servers over loopback HTTP on the in-container mounts. Null leaves the variable unset, and the harness uses `loopback` for every path. The harness refuses `in_process` at startup unless `DATA_MCP_URL` and `ANALYSIS_MCP_URL` name its own loopback mounts, which holds because the stack leaves both unset.
+
+The stack also sets `STUDIO_ENGINE` to `orchestrator`. No harness setting reads that variable, so its value changes nothing.
 
 ## Ownership split with the `ai` repo
 
