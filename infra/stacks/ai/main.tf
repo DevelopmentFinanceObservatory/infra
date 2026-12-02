@@ -111,7 +111,7 @@ module "ai_service" {
     }
   }
 
-  env_vars = {
+  env_vars = merge({
     DFO_APIS_URL            = var.dfo_apis_url
     DEFINITION_STORE_BUCKET = google_storage_bucket.definition_store.name
     FRAME_STORE_BUCKET      = google_storage_bucket.materialisation_store.name
@@ -138,7 +138,11 @@ module "ai_service" {
     SESSION_STORE_INSTANCE_CONNECTION_NAME = var.platform_postgres_connection_name
     SESSION_STORE_DATABASE                 = google_sql_database.ai_sessions.name
     SESSION_STORE_RUNTIME_DB_USER          = google_sql_user.ai_sessions_runtime.name
-  }
+    },
+    # Mint slots one harness process holds for outside get_data calls. Unset leaves
+    # data-mcp's default of 1.
+    var.external_mint_concurrency != null ? { EXTERNAL_MINT_CONCURRENCY = tostring(var.external_mint_concurrency) } : {},
+  )
 
   deployer_members = ["serviceAccount:${data.google_service_account.ai_deployer.email}"]
 
