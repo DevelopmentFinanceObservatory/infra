@@ -32,6 +32,8 @@ The service receives `FRAME_STORE_BUCKET`, the name of the bucket for content-ad
 
 The stack sets `STUDIO_ENGINE` to `orchestrator`. The value `orchestrator` makes one agent answer a studio turn by calling tools itself, and `graph`, the harness default when the variable is unset, makes the workflow graph answer. Removing the entry returns the service to the graph engine on the next apply. The variable is declared here because an apply removes any variable set outside this stack.
 
+`studio_tool_transport` sets `STUDIO_TOOL_TRANSPORT`, which dev sets to `in_process`: Studio's planner, compiler and execute node call data-mcp and analysis-mcp inside the harness process. Null leaves the variable unset, and the harness then calls them over HTTP on the in-container mounts (`loopback`). The harness refuses `in_process` at startup unless `DATA_MCP_URL` and `ANALYSIS_MCP_URL` name its own loopback mounts, which holds because the stack leaves both unset.
+
 ## Ownership split with the `ai` repo
 
 This stack owns the service _definition_. The `ai` repo's CI owns the _image_, updating it with image-only `gcloud run services update` calls. The module's `lifecycle.ignore_changes` on the container image is what makes that work without every `apply` reverting to the bootstrap placeholder image (`gcr.io/cloudrun/hello`). The module README has details.

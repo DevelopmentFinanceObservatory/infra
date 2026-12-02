@@ -96,3 +96,14 @@ variable "external_mint_concurrency" {
     error_message = "external_mint_concurrency must be null or a whole number of at least 1."
   }
 }
+
+variable "studio_tool_transport" {
+  description = "How Studio's planner, compiler and execute node reach data-mcp and analysis-mcp (STUDIO_TOOL_TRANSPORT): \"in_process\" calls the tools inside the harness process, \"loopback\" calls them over HTTP on the in-container mounts. The harness refuses in_process unless DATA_MCP_URL and ANALYSIS_MCP_URL name its own loopback mounts, which holds while this stack leaves both unset. Null leaves the variable unset, so the harness uses loopback."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.studio_tool_transport == null ? true : contains(["in_process", "loopback"], var.studio_tool_transport)
+    error_message = "studio_tool_transport must be null, \"in_process\" or \"loopback\"."
+  }
+}

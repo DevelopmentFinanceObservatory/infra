@@ -142,6 +142,9 @@ module "ai_service" {
     # Mint slots one harness process holds for outside get_data calls. Unset leaves
     # data-mcp's default of 1.
     var.external_mint_concurrency != null ? { EXTERNAL_MINT_CONCURRENCY = tostring(var.external_mint_concurrency) } : {},
+    # How Studio's planner, compiler and execute node reach data-mcp and analysis-mcp.
+    # Unset leaves the harness default, loopback HTTP on the in-container mounts.
+    var.studio_tool_transport != null ? { STUDIO_TOOL_TRANSPORT = var.studio_tool_transport } : {},
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.ai_deployer.email}"]
