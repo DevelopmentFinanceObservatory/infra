@@ -69,3 +69,7 @@ search_catalogue_gemini_api_key_secret_id = "dfo-dev-gemini-api-key"
 # that replays version 2 alone serves.
 datasets_recipe_write_fence                 = true
 datasets_analysis_refuse_unmigrated_recipes = false
+
+# The reference gate's accepted exceptions, a pinned-bucket object at one
+# generation.
+datasets_reference_gate_accepts_uri = "gs://dev-fin-observatory-datasets-pinned/reference-gate/accepts-20261202T074303Z.txt#1796197553736488"
