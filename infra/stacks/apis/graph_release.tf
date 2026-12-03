@@ -13,6 +13,12 @@ variable "graph_release_serving" {
   default     = false
 }
 
+variable "graph_release_withhold_datasets" {
+  description = "Opt-in datasets the graph release builder leaves out of the release (GRAPH_RELEASE_WITHHOLD_DATASETS), each by its dfo-apis declared id or label, until this environment's Data Commons imports them. dfo-apis refuses a dataset that is not opt-in. Empty builds every declared dataset."
+  type        = list(string)
+  default     = []
+}
+
 variable "graph_release_coverage" {
   description = "Whether the apis service, the datasets worker and the search catalogue job serve the code index and coverage from the graph release (GRAPH_RELEASE_COVERAGE=1). Requires graph_release_serving. The release must already carry its serving views, which the builder publishes whenever it runs."
   type        = bool
@@ -224,6 +230,11 @@ resource "google_cloud_run_v2_job" "graph_release" {
         env {
           name  = "SEARCH_CATALOGUE_JOB_NAME"
           value = "projects/${var.project_id}/locations/${var.region}/jobs/${google_cloud_run_v2_job.search_catalogue.name}"
+        }
+
+        env {
+          name  = "GRAPH_RELEASE_WITHHOLD_DATASETS"
+          value = join(",", var.graph_release_withhold_datasets)
         }
 
         env {
