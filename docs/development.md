@@ -87,7 +87,7 @@ Prod runs from `main` in each of the ten DevelopmentFinanceObservatory repositor
 
 Each repository's `main` ruleset requires one approval from someone with write access. `scripts/setup-github-repos.sh` writes these rulesets, the `dev` rulesets, the environments, and the `release` team's write access on the ten repositories. `scripts/setup-github-repos.test.sh` tests it against a stub `gh`. The `dcp` repository's `dev` ruleset allows merge commits only, because upstream syncs keep history shared with datacommonsorg/website through the merge's second parent, which a squash or rebase drops. This repository's `main` also requires `terraform fmt check` and `Prod changed stacks planned`. Other CI is not required, because prod pull request CI skips by design and a skipped required check passes.
 
-Three GitHub Apps hold pin and sync credentials. `dfo-release` opens dcp's prod pin pull requests from dcp's `production` environment, and `dfo-pin` opens its dev pin pull requests from dcp's `dev` environment, both against this repository. `dfo-docsync` opens the docs repository's sync pull requests from its `docsync` environment. Run `just setup-github-apps` to set their credentials. `scripts/setup-github-apps.sh` refuses an environment that `scripts/setup-github-repos.sh` has not created.
+Two GitHub Apps hold pin credentials. `dfo-release` opens dcp's prod pin pull requests from dcp's `production` environment, and `dfo-pin` opens its dev pin pull requests from dcp's `dev` environment, both against this repository. Run `just setup-github-apps` to set their credentials. `scripts/setup-github-apps.sh` refuses an environment that `scripts/setup-github-repos.sh` has not created.
 
 ## The dcp stack
 
