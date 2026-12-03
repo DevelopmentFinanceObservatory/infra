@@ -240,8 +240,8 @@ validate:
 # and applier values into `dev-plan` and `dev` (or `plan` and `production`),
 # and needs only foundation applied. `just handoff docs` writes docs'
 # `docsync` values, in dfo-dev only. `just handoff docs-corpus` writes the corpus
-bucket and publisher values into `corpus-staging` (or, with dfo-prod,
-`corpus-production`), and needs foundation and website applied.
+# bucket and publisher values into `corpus-staging` (or, with dfo-prod,
+# `corpus-production`), and needs foundation and website applied.
 [doc("Copy deploy config from Terraform outputs into a repo's environments")]
 handoff stack="ai": _check-gcloud
     scripts/handoff.sh {{ENV}} {{stack}}
