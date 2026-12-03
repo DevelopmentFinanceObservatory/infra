@@ -142,6 +142,9 @@ module "website_service" {
 
     # Whether `/studio?studio=prompt` serves the Prompt layout. See var.studio_prompt_enabled.
     STUDIO_PROMPT_ENABLED = tostring(var.studio_prompt_enabled)
+
+    # The bucket holding the docs corpus versions and the current.json pointer the website polls. See docs_corpus.tf.
+    DOCS_BUCKET = google_storage_bucket.docs_corpus.name
     },
     # Set only behind a proxy chain. Omitted when null, so the app keeps its default of 0. See var.trusted_proxy_hops.
     var.trusted_proxy_hops == null ? {} : { TRUSTED_PROXY_HOPS = tostring(var.trusted_proxy_hops) },
