@@ -67,6 +67,10 @@ graph_release_coverage = true
 # The origin catalogue is read from the release as well.
 graph_release_origin = true
 
+# Prod's Data Commons has not imported IATI, so the builder leaves it out of
+# the release. Drop this once prod imports IATI.
+graph_release_withhold_datasets = ["IATI"]
+
 # The graph release builder starts the search catalogue job after each
 # publish and the deploy after each deploy, so no Scheduler tick or
 # heartbeat alert runs.
