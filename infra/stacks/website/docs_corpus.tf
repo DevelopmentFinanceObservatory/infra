@@ -29,6 +29,22 @@ variable "dfo_docs_repository_id" {
   default     = "1401634043"
 }
 
+# dfo-docs promotes the corpus version staging published into production by
+# copying it out of the staging bucket, so dfo-prod's publisher reads this
+# bucket. A plain value copied from the dfo-prod website stack's
+# `docs_publisher_service_account` output, as other cross-stack values are,
+# so this plan never depends on dfo-prod's state. Set in dfo-dev only.
+variable "docs_corpus_promoter_service_account" {
+  description = "Email of dfo-prod's docs publisher service account, which reads this bucket to promote a staging corpus version into production. Copied from the dfo-prod website stack's `docs_publisher_service_account` output. Set on the staging tier only; null grants nothing."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.docs_corpus_promoter_service_account == null || (var.tier == "staging" && can(regex("^[a-z0-9-]+@[a-z0-9-]+\\.iam\\.gserviceaccount\\.com$", var.docs_corpus_promoter_service_account)))
+    error_message = "docs_corpus_promoter_service_account must be null, or a service account email on the staging tier."
+  }
+}
+
 data "google_project" "this" {
   project_id = var.project_id
 }
@@ -99,6 +115,16 @@ resource "google_storage_bucket_iam_member" "docs_corpus_reader" {
   bucket = google_storage_bucket.docs_corpus.name
   role   = "roles/storage.objectViewer"
   member = "serviceAccount:${module.website_service.runtime_service_account_email}"
+}
+
+# dfo-docs' promote job, running as dfo-prod's publisher, lists and reads the
+# version it copies: roles/storage.objectViewer, and no write.
+resource "google_storage_bucket_iam_member" "docs_corpus_promoter" {
+  count = var.docs_corpus_promoter_service_account == null ? 0 : 1
+
+  bucket = google_storage_bucket.docs_corpus.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${var.docs_corpus_promoter_service_account}"
 }
 
 output "docs_corpus_bucket_name" {

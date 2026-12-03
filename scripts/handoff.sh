@@ -40,7 +40,10 @@
 # DOCS_CORPUS_BUCKET and the DOCS_PUBLISHER_SERVICE_ACCOUNT its publish
 # workflow reads, into `corpus-staging` (dfo-dev) or `corpus-production`
 # (dfo-prod). The bucket and publisher come from the website stack, so it
-# needs foundation and website applied.
+# needs foundation and website applied. In dfo-prod it also writes
+# DOCS_CORPUS_STAGING_BUCKET, the bucket the promote job copies a version
+# out of, read from dfo-dev's website state: run `terraform init` in
+# infra/dfo-dev/website as well, with dfo-dev's website applied.
 #
 # Run AFTER foundation and every stack the table reads are applied in that
 # environment (their outputs must exist): the stack itself, and website as

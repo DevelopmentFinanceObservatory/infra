@@ -128,7 +128,9 @@ check "deploy_values ai: dfo-prod adds JOB_LANGFUSE_EXPORT to dfo-dev's rows" "$
 var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name")"
 check "deploy_values website: dfo-prod adds EXPORT_JOB_WEBSITE to dfo-dev's rows" "$(is "$(deploy_values website dfo-prod)" "$(deploy_values website dfo-dev)
 var EXPORT_JOB_WEBSITE website export_job_name")"
-for stack in apis dcp infra-plan infra-apply docs-sync docs-corpus; do
+check "deploy_values docs-corpus: dfo-prod adds dfo-dev's bucket as DOCS_CORPUS_STAGING_BUCKET" "$(is "$(deploy_values docs-corpus dfo-prod)" "$(deploy_values docs-corpus dfo-dev)
+var DOCS_CORPUS_STAGING_BUCKET dfo-dev/website docs_corpus_bucket_name")"
+for stack in apis dcp infra-plan infra-apply docs-sync; do
     check "deploy_values $stack is the same in both environments" "$(is "$(deploy_values "$stack" dfo-prod)" "$(deploy_values "$stack" dfo-dev)")"
 done
 
@@ -159,6 +161,7 @@ for name in $(org_repos); do defaults="$defaults $name=$(default_branch "$name")
 check "default branches: main for infra, dev elsewhere" "$(is "$defaults" " infra=main dcp=dev apis=dev ai=dev website=dev pipelines=dev docs=dev ontology=dev spec-kit=dev skills=dev")"
 check "deploy_stacks lists four stacks and refuses an unknown environment" "$([ "$(deploy_stacks dfo-prod)" = "ai apis dcp website" ] && ! deploy_stacks dfo-nope >/dev/null && echo true || echo false)"
 check "deploy_tf_dir" "$(is "$(deploy_tf_dir dfo-prod dcp)" infra/dfo-prod/dcp)"
+check "deploy_tf_dir: a named environment's root wins" "$(is "$(deploy_tf_dir dfo-prod dfo-dev/website)" infra/dfo-dev/website)"
 
 if [ "$failures" -eq 0 ]; then
     echo "All scenarios passed."

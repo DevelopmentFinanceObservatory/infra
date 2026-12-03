@@ -54,3 +54,9 @@ api_key_tag_secrets_version = "1"
 
 # Version of dfo-dev-website-staging-admin-emails that the service mounts. Each change to the admin list sets this to the new version. See README, "Admin emails".
 admin_emails_version = "2"
+
+# dfo-prod's docs publisher, which reads the docs corpus bucket to promote a
+# staging corpus version into production (docs_corpus.tf). dfo-prod website
+# output docs_publisher_service_account; apply dfo-prod website first, since
+# IAM refuses a binding for an account that does not exist.
+docs_corpus_promoter_service_account = "dfo-prod-docs-publisher@prod-fin-observatory.iam.gserviceaccount.com"
