@@ -217,6 +217,16 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
         }
 
         env {
+          name  = "GRAPH_DUPLICATE_LONE_NODE_READS"
+          value = tostring(var.graph_duplicate_lone_node_reads)
+        }
+
+        env {
+          name  = "UN_GRAPH_DUPLICATE_LONE_NODE_READS"
+          value = tostring(var.un_graph_duplicate_lone_node_reads)
+        }
+
+        env {
           name = "GEMINI_API_KEY"
           value_source {
             secret_key_ref {

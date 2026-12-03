@@ -262,6 +262,23 @@ variable "un_graph_base_url" {
   default     = "https://unsd-datacommons.gcp.un-icc.cloud/core/api"
 }
 
+# api.datacommons.org serves truncated answers for some /v2/node reads naming
+# one dcid, from a response cache keyed on the exact request bytes, and a
+# mixer that forwards base-graph reads there passes them on. dfo-apis names
+# a lone dcid twice in its outgoing one-hop reads to a graph whose variable
+# is true, which changes the key. Set true only for a graph checked live.
+variable "graph_duplicate_lone_node_reads" {
+  description = "Set as GRAPH_DUPLICATE_LONE_NODE_READS on every apis workload and the graph release job: whether dfo-apis names a lone dcid twice in outgoing /v2/node reads to our mixer."
+  type        = bool
+  default     = false
+}
+
+variable "un_graph_duplicate_lone_node_reads" {
+  description = "Set as UN_GRAPH_DUPLICATE_LONE_NODE_READS on every apis workload: whether dfo-apis names a lone dcid twice in outgoing /v2/node reads to the UN System Data Commons."
+  type        = bool
+  default     = false
+}
+
 variable "stateless_deletion_protection" {
   description = "Deletion protection for this stack's Cloud Run services and Jobs, the same flag the dcp stack passes to its Cloud Run resources. They hold no data of their own, so this guards against an accidental destroy or replace rather than data loss. Off in dfo-dev, so `terraform destroy` and replaces stay unblocked; on in dfo-prod."
   type        = bool
