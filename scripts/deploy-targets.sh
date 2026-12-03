@@ -48,10 +48,10 @@ GITHUB_OWNER=DevelopmentFinanceObservatory
 #               zone for the edge-logs stack.
 # Each service repo deploys through `dev` and `production`. dcp's `dev`
 # also holds the dfo-pin App key and its `production` the dfo-release key.
-# docs' `docsync` holds the dfo-docsync App key. Its `corpus-staging` and
-# `corpus-production` hold the corpus bucket and publisher identity the
-# publish workflow reads. Staging takes them from dfo-dev's website stack and
-# admits dev, and production takes them from dfo-prod's and admits main.
+# docs' `corpus-staging` and `corpus-production` hold the corpus bucket and
+# publisher identity the publish workflow reads. Staging takes them from
+# dfo-dev's website stack and admits dev, and production takes them from
+# dfo-prod's and admits main.
 # corpus-production also holds the staging bucket name, from dfo-dev's website
 # stack, for the promote job.
 REPO_ENVIRONMENTS="
@@ -67,7 +67,6 @@ dcp      dev         dev   -
 dcp      production  main  release
 website  dev         dev   -
 website  production  main  release
-docs     docsync     dev   -
 docs     corpus-staging     dev   -
 docs     corpus-production  main  release
 "
@@ -193,10 +192,10 @@ load_deploy_target() {
 #   <owner>/<repo> <environment> <branch> <values>
 # <values> is the deploy_values key for that environment. A service stack
 # has one line, its deploy environment. infra has two: the planner's
-# environment with infra-plan and the applier's with infra-apply. docs has
-# one, in dfo-dev only: its `docsync` environment with docs-sync, since
-# docsync.yml authenticates to dfo-dev alone. Returns 1 with a message on
-# stderr, printing nothing, as load_deploy_target does.
+# environment with infra-plan and the applier's with infra-apply. docs-corpus
+# has one, its corpus-staging (dfo-dev) or corpus-production (dfo-prod)
+# environment. Returns 1 with a message on stderr, printing nothing, as
+# load_deploy_target does.
 handoff_targets() {
     local env="${1:-}" stack="${2:-}" plan_env apply_env corpus_env
     if [ "$stack" = docs-corpus ]; then
@@ -209,21 +208,6 @@ handoff_targets() {
             ;;
         esac
         printf '%s %s %s %s\n' "$(org_repo docs)" "$corpus_env" "$(environment_branch docs "$corpus_env")" docs-corpus
-        return 0
-    fi
-    if [ "$stack" = docs ]; then
-        case "$env" in
-        dfo-dev) ;;
-        dfo-prod)
-            echo "ERROR: stack 'docs' hands off only in dfo-dev, the one environment docsync.yml authenticates to." >&2
-            return 1
-            ;;
-        *)
-            echo "ERROR: unknown environment '$env' (expected dfo-dev or dfo-prod)." >&2
-            return 1
-            ;;
-        esac
-        printf '%s %s %s %s\n' "$(org_repo docs)" docsync "$(environment_branch docs docsync)" docs-sync
         return 0
     fi
     if [ "$stack" = infra ]; then
@@ -248,8 +232,8 @@ handoff_targets() {
 # where <root> is the stack whose Terraform root holds <output> in <env>, or
 # <env>/<stack> for a root in a named environment.
 # <values> is a service stack, infra-plan or infra-apply for infra's planner
-# and applier environments, docs-sync for docs' docsync environment, or
-# docs-corpus for docs' corpus-staging and corpus-production environments.
+# and applier environments, or docs-corpus for docs' corpus-staging and
+# corpus-production environments.
 # Returns 1, printing nothing, for an unknown <values> or <env>.
 #
 # Names and outputs are the same in both environments, except for rows under
@@ -291,11 +275,6 @@ secret WIF_SA foundation ${1:-}_deployer_service_account"
         printf '%s\n' \
             "var WIF_PROVIDER foundation workload_identity_provider" \
             "var WIF_APPLY_SA foundation applier_service_account"
-        ;;
-    docs-sync)
-        printf '%s\n' \
-            "var GCP_WIF_PROVIDER foundation workload_identity_provider" \
-            "var DOCSYNC_SERVICE_ACCOUNT foundation docs_sync_service_account"
         ;;
     docs-corpus)
         printf '%s\n' \
