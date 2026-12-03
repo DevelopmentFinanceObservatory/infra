@@ -51,7 +51,8 @@ GITHUB_OWNER=DevelopmentFinanceObservatory
 # docs' `docsync` holds the dfo-docsync App key. Its `corpus-staging` and
 # `corpus-production` hold the corpus bucket and publisher identity the
 # publish workflow reads: staging from dfo-dev's website stack on dev,
-# production from dfo-prod's on main.
+# production from dfo-prod's on main. corpus-production also holds the
+# staging bucket name, from dfo-dev's website stack, for the promote job.
 REPO_ENVIRONMENTS="
 infra    dev-plan    -     -
 infra    dev         dev   -
@@ -143,9 +144,14 @@ deploy_stacks() {
     esac
 }
 
-# Terraform root for <stack> in <env>, relative to the repository root.
+# Terraform root for <stack> in <env>, relative to the repository root. A
+# <stack> of the form <env>/<stack> names another environment's root, which
+# wins over <env>.
 deploy_tf_dir() {
-    printf '%s' "infra/$1/$2"
+    case "$2" in
+    */*) printf '%s' "infra/$2" ;;
+    *) printf '%s' "infra/$1/$2" ;;
+    esac
 }
 
 # load_deploy_target <env> <stack> sets, in the caller's shell:
@@ -238,7 +244,8 @@ handoff_targets() {
 # and secret one environment's workflows read in Terraform environment <env>
 # (dfo-dev or dfo-prod), as
 #   <var|secret> <NAME> <root> <output>
-# where <root> is the stack whose Terraform root holds <output> in <env>.
+# where <root> is the stack whose Terraform root holds <output> in <env>, or
+# <env>/<stack> for a root in a named environment.
 # <values> is a service stack, infra-plan or infra-apply for infra's planner
 # and applier environments, docs-sync for docs' docsync environment, or
 # docs-corpus for docs' corpus-staging and corpus-production environments.
@@ -254,6 +261,9 @@ handoff_targets() {
 # mirrors a flag in the stack's tfvars, on in dfo-prod and off in dfo-dev:
 #   JOB_LANGFUSE_EXPORT  langfuse_export_enabled (ai)
 #   EXPORT_JOB_WEBSITE   event_export_enabled (website)
+# DOCS_CORPUS_STAGING_BUCKET is the one dfo-prod row with no flag: the promote
+# job in corpus-production copies a version out of dfo-dev's bucket, so the
+# row reads dfo-dev's website root by name.
 #
 # REGION and PROJECT_ID come from foundation, which owns the Artifact
 # Registry repos the image path names, so the image path and AR_REPO cannot
@@ -291,6 +301,9 @@ secret WIF_SA foundation ${1:-}_deployer_service_account"
             "var GCP_WIF_PROVIDER foundation workload_identity_provider" \
             "var DOCS_CORPUS_BUCKET website docs_corpus_bucket_name" \
             "var DOCS_PUBLISHER_SERVICE_ACCOUNT website docs_publisher_service_account"
+        if [ "$2" = dfo-prod ]; then
+            printf '%s\n' "var DOCS_CORPUS_STAGING_BUCKET dfo-dev/website docs_corpus_bucket_name"
+        fi
         ;;
     ai)
         printf '%s\n' "$common" \
