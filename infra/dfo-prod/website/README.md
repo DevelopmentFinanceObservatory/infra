@@ -118,4 +118,4 @@ The service mounts `dfo-prod-typesafe-api-key`, the hand-made secret the `apis` 
 
 ## Docs corpus bucket
 
-`docs_corpus.tf` builds the bucket `dfo-prod-docs-corpus-prod-fin-observatory` with the same layout and grants as dfo-dev ("Docs corpus bucket" in `infra/dfo-dev/website/README.md`). The service account `dfo-prod-docs-publisher` accepts only runs of `DevelopmentFinanceObservatory/docs` on `refs/heads/main`, so production serves a corpus version only after `dfo-docs` promotes it to `main`.
+`docs_corpus.tf` builds the bucket `dfo-prod-docs-corpus-prod-fin-observatory` with the same layout and grants as dfo-dev ("Docs corpus bucket" in `infra/dfo-dev/website/README.md`). The service account `dfo-prod-docs-publisher` accepts only jobs of `DevelopmentFinanceObservatory/docs` that run on `refs/heads/main` and declare the GitHub Environment `corpus-production`, so production serves a corpus version only after `dfo-docs` promotes it to `main`.

@@ -5,7 +5,8 @@
 # secret connect the two: a run's identity writes the bucket and the runtime
 # account reads it.
 #
-# The bucket is dedicated, because GCS has no prefix-scoped IAM. It has no
+# The bucket is dedicated, because GCS has no prefix-scoped IAM. It keeps the
+# default seven-day soft delete, so a pruning mistake can be undone. It has no
 # lifecycle rule: an age rule cannot tell the live version from an old one, so
 # after a quiet quarter it would delete the version the pointer names. The
 # publish workflow prunes old versions itself and keeps the live and previous
@@ -36,6 +37,10 @@ locals {
   # The dfo-docs branch whose runs may publish to this environment: dev feeds
   # staging and main feeds production.
   docs_publish_branch = { staging = "dev", production = "main" }[var.tier]
+  # The GitHub Environment dfo-docs' publish job declares. Binding on both the
+  # Environment and the ref means a push to the branch alone cannot publish:
+  # the job must also pass the Environment's rules in dfo-docs.
+  docs_publish_environment = { staging = "corpus-staging", production = "corpus-production" }[var.tier]
 }
 
 # GCS bucket names are unique across all of GCP, so the project id in the name
@@ -53,10 +58,6 @@ resource "google_storage_bucket" "docs_corpus" {
   }
 
 
-  # A pruned version is not worth a week of soft-delete storage.
-  soft_delete_policy {
-    retention_duration_seconds = 0
-  }
 
   lifecycle {
     prevent_destroy = true
@@ -77,11 +78,12 @@ module "docs_publisher" {
   repository     = "DevelopmentFinanceObservatory/docs"
   repository_id  = var.dfo_docs_repository_id
 
-  account_id    = "${var.namespace}-docs-publisher"
-  display_name  = "dfo-docs corpus publisher (CI)"
-  description   = "Writes the docs corpus bucket for dfo-docs' publish workflow; holds no project roles"
-  project_roles = []
-  wif_ref       = "refs/heads/${local.docs_publish_branch}"
+  account_id      = "${var.namespace}-docs-publisher"
+  display_name    = "dfo-docs corpus publisher (CI)"
+  description     = "Writes the docs corpus bucket for dfo-docs' publish workflow; holds no project roles"
+  project_roles   = []
+  wif_ref         = "refs/heads/${local.docs_publish_branch}"
+  wif_environment = local.docs_publish_environment
 }
 
 # The publisher creates versions, prunes old ones and overwrites current.json, which needs
