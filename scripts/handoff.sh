@@ -36,6 +36,12 @@
 # DOCSYNC_SERVICE_ACCOUNT that docsync.yml reads, into its `docsync`
 # environment. It runs in dfo-dev only and needs only foundation applied.
 #
+# The stack `docs-corpus` hands dfo-docs the GCP_WIF_PROVIDER, the
+# DOCS_CORPUS_BUCKET and the DOCS_PUBLISHER_SERVICE_ACCOUNT its publish
+# workflow reads, into `corpus-staging` (dfo-dev) or `corpus-production`
+# (dfo-prod). The bucket and publisher come from the website stack, so it
+# needs foundation and website applied.
+#
 # Run AFTER foundation and every stack the table reads are applied in that
 # environment (their outputs must exist): the stack itself, and website as
 # well for dcp, whose DFO_SITE_ORIGIN is the website's public origin. Every
@@ -47,6 +53,8 @@
 #   scripts/handoff.sh dfo-prod apis     # DevelopmentFinanceObservatory/apis, environment production
 #   scripts/handoff.sh dfo-dev infra     # DevelopmentFinanceObservatory/infra, environments dev-plan and dev
 #   scripts/handoff.sh dfo-dev docs      # DevelopmentFinanceObservatory/docs, environment docsync
+#   scripts/handoff.sh dfo-dev docs-corpus   # DevelopmentFinanceObservatory/docs, environment corpus-staging
+#   scripts/handoff.sh dfo-prod docs-corpus  # DevelopmentFinanceObservatory/docs, environment corpus-production
 set -euo pipefail
 
 # The usage text lives once, in the "Usage:" block of the header comment

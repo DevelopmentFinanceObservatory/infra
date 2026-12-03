@@ -48,7 +48,7 @@ if [ -n "${STUB_MISSING_ENV:-}" ] && [ "$env_path" = "$STUB_MISSING_ENV" ]; then
 fi
 env="${env_path##*/}"
 case "$env" in
-plan | production) branch=main ;;
+plan | production | corpus-production) branch=main ;;
 *) branch=dev ;;
 esac
 branch="${STUB_POLICY_BRANCH:-$branch}"
@@ -146,6 +146,13 @@ expected_values() {
         printf '%s\n' \
             "var WIF_PROVIDER foundation workload_identity_provider" \
             "var WIF_APPLY_SA foundation applier_service_account"
+        return
+        ;;
+    docs-corpus)
+        printf '%s\n' \
+            "var GCP_WIF_PROVIDER foundation workload_identity_provider" \
+            "var DOCS_CORPUS_BUCKET website docs_corpus_bucket_name" \
+            "var DOCS_PUBLISHER_SERVICE_ACCOUNT website docs_publisher_service_account"
         return
         ;;
     docs-sync)
@@ -270,6 +277,22 @@ check "dfo-dev docs checks docsync admits only dev" "$(has 'repos/DevelopmentFin
 run handoff.sh dfo-prod docs
 check "dfo-prod docs exits 1" "$(is "$status" 1)"
 check "dfo-prod docs makes no call" "$(is "$calls" "")"
+
+# docs-corpus writes the publish workflow's three values into corpus-staging
+# from dfo-dev and corpus-production from dfo-prod.
+run handoff.sh dfo-dev docs-corpus
+check "dfo-dev docs-corpus exits 0" "$(is "$status" 0)"
+want=0
+expect_writes dfo-dev docs-corpus DevelopmentFinanceObservatory/docs corpus-staging docs-corpus
+finish_case dfo-dev docs-corpus
+check "dfo-dev docs-corpus checks corpus-staging admits only dev" "$(has 'repos/DevelopmentFinanceObservatory/docs/environments/corpus-staging/deployment-branch-policies')"
+
+run handoff.sh dfo-prod docs-corpus
+check "dfo-prod docs-corpus exits 0" "$(is "$status" 0)"
+want=0
+expect_writes dfo-prod docs-corpus DevelopmentFinanceObservatory/docs corpus-production docs-corpus
+finish_case dfo-prod docs-corpus
+check "dfo-prod docs-corpus checks corpus-production admits only main" "$(has 'repos/DevelopmentFinanceObservatory/docs/environments/corpus-production/deployment-branch-policies')"
 
 # 3. A missing output stops the run before any write.
 export STUB_MISSING_OUTPUT=migrate_job_name

@@ -48,7 +48,10 @@ GITHUB_OWNER=DevelopmentFinanceObservatory
 #               zone for the edge-logs stack.
 # Each service repo deploys through `dev` and `production`. dcp's `dev`
 # also holds the dfo-pin App key and its `production` the dfo-release key.
-# docs' `docsync` holds the dfo-docsync App key.
+# docs' `docsync` holds the dfo-docsync App key. Its `corpus-staging` and
+# `corpus-production` hold the corpus bucket and publisher identity the
+# publish workflow reads: staging from dfo-dev's website stack on dev,
+# production from dfo-prod's on main.
 REPO_ENVIRONMENTS="
 infra    dev-plan    -     -
 infra    dev         dev   -
@@ -63,6 +66,8 @@ dcp      production  main  release
 website  dev         dev   -
 website  production  main  release
 docs     docsync     dev   -
+docs     corpus-staging     dev   -
+docs     corpus-production  main  release
 "
 
 # org_repos prints the ten repos' short names, space-separated.
@@ -186,7 +191,19 @@ load_deploy_target() {
 # docsync.yml authenticates to dfo-dev alone. Returns 1 with a message on
 # stderr, printing nothing, as load_deploy_target does.
 handoff_targets() {
-    local env="${1:-}" stack="${2:-}" plan_env apply_env
+    local env="${1:-}" stack="${2:-}" plan_env apply_env corpus_env
+    if [ "$stack" = docs-corpus ]; then
+        case "$env" in
+        dfo-dev) corpus_env=corpus-staging ;;
+        dfo-prod) corpus_env=corpus-production ;;
+        *)
+            echo "ERROR: unknown environment '$env' (expected dfo-dev or dfo-prod)." >&2
+            return 1
+            ;;
+        esac
+        printf '%s %s %s %s\n' "$(org_repo docs)" "$corpus_env" "$(environment_branch docs "$corpus_env")" docs-corpus
+        return 0
+    fi
     if [ "$stack" = docs ]; then
         case "$env" in
         dfo-dev) ;;
@@ -223,7 +240,8 @@ handoff_targets() {
 #   <var|secret> <NAME> <root> <output>
 # where <root> is the stack whose Terraform root holds <output> in <env>.
 # <values> is a service stack, infra-plan or infra-apply for infra's planner
-# and applier environments, or docs-sync for docs' docsync environment.
+# and applier environments, docs-sync for docs' docsync environment, or
+# docs-corpus for docs' corpus-staging and corpus-production environments.
 # Returns 1, printing nothing, for an unknown <values> or <env>.
 #
 # Names and outputs are the same in both environments, except for rows under
@@ -267,6 +285,12 @@ secret WIF_SA foundation ${1:-}_deployer_service_account"
         printf '%s\n' \
             "var GCP_WIF_PROVIDER foundation workload_identity_provider" \
             "var DOCSYNC_SERVICE_ACCOUNT foundation docs_sync_service_account"
+        ;;
+    docs-corpus)
+        printf '%s\n' \
+            "var GCP_WIF_PROVIDER foundation workload_identity_provider" \
+            "var DOCS_CORPUS_BUCKET website docs_corpus_bucket_name" \
+            "var DOCS_PUBLISHER_SERVICE_ACCOUNT website docs_publisher_service_account"
         ;;
     ai)
         printf '%s\n' "$common" \
