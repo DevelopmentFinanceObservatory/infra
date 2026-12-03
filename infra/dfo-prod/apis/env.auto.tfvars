@@ -85,3 +85,10 @@ alert_notification_channel = "Telemetry pipeline alerts: team"
 # flight. Leaving it unset keeps the apis code
 # default.
 search_jev_max_concurrency = 32
+
+# The publish and recipe routes refuse a version 1 recipe the rewrite cannot
+# bring to version 2, from before the recipe sweep until dfo-ai's release
+# that replays version 2 alone serves (dfo-apis deploy/README.md, "Recipe
+# migration to schema version 2"). Strict analysis reads stay off until then.
+datasets_recipe_write_fence                 = true
+datasets_analysis_refuse_unmigrated_recipes = false
