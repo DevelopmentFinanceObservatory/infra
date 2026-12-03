@@ -1,14 +1,13 @@
 # The docs corpus bucket. The dfo-docs repository publishes each corpus
 # version under "versions/<version>/" and then overwrites "current.json", a
-# small pointer to the live version, as the last step. The
-# website polls the pointer and loads the archive it names. No webhook and no
-# secret connect the two: a run's identity writes the bucket and the runtime
-# account reads it.
+# small pointer to the live version, as the last step. The website polls the
+# pointer and loads the archive it names. No webhook and no secret connect the
+# two. A run's identity writes the bucket and the runtime account reads it.
 #
 # The bucket is dedicated, because GCS has no prefix-scoped IAM. It keeps the
 # default seven-day soft delete, so a pruning mistake can be undone. It has no
-# lifecycle rule: an age rule cannot tell the live version from an old one, so
-# after a quiet quarter it would delete the version the pointer names. The
+# lifecycle rule, because an age rule cannot tell the live version from an old
+# one and after a quiet quarter would delete the version the pointer names. The
 # publish workflow prunes old versions itself and keeps the live and previous
 # ones.
 
@@ -54,8 +53,8 @@ locals {
   # staging and main feeds production.
   docs_publish_branch = { staging = "dev", production = "main" }[var.tier]
   # The GitHub Environment dfo-docs' publish job declares. Binding on both the
-  # Environment and the ref means a push to the branch alone cannot publish:
-  # the job must also pass the Environment's rules in dfo-docs.
+  # Environment and the ref means a push to the branch alone cannot publish,
+  # because the job must also pass the Environment's rules in dfo-docs.
   docs_publish_environment = { staging = "corpus-staging", production = "corpus-production" }[var.tier]
 }
 
@@ -102,8 +101,8 @@ module "docs_publisher" {
   wif_environment = local.docs_publish_environment
 }
 
-# The publisher creates versions, prunes old ones and overwrites current.json, which needs
-# create, get, list and delete: roles/storage.objectUser.
+# The publisher creates versions, prunes old ones and overwrites current.json, which
+# needs create, get, list and delete, so it holds roles/storage.objectUser.
 resource "google_storage_bucket_iam_member" "docs_corpus_publisher" {
   bucket = google_storage_bucket.docs_corpus.name
   role   = "roles/storage.objectUser"
@@ -118,7 +117,7 @@ resource "google_storage_bucket_iam_member" "docs_corpus_reader" {
 }
 
 # dfo-docs' promote job, running as dfo-prod's publisher, lists and reads the
-# version it copies: roles/storage.objectViewer, and no write.
+# version it copies, so it holds roles/storage.objectViewer and no write role.
 resource "google_storage_bucket_iam_member" "docs_corpus_promoter" {
   count = var.docs_corpus_promoter_service_account == null ? 0 : 1
 

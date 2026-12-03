@@ -50,9 +50,10 @@ GITHUB_OWNER=DevelopmentFinanceObservatory
 # also holds the dfo-pin App key and its `production` the dfo-release key.
 # docs' `docsync` holds the dfo-docsync App key. Its `corpus-staging` and
 # `corpus-production` hold the corpus bucket and publisher identity the
-# publish workflow reads: staging from dfo-dev's website stack on dev,
-# production from dfo-prod's on main. corpus-production also holds the
-# staging bucket name, from dfo-dev's website stack, for the promote job.
+# publish workflow reads. Staging takes them from dfo-dev's website stack and
+# admits dev, and production takes them from dfo-prod's and admits main.
+# corpus-production also holds the staging bucket name, from dfo-dev's website
+# stack, for the promote job.
 REPO_ENVIRONMENTS="
 infra    dev-plan    -     -
 infra    dev         dev   -
@@ -261,7 +262,7 @@ handoff_targets() {
 # mirrors a flag in the stack's tfvars, on in dfo-prod and off in dfo-dev:
 #   JOB_LANGFUSE_EXPORT  langfuse_export_enabled (ai)
 #   EXPORT_JOB_WEBSITE   event_export_enabled (website)
-# DOCS_CORPUS_STAGING_BUCKET is the one dfo-prod row with no flag: the promote
+# DOCS_CORPUS_STAGING_BUCKET is the one dfo-prod row with no flag. The promote
 # job in corpus-production copies a version out of dfo-dev's bucket, so the
 # row reads dfo-dev's website root by name.
 #
