@@ -240,6 +240,11 @@ module "apis_service" {
     # origin catalogue job reads too (origin_catalogue.tf).
     UN_GRAPH_BASE_URL = var.un_graph_base_url
 
+    # Name a lone dcid twice in outgoing /v2/node reads to each graph, where
+    # the variables say the graph serves truncated lone reads (variables.tf).
+    GRAPH_DUPLICATE_LONE_NODE_READS    = tostring(var.graph_duplicate_lone_node_reads)
+    UN_GRAPH_DUPLICATE_LONE_NODE_READS = tostring(var.un_graph_duplicate_lone_node_reads)
+
     # dfo-apis mounts the Datasets surface only when this reads "1" or
     # "true". Every other value, including unset, leaves it unmounted.
     DFO_DATASETS_SURFACE = var.dfo_datasets_surface

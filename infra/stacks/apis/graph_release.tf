@@ -213,6 +213,11 @@ resource "google_cloud_run_v2_job" "graph_release" {
         }
 
         env {
+          name  = "GRAPH_DUPLICATE_LONE_NODE_READS"
+          value = tostring(var.graph_duplicate_lone_node_reads)
+        }
+
+        env {
           name  = "DATASETS_SDMX_BASE_URL"
           value = var.datasets_sdmx_base_url
         }
