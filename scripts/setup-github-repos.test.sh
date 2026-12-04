@@ -261,6 +261,8 @@ for name in ai apis dcp website; do
     check "$name production: release reviews, main only" "$(is "$(envstate "$name" production)|$(policy "$name" production)" '[[19851660],true]|["main"]')"
 done
 check "docs docsync: dev only" "$(is "$(envstate docs docsync)|$(policy docs docsync)" '[[],true]|["dev"]')"
+check "docs corpus-staging: dev only" "$(is "$(envstate docs corpus-staging)|$(policy docs corpus-staging)" '[[],true]|["dev"]')"
+check "docs corpus-production: release reviews, main only" "$(is "$(envstate docs corpus-production)|$(policy docs corpus-production)" '[[19851660],true]|["main"]')"
 check "no sync, sync-guard or staging environment remains" "$(is "$(cat "$STATE"/*_environments.json | jq -s -c '[.[].environments[].name | select(. == "sync" or . == "sync-guard" or . == "staging")]')" '[]')"
 defaults=""
 for name in $all; do defaults="$defaults $name=$(state "repos/$OWNER/$name" .default_branch | tr -d '"')"; done

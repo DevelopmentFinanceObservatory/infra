@@ -117,10 +117,30 @@ resource "google_cloud_run_v2_service" "this" {
         startup_cpu_boost = var.startup_cpu_boost
       }
 
-      # Deliberately no startup/liveness HTTP probe against /healthz here:
-      # the bootstrap placeholder image does not serve that path, so a probe
-      # would fail the very first apply. Add one as a follow-up once the
-      # owning repo's real image has landed.
+      # The startup probe is always set. The provider keeps a computed
+      # startup_probe when the block is absent, so leaving it out after an
+      # HTTP probe was set would leave that probe in place. With
+      # var.startup_http_probe null, this is Cloud Run's default TCP probe
+      # (one try that may take 240 s), which passes once the port opens. The
+      # HTTP probe's path must answer 200 on var.bootstrap_image as well, or
+      # the first apply fails.
+      startup_probe {
+        period_seconds    = var.startup_http_probe != null ? var.startup_http_probe.period_seconds : 240
+        timeout_seconds   = var.startup_http_probe != null ? var.startup_http_probe.timeout_seconds : 240
+        failure_threshold = var.startup_http_probe != null ? var.startup_http_probe.failure_threshold : 1
+
+        dynamic "http_get" {
+          for_each = var.startup_http_probe != null ? [var.startup_http_probe.path] : []
+          content {
+            path = http_get.value
+          }
+        }
+
+        dynamic "tcp_socket" {
+          for_each = var.startup_http_probe == null ? [true] : []
+          content {}
+        }
+      }
     }
 
     # Direct VPC egress onto a consumer's own PSC subnet, absent for ai

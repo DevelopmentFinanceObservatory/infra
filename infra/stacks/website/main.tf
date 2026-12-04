@@ -136,6 +136,9 @@ module "website_service" {
 
     # Whether the public sees the Library. See var.library_enabled.
     LIBRARY_ENABLED = tostring(var.library_enabled)
+
+    # The bucket holding the docs corpus versions and the current.json pointer the website polls. See docs_corpus.tf.
+    DOCS_BUCKET = google_storage_bucket.docs_corpus.name
     },
     # Set only behind a proxy chain. Omitted when null, so the app keeps its default of 0. See var.trusted_proxy_hops.
     var.trusted_proxy_hops == null ? {} : { TRUSTED_PROXY_HOPS = tostring(var.trusted_proxy_hops) },
@@ -221,6 +224,17 @@ module "website_service" {
   timeout_seconds   = 900
   startup_cpu_boost = true
   cpu_idle          = true
+  # Next opens the port before instrumentation's register() resolves, and
+  # holds requests until it does. register() waits for the docs corpus to
+  # load (up to 8 s), so a request to a static route answers only after the
+  # load, and the load runs on startup CPU. The hello bootstrap image answers
+  # 200 on every path.
+  startup_http_probe = {
+    path              = "/robots.txt"
+    period_seconds    = 10
+    timeout_seconds   = 10
+    failure_threshold = 12
+  }
 
   allow_unauthenticated = true # provisional, public until an auth model exists
 
