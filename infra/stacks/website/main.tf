@@ -136,6 +136,9 @@ module "website_service" {
 
     # Whether the public sees the Library. See var.library_enabled.
     LIBRARY_ENABLED = tostring(var.library_enabled)
+
+    # The bucket holding the docs corpus versions and the current.json pointer the website polls. See docs_corpus.tf.
+    DOCS_BUCKET = google_storage_bucket.docs_corpus.name
     },
     # Set only behind a proxy chain. Omitted when null, so the app keeps its default of 0. See var.trusted_proxy_hops.
     var.trusted_proxy_hops == null ? {} : { TRUSTED_PROXY_HOPS = tostring(var.trusted_proxy_hops) },

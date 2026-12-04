@@ -48,7 +48,12 @@ GITHUB_OWNER=DevelopmentFinanceObservatory
 #               zone for the edge-logs stack.
 # Each service repo deploys through `dev` and `production`. dcp's `dev`
 # also holds the dfo-pin App key and its `production` the dfo-release key.
-# docs' `docsync` holds the dfo-docsync App key.
+# docs' `docsync` holds the dfo-docsync App key. Its `corpus-staging` and
+# `corpus-production` hold the corpus bucket and publisher identity the
+# publish workflow reads. Staging takes them from dfo-dev's website stack and
+# admits dev, and production takes them from dfo-prod's and admits main.
+# corpus-production also holds the staging bucket name, from dfo-dev's website
+# stack, for the promote job.
 REPO_ENVIRONMENTS="
 infra    dev-plan    -     -
 infra    dev         dev   -
@@ -63,6 +68,8 @@ dcp      production  main  release
 website  dev         dev   -
 website  production  main  release
 docs     docsync     dev   -
+docs     corpus-staging     dev   -
+docs     corpus-production  main  release
 "
 
 # org_repos prints the ten repos' short names, space-separated.
@@ -138,9 +145,14 @@ deploy_stacks() {
     esac
 }
 
-# Terraform root for <stack> in <env>, relative to the repository root.
+# Terraform root for <stack> in <env>, relative to the repository root. A
+# <stack> of the form <env>/<stack> names another environment's root, which
+# wins over <env>.
 deploy_tf_dir() {
-    printf '%s' "infra/$1/$2"
+    case "$2" in
+    */*) printf '%s' "infra/$2" ;;
+    *) printf '%s' "infra/$1/$2" ;;
+    esac
 }
 
 # load_deploy_target <env> <stack> sets, in the caller's shell:
@@ -186,7 +198,19 @@ load_deploy_target() {
 # docsync.yml authenticates to dfo-dev alone. Returns 1 with a message on
 # stderr, printing nothing, as load_deploy_target does.
 handoff_targets() {
-    local env="${1:-}" stack="${2:-}" plan_env apply_env
+    local env="${1:-}" stack="${2:-}" plan_env apply_env corpus_env
+    if [ "$stack" = docs-corpus ]; then
+        case "$env" in
+        dfo-dev) corpus_env=corpus-staging ;;
+        dfo-prod) corpus_env=corpus-production ;;
+        *)
+            echo "ERROR: unknown environment '$env' (expected dfo-dev or dfo-prod)." >&2
+            return 1
+            ;;
+        esac
+        printf '%s %s %s %s\n' "$(org_repo docs)" "$corpus_env" "$(environment_branch docs "$corpus_env")" docs-corpus
+        return 0
+    fi
     if [ "$stack" = docs ]; then
         case "$env" in
         dfo-dev) ;;
@@ -221,9 +245,11 @@ handoff_targets() {
 # and secret one environment's workflows read in Terraform environment <env>
 # (dfo-dev or dfo-prod), as
 #   <var|secret> <NAME> <root> <output>
-# where <root> is the stack whose Terraform root holds <output> in <env>.
+# where <root> is the stack whose Terraform root holds <output> in <env>, or
+# <env>/<stack> for a root in a named environment.
 # <values> is a service stack, infra-plan or infra-apply for infra's planner
-# and applier environments, or docs-sync for docs' docsync environment.
+# and applier environments, docs-sync for docs' docsync environment, or
+# docs-corpus for docs' corpus-staging and corpus-production environments.
 # Returns 1, printing nothing, for an unknown <values> or <env>.
 #
 # Names and outputs are the same in both environments, except for rows under
@@ -236,6 +262,9 @@ handoff_targets() {
 # mirrors a flag in the stack's tfvars, on in dfo-prod and off in dfo-dev:
 #   JOB_LANGFUSE_EXPORT  langfuse_export_enabled (ai)
 #   EXPORT_JOB_WEBSITE   event_export_enabled (website)
+# DOCS_CORPUS_STAGING_BUCKET is the one dfo-prod row with no flag. The promote
+# job in corpus-production copies a version out of dfo-dev's bucket, so the
+# row reads dfo-dev's website root by name.
 #
 # REGION and PROJECT_ID come from foundation, which owns the Artifact
 # Registry repos the image path names, so the image path and AR_REPO cannot
@@ -267,6 +296,15 @@ secret WIF_SA foundation ${1:-}_deployer_service_account"
         printf '%s\n' \
             "var GCP_WIF_PROVIDER foundation workload_identity_provider" \
             "var DOCSYNC_SERVICE_ACCOUNT foundation docs_sync_service_account"
+        ;;
+    docs-corpus)
+        printf '%s\n' \
+            "var GCP_WIF_PROVIDER foundation workload_identity_provider" \
+            "var DOCS_CORPUS_BUCKET website docs_corpus_bucket_name" \
+            "var DOCS_PUBLISHER_SERVICE_ACCOUNT website docs_publisher_service_account"
+        if [ "$2" = dfo-prod ]; then
+            printf '%s\n' "var DOCS_CORPUS_STAGING_BUCKET dfo-dev/website docs_corpus_bucket_name"
+        fi
         ;;
     ai)
         printf '%s\n' "$common" \

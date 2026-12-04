@@ -111,3 +111,23 @@ On exit 1, read the `share <id>:` lines in the execution's logs, fix the cause, 
 The Job `dfo-prod-website-library-share-check` reads every published Library artifact's share from dfo-apis daily at 06:00 UTC ("Library share check" in `infra/dfo-dev/website/README.md`). Its alert policies, "Library share check failed on dfo-prod-website" and "Library share check not running on dfo-prod-website", notify `Telemetry pipeline alerts: team`, the channel the `apis` stack's alerts use, set as `alert_notification_channel` in `env.auto.tfvars`. After the apply, run `scripts/handoff.sh dfo-prod website`, which writes `LIBRARY_SHARE_CHECK_JOB_WEBSITE`, so the next deploy moves the Job to the website image. Until then each daily run fails on the bootstrap image and opens the failure alert, and the not-running alert stays open until the first execution completes.
 
 The service mounts `dfo-prod-typesafe-api-key`, the hand-made secret the `apis` stack's search binder reads, as `TYPESAFE_API_KEY`, and plan fails while the secret is missing. The service starts without a working key, so this stack need not apply before a website release, but the Library cannot publish until the key works. While it does not, the policy "Library publishing closed on dfo-prod-website" (`library_evergreen_alert.tf`) opens on each `library_evergreen_unavailable` line and notifies the same channel as the share check.
+
+## Docs corpus bucket
+
+`docs_corpus.tf` builds the bucket `dfo-prod-docs-corpus-prod-fin-observatory` with the same layout and grants as dfo-dev ("Docs corpus bucket" in `infra/dfo-dev/website/README.md`). The service account `dfo-prod-docs-publisher` accepts only jobs of `DevelopmentFinanceObservatory/docs` that run on `refs/heads/main` and declare the GitHub Environment `corpus-production`, so production serves a corpus version only after `dfo-docs` promotes it to `main`.
+
+The promote job in `corpus-production` copies a version out of dfo-dev's bucket `dfo-dev-docs-corpus-dev-fin-observatory` into this one, as `dfo-prod-docs-publisher`. The dfo-dev website stack grants that account `roles/storage.objectViewer` on its bucket (`docs_corpus_promoter_service_account`). `scripts/handoff.sh dfo-prod docs-corpus` writes the dfo-dev bucket name into `corpus-production` as `DOCS_CORPUS_STAGING_BUCKET`, read from the dfo-dev website stack's `docs_corpus_bucket_name` output, so that run needs `terraform init` in `infra/dfo-dev/website` as well. Apply this stack first, then set `docs_corpus_promoter_service_account` in `infra/dfo-dev/website/env.auto.tfvars` and apply the dfo-dev website stack, then run the handoff.
+
+### First production promotion
+
+The website needs a corpus in this bucket before a revision that reads `DOCS_BUCKET` takes traffic: with an empty bucket it starts and `/docs` fails. So the first promotion comes before the approval of the website's production deploy. Once the dfo-dev bucket's `good.json` marks a version ("Seeding the staging corpus" in `infra/dfo-dev/website/README.md`), merge dfo-docs `dev` into `main` and approve its `promote-site-corpus` job in `corpus-production`. The job summary names the version it promoted and its archive SHA-256. Check that the production pointer names that version and that its archive matches:
+
+```bash
+gcloud storage cat gs://dfo-prod-docs-corpus-prod-fin-observatory/current.json
+```
+
+```bash
+gcloud storage cat gs://dfo-prod-docs-corpus-prod-fin-observatory/versions/<version>/corpus.tar.gz | shasum -a 256
+```
+
+`version` in `current.json` must be the promoted version, and the archive's hash must equal its `sha256`. Then approve the website's production deploy. Once it serves, `https://developmentfinance.org/api/docs/corpus` answers 200 with `live_version` equal to that version, and the service logs `docs_corpus_loaded` without `docs_corpus_refused`.

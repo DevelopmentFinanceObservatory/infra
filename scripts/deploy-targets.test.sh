@@ -101,6 +101,9 @@ DevelopmentFinanceObservatory/infra dev dev infra-apply")"
 check "handoff_targets dfo-prod infra: plan and production on main" "$(is "$(handoff_targets dfo-prod infra)" "DevelopmentFinanceObservatory/infra plan main infra-plan
 DevelopmentFinanceObservatory/infra production main infra-apply")"
 check "handoff_targets dfo-dev docs: docsync on dev" "$(is "$(handoff_targets dfo-dev docs)" "DevelopmentFinanceObservatory/docs docsync dev docs-sync")"
+check "handoff_targets dfo-dev docs-corpus: corpus-staging on dev" "$(is "$(handoff_targets dfo-dev docs-corpus)" "DevelopmentFinanceObservatory/docs corpus-staging dev docs-corpus")"
+check "handoff_targets dfo-prod docs-corpus: corpus-production on main" "$(is "$(handoff_targets dfo-prod docs-corpus)" "DevelopmentFinanceObservatory/docs corpus-production main docs-corpus")"
+check "handoff_targets refuses an unknown environment for docs-corpus" "$(handoff_targets dfo-nope docs-corpus >/dev/null 2>&1 && echo false || echo true)"
 check "handoff_targets refuses docs in dfo-prod" "$(handoff_targets dfo-prod docs >/dev/null 2>&1 && echo false || echo true)"
 check "handoff_targets refuses an unknown environment for docs" "$(handoff_targets dfo-nope docs >/dev/null 2>&1 && echo false || echo true)"
 check "handoff_targets refuses an unknown environment for infra" "$(handoff_targets dfo-nope infra >/dev/null 2>&1 && echo false || echo true)"
@@ -115,6 +118,9 @@ check "deploy_values infra-apply" "$(is "$(deploy_values infra-apply dfo-dev)" "
 var WIF_APPLY_SA foundation applier_service_account")"
 check "deploy_values docs-sync" "$(is "$(deploy_values docs-sync dfo-dev)" "var GCP_WIF_PROVIDER foundation workload_identity_provider
 var DOCSYNC_SERVICE_ACCOUNT foundation docs_sync_service_account")"
+check "deploy_values docs-corpus" "$(is "$(deploy_values docs-corpus dfo-dev)" "var GCP_WIF_PROVIDER foundation workload_identity_provider
+var DOCS_CORPUS_BUCKET website docs_corpus_bucket_name
+var DOCS_PUBLISHER_SERVICE_ACCOUNT website docs_publisher_service_account")"
 check "deploy_values refuses infra and foundation" "$(deploy_values infra dfo-dev >/dev/null || deploy_values foundation dfo-dev >/dev/null || echo true)"
 check "deploy_values refuses an unknown or missing environment" "$(deploy_values ai dfo-nope >/dev/null || deploy_values ai >/dev/null || echo true)"
 # The prod-only rows: ai and website each differ by one row.
@@ -122,6 +128,8 @@ check "deploy_values ai: dfo-prod adds JOB_LANGFUSE_EXPORT to dfo-dev's rows" "$
 var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name")"
 check "deploy_values website: dfo-prod adds EXPORT_JOB_WEBSITE to dfo-dev's rows" "$(is "$(deploy_values website dfo-prod)" "$(deploy_values website dfo-dev)
 var EXPORT_JOB_WEBSITE website export_job_name")"
+check "deploy_values docs-corpus: dfo-prod adds dfo-dev's bucket as DOCS_CORPUS_STAGING_BUCKET" "$(is "$(deploy_values docs-corpus dfo-prod)" "$(deploy_values docs-corpus dfo-dev)
+var DOCS_CORPUS_STAGING_BUCKET dfo-dev/website docs_corpus_bucket_name")"
 for stack in apis dcp infra-plan infra-apply docs-sync; do
     check "deploy_values $stack is the same in both environments" "$(is "$(deploy_values "$stack" dfo-prod)" "$(deploy_values "$stack" dfo-dev)")"
 done
@@ -136,7 +144,9 @@ for stack in ai apis dcp website; do
     check "$stack environments" "$(is "$(repo_environments "$stack")" "dev dev -
 production main release")"
 done
-check "docs environments" "$(is "$(repo_environments docs)" "docsync dev -")"
+check "docs environments" "$(is "$(repo_environments docs)" "docsync dev -
+corpus-staging dev -
+corpus-production main release")"
 check "pipelines has no environment" "$(is "$(repo_environments pipelines)" "")"
 check "repo_environments refuses an unknown repo" "$(repo_environments nope >/dev/null && echo false || echo true)"
 check "environment_branch infra dev-plan is -" "$(is "$(environment_branch infra dev-plan)" -)"
@@ -151,6 +161,7 @@ for name in $(org_repos); do defaults="$defaults $name=$(default_branch "$name")
 check "default branches: main for infra, dev elsewhere" "$(is "$defaults" " infra=main dcp=dev apis=dev ai=dev website=dev pipelines=dev docs=dev ontology=dev spec-kit=dev skills=dev")"
 check "deploy_stacks lists four stacks and refuses an unknown environment" "$([ "$(deploy_stacks dfo-prod)" = "ai apis dcp website" ] && ! deploy_stacks dfo-nope >/dev/null && echo true || echo false)"
 check "deploy_tf_dir" "$(is "$(deploy_tf_dir dfo-prod dcp)" infra/dfo-prod/dcp)"
+check "deploy_tf_dir: a named environment's root wins" "$(is "$(deploy_tf_dir dfo-prod dfo-dev/website)" infra/dfo-dev/website)"
 
 if [ "$failures" -eq 0 ]; then
     echo "All scenarios passed."
