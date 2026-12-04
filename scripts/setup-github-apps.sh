@@ -8,6 +8,8 @@
 #   App           Prefix        Repo  Environment  Workflow that mints it
 #   dfo-pin       PIN_APP       dcp   dev          deploy-dev.yml, pinning
 #                                                  dev images into infra dev
+#   dfo-docsync   DOCSYNC_APP   docs  docsync      docsync.yml, opening PRs
+#                                                  on apis, ai and skills
 #   dfo-release   RELEASE_APP   dcp   production   deploy-prod.yml, pinning
 #                                                  prod images into infra main
 #
@@ -27,6 +29,8 @@
 #
 #   --pin-key PATH             dfo-pin's private key (.pem)
 #   --pin-client-id ID         dfo-pin's client ID (starts with Iv)
+#   --docsync-key PATH         dfo-docsync's private key
+#   --docsync-client-id ID     dfo-docsync's client ID
 #   --release-key PATH         dfo-release's private key
 #   --release-client-id ID     dfo-release's client ID
 #   --dry-run                  run the reads and print every gh write without making it
@@ -40,10 +44,11 @@ print_usage() {
 # <app> <prefix> <repo> <environment>, as in the header table.
 APPS="
 pin      PIN_APP      dcp   dev
+docsync  DOCSYNC_APP  docs  docsync
 release  RELEASE_APP  dcp   production
 "
 
-pin_key="" pin_id="" release_key="" release_id="" dry_run=false
+pin_key="" pin_id="" docsync_key="" docsync_id="" release_key="" release_id="" dry_run=false
 while [ $# -gt 0 ]; do
     case "$1" in
     -h | --help)
@@ -51,7 +56,7 @@ while [ $# -gt 0 ]; do
         exit 0
         ;;
     --dry-run) dry_run=true ;;
-    --pin-key | --pin-client-id | --release-key | --release-client-id)
+    --pin-key | --pin-client-id | --docsync-key | --docsync-client-id | --release-key | --release-client-id)
         if [ $# -lt 2 ] || [ -z "$2" ]; then
             echo "ERROR: $1 needs a value." >&2
             exit 1
@@ -59,6 +64,8 @@ while [ $# -gt 0 ]; do
         case "$1" in
         --pin-key) pin_key="$2" ;;
         --pin-client-id) pin_id="$2" ;;
+        --docsync-key) docsync_key="$2" ;;
+        --docsync-client-id) docsync_id="$2" ;;
         --release-key) release_key="$2" ;;
         --release-client-id) release_id="$2" ;;
         esac
@@ -127,6 +134,7 @@ while read -r app prefix name env; do
     [ -z "$app" ] && continue
     case "$app" in
     pin) key="$pin_key" id="$pin_id" ;;
+    docsync) key="$docsync_key" id="$docsync_id" ;;
     release) key="$release_key" id="$release_id" ;;
     esac
     if [ -z "$key$id" ]; then

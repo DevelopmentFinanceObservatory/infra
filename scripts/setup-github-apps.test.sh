@@ -18,7 +18,7 @@ cp "$SCRIPT_DIR"/deploy-targets.sh "$SCRIPT_DIR"/github-environment.sh "$SCRIPT_
 export STUB_LOG="$WORK/calls.log"
 
 # Fake keys whose bodies are unique strings, so a leak shows up in a grep.
-for app in pin release; do
+for app in pin docsync release; do
     printf '%s\n' "-----BEGIN RSA PRIVATE KEY-----" "$(echo "$app" | tr '[:lower:]' '[:upper:]')SECRETBODY" "-----END RSA PRIVATE KEY-----" >"$WORK/keys/$app.pem"
 done
 printf '%s\n' "not a key" >"$WORK/keys/bad.pem"
@@ -88,11 +88,12 @@ count() { grep -cE "$1" "$STUB_LOG" || true; }
 no_key_in_output() { [[ "$out" != *SECRETBODY* ]] && echo true || echo false; }
 
 pin_args=(--pin-key "$WORK/keys/pin.pem" --pin-client-id Iv23liPin)
+docsync_args=(--docsync-key "$WORK/keys/docsync.pem" --docsync-client-id Iv23liDocsync)
 release_args=(--release-key "$WORK/keys/release.pem" --release-client-id Iv23liRelease)
 
-# 1. Both Apps: each pair lands in its one environment, and nowhere
+# 1. All three Apps: each pair lands in its one environment, and nowhere
 # else.
-run "${pin_args[@]}" "${release_args[@]}"
+run "${pin_args[@]}" "${docsync_args[@]}" "${release_args[@]}"
 check "all exits 0" "$(is "$status" 0)"
 covered=0
 while read -r prefix repo env id key; do
@@ -101,9 +102,10 @@ while read -r prefix repo env id key; do
     check "checks $repo $env before writing" "$(has "gh api repos/DevelopmentFinanceObservatory/$repo/environments/$env")"
     covered=$((covered + 1))
 done <<<"PIN_APP dcp dev Iv23liPin PINSECRETBODY
+DOCSYNC_APP docs docsync Iv23liDocsync DOCSYNCSECRETBODY
 RELEASE_APP dcp production Iv23liRelease RELEASESECRETBODY"
-check "covered 2 Apps (covered $covered)" "$(is "$covered" 2)"
-check "writes exactly 4 values" "$(is "$(count '^gh (variable|secret) set ')" 4)"
+check "covered 3 Apps (covered $covered)" "$(is "$covered" 3)"
+check "writes exactly 6 values" "$(is "$(count '^gh (variable|secret) set ')" 6)"
 check "writes nothing at repo level" "$(is "$(grep -E '^gh (variable|secret) set ' "$STUB_LOG" | grep -vc ' --env ' || true)" 0)"
 check "changes no environment" "$(lacks '--method')"
 check "sets no reader value" "$(lacks READER_APP)"
@@ -126,13 +128,13 @@ check "dry run prints no key" "$(no_key_in_output)"
 
 # 4. A missing environment stops a real run before any write. A dry run
 # reports it and goes on.
-export STUB_MISSING_ENV=repos/DevelopmentFinanceObservatory/dcp/environments/production
-run "${pin_args[@]}" "${release_args[@]}"
+export STUB_MISSING_ENV=repos/DevelopmentFinanceObservatory/docs/environments/docsync
+run "${pin_args[@]}" "${docsync_args[@]}"
 check "missing environment exits 1" "$(is "$status" 1)"
-check "missing environment is named" "$(says 'DevelopmentFinanceObservatory/dcp (production): environment does not exist')"
+check "missing environment is named" "$(says 'DevelopmentFinanceObservatory/docs (docsync): environment does not exist')"
 check "missing environment writes nothing, pin included" "$(lacks ' set ')"
 check "missing environment creates nothing" "$(lacks '--method')"
-run --dry-run "${release_args[@]}"
+run --dry-run "${docsync_args[@]}"
 check "dry run with a missing environment exits 0" "$(is "$status" 0)"
 check "dry run with a missing environment says a real run stops" "$(says 'a real run stops here')"
 unset STUB_MISSING_ENV
@@ -153,7 +155,7 @@ expect_refused "an environment argument" "Unrecognized argument: dfo-prod" dfo-p
 expect_refused "unreadable key" "is not a readable file" --pin-key "$WORK/keys/none.pem" --pin-client-id Iv23liPin
 expect_refused "non-PEM key" "does not start with a PEM private key header" --pin-key "$WORK/keys/bad.pem" --pin-client-id Iv23liPin
 expect_refused "numeric App ID" "is not a GitHub App client ID" --pin-key "$WORK/keys/pin.pem" --pin-client-id 123456
-expect_refused "option without a value" "--release-key needs a value" --release-key
+expect_refused "option without a value" "--docsync-key needs a value" --docsync-key
 
 run --help
 check "--help exits 0 and prints usage" "$([ "$status" -eq 0 ] && [[ "$out" == *"Usage: scripts/setup-github-apps.sh"* ]] && echo true || echo false)"

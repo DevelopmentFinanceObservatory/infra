@@ -23,10 +23,9 @@
 #   4. Every environment in REPO_ENVIRONMENTS, with exactly its branch
 #      policy and reviewers (scripts/github-environment.sh,
 #      converge_environment).
-#   5. The `sync`, `sync-guard`, `staging` and `docsync` environments are
-#      deleted where present. sync and sync-guard held the dfo-release and
-#      dfo-reader keys and admitted `main` with no reviewers. docsync held the
-#      dfo-docsync App key.
+#   5. The `sync`, `sync-guard` and `staging` environments are deleted where
+#      present. sync and sync-guard held the dfo-release and dfo-reader keys
+#      and admitted `main` with no reviewers.
 #   6. The default branch, from default_branch in scripts/deploy-targets.sh.
 #      A repo whose default would be `dev` must have a `dev` branch first.
 #      infra also allows auto-merge, which dcp's dev pin PRs arm.
@@ -93,7 +92,7 @@ fi
 
 MAIN_BYPASS_USER=jm-rivera
 RELEASE_TEAM=release
-RETIRED_ENVIRONMENTS="sync sync-guard staging docsync"
+RETIRED_ENVIRONMENTS="sync sync-guard staging"
 AUTO_MERGE_REPOS="infra"
 ACTIONS_APP_ID=15368
 work="$(mktemp -d)"

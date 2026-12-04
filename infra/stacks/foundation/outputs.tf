@@ -53,6 +53,11 @@ output "site_qa_deployer_service_account" {
   value       = one(module.site_qa_deployer[*].email)
 }
 
+output "docs_sync_service_account" {
+  description = "Email of the dfo-docs Google Docs sync service account. scripts/handoff.sh writes it into dfo-docs' docsync environment as DOCSYNC_SERVICE_ACCOUNT; it holds no project roles, and Drive access comes from its membership of the ONE Data shared drive."
+  value       = module.docs_sync.email
+}
+
 output "artifact_registry_datacommons_repository_id" {
   description = "Repository ID of the shared `datacommons` Artifact Registry repo (dcp, ai, and apis images push here; dfo-website pushes to its own repo instead)."
   value       = google_artifact_registry_repository.datacommons.repository_id

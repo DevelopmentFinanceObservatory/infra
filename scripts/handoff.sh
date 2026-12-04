@@ -32,6 +32,10 @@
 # level, so a job that declares no environment cannot authenticate. It
 # needs only foundation applied.
 #
+# The stack `docs` hands dfo-docs the GCP_WIF_PROVIDER and
+# DOCSYNC_SERVICE_ACCOUNT that docsync.yml reads, into its `docsync`
+# environment. It runs in dfo-dev only and needs only foundation applied.
+#
 # The stack `docs-corpus` hands dfo-docs the GCP_WIF_PROVIDER, the
 # DOCS_CORPUS_BUCKET and the DOCS_PUBLISHER_SERVICE_ACCOUNT its publish
 # workflow reads, into `corpus-staging` (dfo-dev) or `corpus-production`
@@ -51,6 +55,7 @@
 #   scripts/handoff.sh dfo-dev ai        # DevelopmentFinanceObservatory/ai, environment dev
 #   scripts/handoff.sh dfo-prod apis     # DevelopmentFinanceObservatory/apis, environment production
 #   scripts/handoff.sh dfo-dev infra     # DevelopmentFinanceObservatory/infra, environments dev-plan and dev
+#   scripts/handoff.sh dfo-dev docs      # DevelopmentFinanceObservatory/docs, environment docsync
 #   scripts/handoff.sh dfo-dev docs-corpus   # DevelopmentFinanceObservatory/docs, environment corpus-staging
 #   scripts/handoff.sh dfo-prod docs-corpus  # DevelopmentFinanceObservatory/docs, environment corpus-production
 set -euo pipefail

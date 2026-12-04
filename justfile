@@ -238,7 +238,8 @@ validate:
 # `just ENV=dfo-prod handoff apis` to its `production`. `just handoff`
 # defaults to the ai stack. `just handoff infra` writes this repo's planner
 # and applier values into `dev-plan` and `dev` (or `plan` and `production`),
-# and needs only foundation applied. `just handoff docs-corpus` writes the corpus
+# and needs only foundation applied. `just handoff docs` writes docs'
+# `docsync` values, in dfo-dev only. `just handoff docs-corpus` writes the corpus
 # bucket and publisher values into `corpus-staging` (or, with dfo-prod,
 # `corpus-production`), and needs foundation and website applied. With
 # dfo-prod it also reads the staging bucket name from dfo-dev's website state.
@@ -254,7 +255,7 @@ handoff stack="ai": _check-gcloud
 setup-github-repos *args:
     scripts/setup-github-repos.sh {{args}}
 
-# Set the dfo-pin and dfo-release App credentials in their
+# Set the dfo-pin, dfo-docsync and dfo-release App credentials in their
 # environments. Needs a GitHub login (gh auth login) and the Apps' key
 # files; pass only the Apps to set.
 #   just setup-github-apps --dry-run --pin-key ~/keys/dfo-pin.pem --pin-client-id Iv23li...
