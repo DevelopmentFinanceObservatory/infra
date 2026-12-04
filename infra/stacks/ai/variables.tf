@@ -98,7 +98,7 @@ variable "external_mint_concurrency" {
 }
 
 variable "studio_tool_transport" {
-  description = "How Studio's planner, compiler and execute node reach data-mcp and analysis-mcp (STUDIO_TOOL_TRANSPORT): \"in_process\" calls the tools inside the harness process, \"loopback\" calls them over HTTP on the in-container mounts. The harness refuses in_process unless DATA_MCP_URL and ANALYSIS_MCP_URL name its own loopback mounts, which holds while this stack leaves both unset. Null leaves the variable unset, so the harness uses loopback."
+  description = "How Studio's planner, compiler and execute node reach data-mcp and analysis-mcp (STUDIO_TOOL_TRANSPORT): \"in_process\" calls the tools inside the harness process, \"loopback\" calls them over HTTP on the in-container mounts. The harness refuses in_process unless DATA_MCP_URL and ANALYSIS_MCP_URL name its own loopback mounts, which holds while this stack leaves both unset. Null leaves the variable unset, so the harness uses loopback. A harness release without the loopback mounts ignores the variable, so a release that has dropped them needs no value here."
   type        = string
   default     = null
 
