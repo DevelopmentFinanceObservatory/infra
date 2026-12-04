@@ -106,7 +106,7 @@ variable "startup_cpu_boost" {
 }
 
 variable "startup_http_probe" {
-  description = "An HTTP startup probe: Cloud Run sends traffic to a new instance, and throttles its CPU under cpu_idle, only after `path` answers 200. Null keeps the default TCP probe, which passes once the port opens. period_seconds times failure_threshold must stay within 240 s."
+  description = "An HTTP startup probe: Cloud Run sends traffic to a new instance, and throttles its CPU under cpu_idle, only after `path` answers 200. Null sets Cloud Run's default TCP probe explicitly, which passes once the port opens. period_seconds times failure_threshold must stay within 240 s."
   type = object({
     path              = string
     period_seconds    = number
