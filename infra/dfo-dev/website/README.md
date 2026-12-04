@@ -322,8 +322,23 @@ gcloud run jobs execute dfo-dev-website-staging-library-share-check \
 
 ## Docs corpus bucket
 
-`docs_corpus.tf` builds the bucket `dfo-dev-docs-corpus-dev-fin-observatory`, which holds the docs corpus: an immutable copy of each corpus version under `versions/<version>/`, and `current.json` at the root, a small pointer to the live version that the website polls. The bucket has uniform bucket-level access and enforced public access prevention. The bucket has no lifecycle rule, since an age rule would delete the live version after 90 days without a publish; the publish workflow prunes old versions and keeps the live and previous ones. The service gets the bucket name as `DOCS_BUCKET`.
+`docs_corpus.tf` builds the bucket `dfo-dev-docs-corpus-dev-fin-observatory`, which holds the docs corpus: an immutable copy of each corpus version under `versions/<version>/`, and `current.json` at the root, a small pointer to the live version that the website polls. The bucket has uniform bucket-level access and enforced public access prevention. The bucket has no lifecycle rule, since an age rule would delete the live version after 90 days without a publish; the publisher prunes old versions only once a version is marked good, and then keeps the live, previous and marked ones. The service gets the bucket name as `DOCS_BUCKET`.
 
 The service account `dfo-dev-docs-publisher` holds `roles/storage.objectUser` on this bucket alone and no project role. Impersonating it through Workload Identity Federation needs a GitHub Actions job in `DevelopmentFinanceObservatory/docs` that runs on `refs/heads/dev` and declares the GitHub Environment `corpus-staging`. `docs_publish_branch` and `docs_publish_environment` set both from `var.tier`. The bucket keeps the default seven-day soft delete, so an object the publisher prunes by mistake can be restored. The website's runtime account holds `roles/storage.objectViewer`. `dfo_docs_repository_id` is copied from `foundation`'s `github_repositories["docs"].id`, because the pool admits only listed ids. The publisher's email is the `docs_publisher_service_account` output and the bucket name is `docs_corpus_bucket_name`. No webhook or secret is involved.
 
-Production serves a corpus version only after staging has published it. The promote job of dfo-docs (`dfo-docs-publish promote --from <staging bucket> --bucket <prod bucket>`, in the GitHub Environment `corpus-production`) runs as `dfo-prod-docs-publisher` and copies the version out of this bucket. That account holds `roles/storage.objectViewer` on this bucket alone, the `docs_corpus_promoter` grant, so it can list and read objects and write none. Its email reaches this stack as `docs_corpus_promoter_service_account` in `env.auto.tfvars`, copied from the dfo-prod website stack's `docs_publisher_service_account` output, so a plan here never reads dfo-prod's state. The variable is null by default and the stack refuses it on the production tier. IAM refuses a binding for an account that does not exist, so apply the dfo-prod website stack before this one.
+Production serves a corpus version only after staging has published it. The promote job of dfo-docs (`dfo-docs-publish promote --from <staging bucket> --bucket <prod bucket>`, in the GitHub Environment `corpus-production`) runs as `dfo-prod-docs-publisher` and copies the version out of this bucket. That account holds `roles/storage.objectViewer` on this bucket alone, the `docs_corpus_promoter` grant, so it can list and read objects and write none. Its email reaches this stack as `docs_corpus_promoter_service_account` in `env.auto.tfvars`, copied from the dfo-prod website stack's `docs_publisher_service_account` output, so a plan here never reads dfo-prod's state. The variable is null by default and the stack refuses it on the production tier. IAM refuses a binding for an account that does not exist, so `env.auto.tfvars` keeps it null until the dfo-prod website stack is applied, and a separate change then sets it. Until then the promote job cannot read this bucket.
+
+### Seeding the staging corpus
+
+The website needs a corpus in this bucket before a revision that reads `DOCS_BUCKET` takes traffic: with an empty bucket it starts and `/docs` fails. The docs repository's publish job runs only from its `dev` branch, so the first version is published by hand, by an operator whose own credentials can write objects in the bucket, from a checkout of the docs branch that adds the publisher:
+
+```bash
+uv run python scripts/build.py --out published --site-out published-site
+uv run dfo-docs-publish --site-out published-site --bucket gs://dfo-dev-docs-corpus-dev-fin-observatory
+```
+
+Then deploy the website, check that `/docs`, a page and its `.md` twin answer 200 and that the service logs `docs_corpus_loaded` without `docs_corpus_refused`, and mark the version good, which also lets later publishes prune:
+
+```bash
+uv run dfo-docs-publish mark-good --bucket gs://dfo-dev-docs-corpus-dev-fin-observatory
+```

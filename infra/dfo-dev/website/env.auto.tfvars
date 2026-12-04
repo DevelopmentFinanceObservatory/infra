@@ -56,7 +56,9 @@ api_key_tag_secrets_version = "1"
 admin_emails_version = "2"
 
 # dfo-prod's docs publisher, which reads the docs corpus bucket to promote a
-# staging corpus version into production (docs_corpus.tf). Copy it from the
-# dfo-prod website output docs_publisher_service_account, and apply dfo-prod
-# website first, since IAM refuses a binding for an account that does not exist.
-docs_corpus_promoter_service_account = "dfo-prod-docs-publisher@prod-fin-observatory.iam.gserviceaccount.com"
+# staging corpus version into production (docs_corpus.tf). Null until the
+# dfo-prod website stack has created the account, since IAM refuses a binding
+# for an account that does not exist; then set it to that stack's
+# docs_publisher_service_account output,
+# dfo-prod-docs-publisher@prod-fin-observatory.iam.gserviceaccount.com.
+docs_corpus_promoter_service_account = null
