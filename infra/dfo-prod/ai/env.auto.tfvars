@@ -28,3 +28,6 @@ stateless_deletion_protection = true
 
 # The Langfuse export dataset, Job and hourly trigger (langfuse_export.tf).
 langfuse_export_enabled = true
+
+# Studio calls data-mcp and analysis-mcp inside the harness process.
+studio_tool_transport = "in_process"
