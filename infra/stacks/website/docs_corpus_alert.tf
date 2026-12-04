@@ -36,9 +36,10 @@ resource "time_sleep" "docs_corpus_metric_propagation" {
   create_duration = "120s"
 }
 
-# Any one line opens the incident. The website retries a refused version once
-# a check interval, so a bad publish logs repeatedly until a good version replaces
-# it. The incident closes an hour after the last line.
+# Any one line opens the incident. While current.json names a version the
+# website refused, every pointer check logs the refusal again, so a bad publish
+# keeps the incident open until a good version replaces it. The incident closes
+# an hour after the last line.
 resource "google_monitoring_alert_policy" "docs_corpus_refused" {
   project      = var.project_id
   display_name = "Docs corpus version refused on ${local.website_name}"
@@ -81,5 +82,35 @@ resource "google_monitoring_alert_policy" "docs_corpus_refused" {
 
   alert_strategy {
     auto_close = "3600s"
+  }
+}
+
+# The website checks the pointer on a docs request at most once a minute, so a
+# site without visitors runs no checks: it would neither load a new version nor
+# repeat a refusal line. This check requests /docs every five minutes from the
+# public origin, which keeps both going.
+resource "google_monitoring_uptime_check_config" "docs" {
+  project      = var.project_id
+  display_name = "${local.website_name} /docs"
+  timeout      = "10s"
+  period       = "300s"
+
+  http_check {
+    path           = "/docs"
+    use_ssl        = true
+    validate_ssl   = true
+    request_method = "GET"
+
+    accepted_response_status_codes {
+      status_class = "STATUS_CLASS_2XX"
+    }
+  }
+
+  monitored_resource {
+    type = "uptime_url"
+    labels = {
+      project_id = var.project_id
+      host       = trimsuffix(trimprefix(var.website_url, "https://"), "/")
+    }
   }
 }
