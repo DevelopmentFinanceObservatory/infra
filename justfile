@@ -239,7 +239,10 @@ validate:
 # defaults to the ai stack. `just handoff infra` writes this repo's planner
 # and applier values into `dev-plan` and `dev` (or `plan` and `production`),
 # and needs only foundation applied. `just handoff docs` writes docs'
-# `docsync` values, in dfo-dev only.
+# `docsync` values, in dfo-dev only. `just handoff docs-corpus` writes the corpus
+# bucket and publisher values into `corpus-staging` (or, with dfo-prod,
+# `corpus-production`), and needs foundation and website applied. With
+# dfo-prod it also reads the staging bucket name from dfo-dev's website state.
 [doc("Copy deploy config from Terraform outputs into a repo's environments")]
 handoff stack="ai": _check-gcloud
     scripts/handoff.sh {{ENV}} {{stack}}

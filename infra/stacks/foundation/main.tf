@@ -340,6 +340,7 @@ locals {
     "roles/logging.configWriter",                 # google_logging_metric (apis graph release alerts)
     "roles/monitoring.alertPolicyEditor",         # google_monitoring_alert_policy (apis graph release alerts)
     "roles/monitoring.notificationChannelEditor", # google_monitoring_notification_channel (foundation Gemini budget)
+    "roles/monitoring.uptimeCheckConfigEditor",   # google_monitoring_uptime_check_config (website docs corpus check)
   ]
 }
 

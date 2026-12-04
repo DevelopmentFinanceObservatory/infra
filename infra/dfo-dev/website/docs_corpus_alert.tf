@@ -1,0 +1,1 @@
+../../stacks/website/docs_corpus_alert.tf

@@ -48,7 +48,7 @@ if [ -n "${STUB_MISSING_ENV:-}" ] && [ "$env_path" = "$STUB_MISSING_ENV" ]; then
 fi
 env="${env_path##*/}"
 case "$env" in
-plan | production) branch=main ;;
+plan | production | corpus-production) branch=main ;;
 *) branch=dev ;;
 esac
 branch="${STUB_POLICY_BRANCH:-$branch}"
@@ -148,6 +148,14 @@ expected_values() {
             "var WIF_APPLY_SA foundation applier_service_account"
         return
         ;;
+    docs-corpus)
+        printf '%s\n' \
+            "var GCP_WIF_PROVIDER foundation workload_identity_provider" \
+            "var DOCS_CORPUS_BUCKET website docs_corpus_bucket_name" \
+            "var DOCS_PUBLISHER_SERVICE_ACCOUNT website docs_publisher_service_account"
+        [ "$2" = dfo-prod ] && printf '%s\n' "var DOCS_CORPUS_STAGING_BUCKET dfo-dev/website docs_corpus_bucket_name"
+        return
+        ;;
     docs-sync)
         printf '%s\n' \
             "var GCP_WIF_PROVIDER foundation workload_identity_provider" \
@@ -198,26 +206,32 @@ secret WIF_SA foundation $1_deployer_service_account"
 }
 
 # expect_writes <env> <stack> <repo> <gh-env> <values>: checks the last run
-# set each of <values>' entries in <gh-env>, read from <env>'s roots, and
-# adds their count to $want.
+# set each of <values>' entries in <gh-env>, read from <env>'s roots (or the
+# named <env>/<stack> root), and adds their count to $want.
 expect_writes() {
-    local dfo_env="$1" stack="$2" repo="$3" gh_env="$4" kind name root output
+    local dfo_env="$1" stack="$2" repo="$3" gh_env="$4" kind name root output path
     while read -r kind name root output; do
         [ -z "$kind" ] && continue
         want=$((want + 1))
         [ "$kind" = var ] && kind=variable
-        check "$dfo_env $stack sets $kind $name in $gh_env from $root output $output" \
-            "$(has "gh $kind set $name --env $gh_env --repo $repo --body value-of-$dfo_env/$root/$output")"
+        case "$root" in
+        */*) path="$root" ;;
+        *) path="$dfo_env/$root" ;;
+        esac
+        check "$dfo_env $stack sets $kind $name in $gh_env from $path output $output" \
+            "$(has "gh $kind set $name --env $gh_env --repo $repo --body value-of-$path/$output")"
     done <<<"$(expected_values "$5" "$dfo_env")"
 }
 
-# finish_case <env> <stack>: the write count, and no other environment's roots.
+# finish_case <env> <stack> [<root>]: the write count, and no other
+# environment's roots except <root>, a named <env>/<stack>/<output> the case
+# reads on purpose.
 finish_case() {
     local writes other
     writes="$(grep -cE '^gh (variable|secret) set ' "$STUB_LOG" || true)"
     check "$1 $2 writes exactly $want values (wrote $writes)" "$([ "$writes" -eq "$want" ] && echo true || echo false)"
     other="$([ "$1" = dfo-prod ] && echo dfo-dev || echo dfo-prod)"
-    check "$1 $2 reads no $other root" "$(lacks "value-of-$other")"
+    check "$1 $2 reads no $other root${3:+ but $3}" "$(is "$(printf '%s\n' "$calls" | grep -o "value-of-$other/[^ ]*" | grep -vxF "value-of-${3:-}" || true)" "")"
     check "$1 $2 writes nothing at repo level" "$(is "$(grep -E '^gh (variable|secret) set ' "$STUB_LOG" | grep -vc ' --env ' || true)" 0)"
     check "$1 $2 changes no environment" "$(lacks '--method')"
     check "$1 $2 touches no ONEcampaign repo" "$(lacks ONEcampaign)"
@@ -270,6 +284,29 @@ check "dfo-dev docs checks docsync admits only dev" "$(has 'repos/DevelopmentFin
 run handoff.sh dfo-prod docs
 check "dfo-prod docs exits 1" "$(is "$status" 1)"
 check "dfo-prod docs makes no call" "$(is "$calls" "")"
+
+# docs-corpus writes the publish workflow's three values into corpus-staging
+# from dfo-dev and corpus-production from dfo-prod.
+run handoff.sh dfo-dev docs-corpus
+check "dfo-dev docs-corpus exits 0" "$(is "$status" 0)"
+want=0
+expect_writes dfo-dev docs-corpus DevelopmentFinanceObservatory/docs corpus-staging docs-corpus
+finish_case dfo-dev docs-corpus
+check "dfo-dev docs-corpus checks corpus-staging admits only dev" "$(has 'repos/DevelopmentFinanceObservatory/docs/environments/corpus-staging/deployment-branch-policies')"
+check "dfo-dev docs-corpus writes no staging bucket" "$(lacks 'DOCS_CORPUS_STAGING_BUCKET --env corpus-staging')"
+
+run handoff.sh dfo-prod docs-corpus
+check "dfo-prod docs-corpus exits 0" "$(is "$status" 0)"
+want=0
+expect_writes dfo-prod docs-corpus DevelopmentFinanceObservatory/docs corpus-production docs-corpus
+finish_case dfo-prod docs-corpus dfo-dev/website/docs_corpus_bucket_name
+check "dfo-prod docs-corpus checks corpus-production admits only main" "$(has 'repos/DevelopmentFinanceObservatory/docs/environments/corpus-production/deployment-branch-policies')"
+
+# The staging bucket comes from dfo-dev's state, so a dfo-prod run with
+# dfo-dev's website unapplied writes nothing.
+STUB_ABSENT_OUTPUTS="$DEV_ABSENT_OUTPUTS dfo-dev/website/docs_corpus_bucket_name" run handoff.sh dfo-prod docs-corpus
+check "dfo-prod docs-corpus without dfo-dev's bucket exits 1" "$(is "$status" 1)"
+check "dfo-prod docs-corpus without dfo-dev's bucket writes nothing" "$(lacks ' set ')"
 
 # 3. A missing output stops the run before any write.
 export STUB_MISSING_OUTPUT=migrate_job_name
