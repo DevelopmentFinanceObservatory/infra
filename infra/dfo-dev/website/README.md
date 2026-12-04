@@ -337,7 +337,7 @@ uv run python scripts/build.py --out published --site-out published-site
 uv run dfo-docs-publish --site-out published-site --bucket gs://dfo-dev-docs-corpus-dev-fin-observatory
 ```
 
-Then deploy the website, check that `/docs`, a page and its `.md` twin answer 200 and that the service logs `docs_corpus_loaded` without `docs_corpus_refused`, and mark the version good, which also lets later publishes prune:
+Then deploy the website, check that `/docs`, a page and its `.md` twin answer 200, that `/api/docs/corpus` answers 200 with `live_version` equal to the published version, and that the service logs `docs_corpus_loaded` without `docs_corpus_refused`, and mark the version good, which also lets later publishes prune:
 
 ```bash
 uv run dfo-docs-publish mark-good --bucket gs://dfo-dev-docs-corpus-dev-fin-observatory

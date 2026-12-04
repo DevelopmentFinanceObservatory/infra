@@ -87,16 +87,20 @@ resource "google_monitoring_alert_policy" "docs_corpus_refused" {
 
 # The website checks the pointer on a docs request at most once a minute, so a
 # site without visitors runs no checks: it would neither load a new version nor
-# repeat a refusal line. This check requests /docs every five minutes from the
-# public origin, which keeps both going.
+# repeat a refusal line. A docs page runs its check beside the response, and
+# with request-based CPU (cpu_idle) the instance may be throttled before the
+# check finishes. /api/docs/corpus awaits a due check before it answers, so
+# this request every five minutes from the public origin keeps both going. The
+# route answers 503 while the live version differs from the pointer's, so the
+# check also fails while a refused version is named.
 resource "google_monitoring_uptime_check_config" "docs" {
   project      = var.project_id
-  display_name = "${local.website_name} /docs"
+  display_name = "${local.website_name} docs corpus"
   timeout      = "10s"
   period       = "300s"
 
   http_check {
-    path           = "/docs"
+    path           = "/api/docs/corpus"
     use_ssl        = true
     validate_ssl   = true
     request_method = "GET"
