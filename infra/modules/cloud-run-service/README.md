@@ -27,7 +27,7 @@ lifecycle {
 
 Five inputs size each instance: `cpu` (default `"1"`), `memory` (default `"512Mi"`), `cpu_idle` (default `true`, throttles CPU between requests so billing tracks request-handling time), `startup_cpu_boost` (default `true`, trades a small startup CPU cost for a shorter cold start), and `timeout_seconds` (default `300`, the longest a single request may run before Cloud Run cancels it). Every consumer stack sets these explicitly at its `module` call, since traffic and workload shapes differ across services.
 
-`startup_http_probe` (default null) replaces Cloud Run's TCP startup probe, which passes once the port opens, with an HTTP probe on `path`. Cloud Run sends a new instance traffic, and throttles its CPU under `cpu_idle`, only after that path answers 200. The path must answer 200 on `bootstrap_image` too, or the first apply fails; the default `gcr.io/cloudrun/hello` answers 200 on every path.
+`startup_http_probe` (default null) replaces Cloud Run's TCP startup probe, which passes once the port opens, with an HTTP probe on `path`. With it null the module sets the TCP probe explicitly (240 s period and timeout, one try), since the provider would otherwise keep an HTTP probe set earlier. Cloud Run sends a new instance traffic, and throttles its CPU under `cpu_idle`, only after that path answers 200. The path must answer 200 on `bootstrap_image` too, or the first apply fails; the default `gcr.io/cloudrun/hello` answers 200 on every path.
 
 ## Session affinity
 
