@@ -224,6 +224,17 @@ module "website_service" {
   timeout_seconds   = 900
   startup_cpu_boost = true
   cpu_idle          = true
+  # Next opens the port before instrumentation's register() resolves, and
+  # holds requests until it does. register() waits for the docs corpus to
+  # load (up to 60 s), so a request to a static route answers only after the
+  # load, and the load runs on startup CPU. The hello bootstrap image answers
+  # 200 on every path.
+  startup_http_probe = {
+    path              = "/robots.txt"
+    period_seconds    = 10
+    timeout_seconds   = 10
+    failure_threshold = 12
+  }
 
   allow_unauthenticated = true # provisional, public until an auth model exists
 
