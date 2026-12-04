@@ -92,3 +92,7 @@ search_jev_max_concurrency = 32
 # migration to schema version 2"). Strict analysis reads stay off until then.
 datasets_recipe_write_fence                 = true
 datasets_analysis_refuse_unmigrated_recipes = false
+
+# The reference gate's accepted exceptions, a pinned-bucket object at one
+# generation.
+datasets_reference_gate_accepts_uri = "gs://prod-fin-observatory-datasets-pinned/reference-gate/accepts-20261204T130834Z.txt#1796389717747232"
