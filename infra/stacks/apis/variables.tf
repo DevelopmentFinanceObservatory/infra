@@ -296,3 +296,15 @@ variable "search_jev_max_concurrency" {
     error_message = "search_jev_max_concurrency must be null or a whole number from 1 to 99, below the Jev client's 100-connection pool."
   }
 }
+
+variable "datasets_recipe_write_fence" {
+  description = "Whether the apis service sets DATASETS_RECIPE_WRITE_FENCE=true, so the publish and recipe routes refuse with request_invalid a recipe stating version 1 that the rewrite cannot bring to version 2, and store nothing. dfo-apis deploy/README.md, \"Recipe migration to schema version 2\", gives when it turns on and off. False leaves the variable unset."
+  type        = bool
+  default     = false
+}
+
+variable "datasets_analysis_refuse_unmigrated_recipes" {
+  description = "Whether the apis service sets DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES=true, so the analysis route refuses with recipe_not_migrated a derived root whose recipe is not at version 2. dfo-apis deploy/README.md, \"Recipe migration to schema version 2\", turns it on only once the dfo-ai release that replays version 2 alone serves. False leaves the variable unset."
+  type        = bool
+  default     = false
+}
