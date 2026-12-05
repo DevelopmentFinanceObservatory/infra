@@ -1,5 +1,4 @@
-# Starts plan-prod.yml on main for a pull request into main, and again for
-# every open pull request into main after each push to main.
+# Starts plan-prod.yml on main for a pull request into main.
 #
 # plan-prod.yml plans the PR's merge commit as the prod planner, whose WIF
 # binding and `plan` environment admit only a run on refs/heads/main. This
@@ -16,11 +15,10 @@
 # file or stops its dispatch gets no check, and one that changes the inputs
 # is refused by plan-prod.yml's verify job.
 #
-# A plan covers the merge commit with main as it stood, and the `main`
-# ruleset lets a release branch fall behind main. So each push to main
-# dispatches a fresh plan for every open, ready, same-repository PR into main.
-# That run sets the PR's required status back to pending, and the older run,
-# if it still waits for approval, is cancelled.
+# A plan covers the merge commit with main as it stood. The `main` ruleset's
+# required checks are strict, so a PR merges only while its head holds main's
+# current commit, and updating the head from main is a push that dispatches a
+# fresh plan.
 #
 # A token-triggered event starts no workflow, except workflow_dispatch and
 # repository_dispatch, so this dispatch does start plan-prod.yml.
@@ -30,20 +28,17 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
     branches: [main]
-  push:
-    branches: [main]
 
 permissions: {}
 
 concurrency:
-  group: dispatch-plan-prod-${{ github.event.pull_request.number || 'main' }}
+  group: dispatch-plan-prod-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   dispatch:
     name: Prod plan dispatched
     if: >-
-      github.event_name == 'pull_request' &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -60,29 +55,4 @@ jobs:
           gh workflow run plan-prod.yml --repo "$REPO" --ref main \
             -f pr_number="$PR_NUMBER" -f head_sha="$HEAD_SHA"
           echo "Dispatched plan-prod.yml on main for PR #$PR_NUMBER at $HEAD_SHA."
-
-  refresh:
-    name: Prod plans dispatched after a push to main
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      pull-requests: read
-    steps:
-      - name: Dispatch plan-prod.yml for every open PR into main
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          prs="$(gh pr list --repo "$REPO" --base main --state open --limit 100 \
-            --json number,headRefOid,isDraft,isCrossRepository \
-            --jq '.[] | select((.isDraft | not) and (.isCrossRepository | not)) | "\(.number) \(.headRefOid)"')"
-          count=0
-          while read -r number head; do
-            [ -n "$number" ] || continue
-            gh workflow run plan-prod.yml --repo "$REPO" --ref main -f pr_number="$number" -f head_sha="$head"
-            echo "Dispatched plan-prod.yml on main for PR #$number at $head."
-            count=$((count + 1))
-          done <<<"$prs"
-          echo "Dispatched $count plan(s) after main moved to $GITHUB_SHA."
 

@@ -35,9 +35,11 @@
 # plan a head the PR has moved past, which matters when a push dispatches
 # nothing (a `[skip ci]` message, a merge conflict, a draft, an edit to
 # plan-prod-dispatch.yml), nor report a result for a merge commit the PR no
-# longer produces. Every push to main makes plan-prod-dispatch.yml dispatch a
-# fresh run for each open PR into main, which sets its status back to pending,
-# because the `main` ruleset lets a release branch fall behind main.
+# longer produces. A passed result stays bound to the main it planned against
+# because the `main` ruleset's required checks are strict
+# (scripts/setup-github-repos.sh): the PR merges only while its head holds
+# main's current commit, and bringing it up to date is a push to the head,
+# which dispatches a fresh plan.
 #
 # The plan covers the merge commit because prod's dcp image pin lands on main
 # straight from the dcp repo's release build, and dev never edits that file
@@ -86,7 +88,9 @@
 # and a workflow_dispatch run's job checks satisfy no required check. Its name
 # differs from plan.yml's `Changed stacks planned`, which skips on PRs into
 # main, and a skipped job counts as passed. The newest status of a name wins,
-# so a cancelled run sets none: the run that cancelled it sets its own.
+# so only the run whose pending status is the newest sets the result: a
+# cancelled run sets none, and a re-run of an older run that a newer run has
+# superseded leaves the newer run's status in place.
 #
 # A removed stack root under infra/dfo-prod fails detection unless the PR
 # carries `allow-destroy`, as in plan.yml.
@@ -516,7 +520,10 @@ jobs:
 
       # verify sets the status only once it has matched the PR head to the
       # dispatched commit, so a run refused before that sets none. A
-      # cancelled run sets none either; see the header.
+      # cancelled run sets none either, and neither does a run whose pending
+      # status a newer run has replaced; see the header. The read and the
+      # write are two calls, so a run verified in the moment between them can
+      # be overwritten, and its own result then replaces this one.
       - name: Set the required status
         if: >-
           always() && needs.verify.outputs.posted == 'true' &&
@@ -529,6 +536,12 @@ jobs:
           CONCLUSION: ${{ steps.result.outputs.conclusion || 'error' }}
           SUMMARY: ${{ steps.result.outputs.summary || 'Prod plan result reached no verdict. See the run.' }}
         run: |
+          current="$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" \
+            --jq '[.[] | select(.context == "Prod changed stacks planned")][0].target_url // ""')"
+          if [ "$current" != "$RUN_URL" ]; then
+            echo "::notice::The newest Prod changed stacks planned status on $HEAD_SHA links to '$current', a newer run, so this run leaves it in place."
+            exit 0
+          fi
           # A status description holds at most 140 characters.
           gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
             -f state="$CONCLUSION" -f context="Prod changed stacks planned" \
