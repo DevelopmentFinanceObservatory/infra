@@ -16,17 +16,28 @@
 # The jobs run in this order:
 #   1. `Prod PR verified` refuses a run on any ref but main, and a PR that is
 #      not open, not into main, a draft, from a fork, or whose head is no
-#      longer the dispatched commit. It then posts the required check,
-#      `Prod changed stacks planned`, to that head as in progress, finds the
-#      PR's merge commit, `refs/pull/<n>/merge`, through the API, and refuses
-#      it unless its parents are this run's main commit and the head. It
+#      longer the dispatched commit. It then sets the required status,
+#      `Prod changed stacks planned`, on that head to pending, finds the PR's
+#      merge commit, `refs/pull/<n>/merge`, through the API, and refuses it
+#      unless its parents are this run's main commit and the head. It
 #      declares no environment and checks out nothing.
 #   2. `Prod detect changed stacks` maps the files that differ between that
 #      main commit and the merge commit to stacks under `infra/dfo-prod`.
 #   3. `Prod plan (<stack>)` plans each changed stack as the prod planner,
 #      with the destroy guard and the PR comment plan.yml uses.
-#   4. `Prod plan result` fails unless every step above passed, and completes
-#      the check posted in step 1 with the same conclusion.
+#   4. `Prod plan result` fails unless every step above passed, and sets the
+#      status from step 1 to the same result.
+#
+# Each plan job, after its approval, and `Prod plan result`, before it reports
+# success, fetch the PR and main again and refuse unless the PR is open, into
+# main, not a draft, at the verified head and `allow-destroy` state, and main
+# is still at this run's commit. A run waiting for approval therefore cannot
+# plan a head the PR has moved past, which matters when a push dispatches
+# nothing (a `[skip ci]` message, a merge conflict, a draft, an edit to
+# plan-prod-dispatch.yml), nor report a result for a merge commit the PR no
+# longer produces. Every push to main makes plan-prod-dispatch.yml dispatch a
+# fresh run for each open PR into main, which sets its status back to pending,
+# because the `main` ruleset lets a release branch fall behind main.
 #
 # The plan covers the merge commit because prod's dcp image pin lands on main
 # straight from the dcp repo's release build, and dev never edits that file
@@ -68,12 +79,14 @@
 # `ready_for_review` dispatches the run when it is marked ready.
 #
 # Required checks on main: `terraform fmt check`, from plan.yml, and
-# `Prod changed stacks planned`, the check run verify posts to the PR head
-# with the workflow token, so the GitHub Actions app the ruleset names owns
-# it. This run's own job checks sit on main's commit, which no ruleset reads.
-# Its name differs from plan.yml's `Changed stacks planned`, which skips on
-# PRs into main, and a skipped job counts as passed. A newer run on the same
-# head posts a newer check run of that name, and the PR shows the newest.
+# `Prod changed stacks planned`, a commit status this run sets on the PR head
+# with the workflow token, so it comes from the GitHub Actions app the
+# ruleset names. It is a status because a check run made with the workflow
+# token can land in another run's check suite, which the ruleset may ignore,
+# and a workflow_dispatch run's job checks satisfy no required check. Its name
+# differs from plan.yml's `Changed stacks planned`, which skips on PRs into
+# main, and a skipped job counts as passed. The newest status of a name wins,
+# so a cancelled run sets none: the run that cancelled it sets its own.
 #
 # A removed stack root under infra/dfo-prod fails detection unless the PR
 # carries `allow-destroy`, as in plan.yml.
@@ -112,10 +125,11 @@ permissions:
   contents: read
 
 # A newer dispatch for the PR cancels the older run, which may still wait for
-# a `release` approval. The group is per PR, so it never touches
+# a `release` approval. The group is per ref and PR, so a test dispatch from
+# another branch never cancels main's run, and it never touches
 # apply-stack.yml's groups.
 concurrency:
-  group: plan-prod-${{ inputs.pr_number }}
+  group: plan-prod-${{ github.ref }}-${{ inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
@@ -123,14 +137,14 @@ jobs:
     name: Prod PR verified
     runs-on: ubuntu-latest
     permissions:
-      checks: write
       contents: read
       pull-requests: read
+      statuses: write
     outputs:
       pr_number: ${{ steps.pr.outputs.pr_number }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
       allow_destroy: ${{ steps.pr.outputs.allow_destroy }}
-      check_id: ${{ steps.check.outputs.check_id }}
+      posted: ${{ steps.status.outputs.posted }}
       base_sha: ${{ steps.merge.outputs.base_sha }}
       merge_sha: ${{ steps.merge.outputs.merge_sha }}
     steps:
@@ -179,21 +193,18 @@ jobs:
             echo "allow_destroy=$(jq '[.labels[].name] | index("allow-destroy") != null' <<<"$pr")"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Post the required check as in progress
-        id: check
+      - name: Set the required status to pending
+        id: status
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          check_id="$(gh api --method POST "repos/$REPO/check-runs" \
-            -f name="Prod changed stacks planned" -f head_sha="$HEAD_SHA" \
-            -f status=in_progress -f details_url="$RUN_URL" \
-            -f "output[title]=Planning infra/dfo-prod" \
-            -f "output[summary]=Terraform Plan (prod) is verifying and planning this head: $RUN_URL" \
-            --jq '.id')"
-          echo "check_id=$check_id" >> "$GITHUB_OUTPUT"
+          gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+            -f state=pending -f context="Prod changed stacks planned" \
+            -f target_url="$RUN_URL" -f description="Verifying and planning against main at ${GITHUB_SHA:0:7}" --silent
+          echo "posted=true" >> "$GITHUB_OUTPUT"
 
       # GitHub builds refs/pull/<n>/merge in the background after each push,
       # and `mergeable` stays null until it has. The merge commit must have
@@ -309,11 +320,7 @@ jobs:
       run:
         working-directory: merge/infra/${{ needs.detect.outputs.env }}/${{ matrix.stack }}
     steps:
-      # A push the PR keeps from dispatching (a `[skip ci]` message, a merge
-      # conflict, a draft, or an edit to plan-prod-dispatch.yml) leaves this
-      # run waiting for approval with no newer run to cancel it. This step
-      # runs after the approval and refuses unless the PR is still the one
-      # verify checked, so an approval never plans a superseded head.
+      # Runs after the approval; see the header.
       - name: Check the PR has not changed since verify
         working-directory: .
         env:
@@ -322,12 +329,14 @@ jobs:
           PR_NUMBER: ${{ needs.verify.outputs.pr_number }}
           HEAD_SHA: ${{ needs.verify.outputs.head_sha }}
           ALLOW_DESTROY: ${{ needs.verify.outputs.allow_destroy }}
+          BASE_SHA: ${{ needs.verify.outputs.base_sha }}
         run: |
           pr="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
-          now="$(jq -r '[.state, .base.ref, (.draft | tostring), .head.sha, ([.labels[].name] | index("allow-destroy") != null | tostring)] | join(" ")' <<<"$pr")"
-          want="open main false $HEAD_SHA $ALLOW_DESTROY"
+          main="$(gh api "repos/$REPO/git/ref/heads/main" --jq '.object.sha')"
+          now="$(jq -r --arg main "$main" '[.state, .base.ref, (.draft | tostring), .head.sha, ([.labels[].name] | index("allow-destroy") != null | tostring), $main] | join(" ")' <<<"$pr")"
+          want="open main false $HEAD_SHA $ALLOW_DESTROY $BASE_SHA"
           if [ "$now" != "$want" ]; then
-            echo "::error::PR #$PR_NUMBER changed since verify: state, base, draft, head and allow-destroy are '$now', expected '$want'. Push to the head branch, or re-run all jobs, to plan the PR as it stands."
+            echo "::error::PR #$PR_NUMBER or main changed since verify: state, base, draft, head, allow-destroy and main are '$now', expected '$want'. A push to main dispatches a fresh plan; otherwise push to the head branch to plan the PR as it stands."
             exit 1
           fi
 
@@ -448,11 +457,10 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     permissions:
-      checks: write
       pull-requests: read
+      statuses: write
     steps:
-      # A re-run of this run's failed jobs reuses verify's outputs, so the PR
-      # is checked again before the check is completed as success.
+      # Also covers a re-run of failed jobs, which reuses verify's outputs.
       - name: Check the PR has not changed since verify
         id: recheck
         if: needs.verify.result == 'success'
@@ -462,12 +470,14 @@ jobs:
           PR_NUMBER: ${{ needs.verify.outputs.pr_number }}
           HEAD_SHA: ${{ needs.verify.outputs.head_sha }}
           ALLOW_DESTROY: ${{ needs.verify.outputs.allow_destroy }}
+          BASE_SHA: ${{ needs.verify.outputs.base_sha }}
         run: |
           pr="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
-          now="$(jq -r '[.state, .base.ref, (.draft | tostring), .head.sha, ([.labels[].name] | index("allow-destroy") != null | tostring)] | join(" ")' <<<"$pr")"
-          want="open main false $HEAD_SHA $ALLOW_DESTROY"
+          main="$(gh api "repos/$REPO/git/ref/heads/main" --jq '.object.sha')"
+          now="$(jq -r --arg main "$main" '[.state, .base.ref, (.draft | tostring), .head.sha, ([.labels[].name] | index("allow-destroy") != null | tostring), $main] | join(" ")' <<<"$pr")"
+          want="open main false $HEAD_SHA $ALLOW_DESTROY $BASE_SHA"
           if [ "$now" != "$want" ]; then
-            echo "::error::PR #$PR_NUMBER changed since verify: state, base, draft, head and allow-destroy are '$now', expected '$want'. Push to the head branch, or re-run all jobs, to plan the PR as it stands."
+            echo "::error::PR #$PR_NUMBER or main changed since verify: state, base, draft, head, allow-destroy and main are '$now', expected '$want'. A push to main dispatches a fresh plan; otherwise push to the head branch to plan the PR as it stands."
             exit 1
           fi
 
@@ -493,7 +503,7 @@ jobs:
           elif [ "$VERIFY_RESULT" != "success" ]; then
             conclude failure "Prod PR verified ended '$VERIFY_RESULT', so nothing was planned. See its log."
           elif [ "$RECHECK_RESULT" != "success" ]; then
-            conclude failure "PR #$PR_NUMBER changed after it was verified, so this run's plan does not cover it."
+            conclude failure "PR #$PR_NUMBER or main changed after it was verified, so this run's plan does not cover it."
           elif [ "$DETECT_RESULT" != "success" ]; then
             conclude failure "Prod detect changed stacks ended '$DETECT_RESULT', so no stack is known to be planned."
           elif [ "$STACKS" = "[]" ]; then
@@ -504,29 +514,34 @@ jobs:
             conclude success "Planned every changed stack in infra/$ENV_DIR: $STACKS"
           fi
 
-      # verify posts the check only once it has matched the PR head to the
-      # dispatched commit, so a run refused before that posts nothing.
-      - name: Complete the required check
-        if: always() && needs.verify.outputs.check_id != ''
+      # verify sets the status only once it has matched the PR head to the
+      # dispatched commit, so a run refused before that sets none. A
+      # cancelled run sets none either; see the header.
+      - name: Set the required status
+        if: >-
+          always() && needs.verify.outputs.posted == 'true' &&
+          steps.result.outputs.conclusion != 'cancelled'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          CHECK_ID: ${{ needs.verify.outputs.check_id }}
-          CONCLUSION: ${{ steps.result.outputs.conclusion || 'failure' }}
-          SUMMARY: ${{ steps.result.outputs.summary || 'Prod plan result did not reach a verdict. See the run.' }}
+          HEAD_SHA: ${{ needs.verify.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CONCLUSION: ${{ steps.result.outputs.conclusion || 'error' }}
+          SUMMARY: ${{ steps.result.outputs.summary || 'Prod plan result reached no verdict. See the run.' }}
         run: |
-          gh api --method PATCH "repos/$REPO/check-runs/$CHECK_ID" \
-            -f status=completed -f conclusion="$CONCLUSION" \
-            -f "output[title]=Prod plan $CONCLUSION" -f "output[summary]=$SUMMARY" --silent
-          echo "Completed check run $CHECK_ID as $CONCLUSION."
+          # A status description holds at most 140 characters.
+          gh api --method POST "repos/$REPO/statuses/$HEAD_SHA" \
+            -f state="$CONCLUSION" -f context="Prod changed stacks planned" \
+            -f target_url="$RUN_URL" -f description="${SUMMARY:0:140}" --silent
+          echo "Set Prod changed stacks planned on $HEAD_SHA to $CONCLUSION."
 
       - name: Fail unless the plan succeeded
         if: always()
         env:
           CONCLUSION: ${{ steps.result.outputs.conclusion }}
-          CHECK_ID: ${{ needs.verify.outputs.check_id }}
+          POSTED: ${{ needs.verify.outputs.posted }}
         run: |
-          if [ -z "$CHECK_ID" ]; then
-            echo "::error::verify refused the dispatch before posting a check, so the PR shows none from this run."
+          if [ "$POSTED" != true ]; then
+            echo "::error::verify refused the dispatch before setting a status, so the PR shows none from this run."
           fi
           [ "$CONCLUSION" = success ]
