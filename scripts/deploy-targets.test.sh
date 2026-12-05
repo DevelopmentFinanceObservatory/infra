@@ -100,12 +100,10 @@ check "handoff_targets dfo-dev infra: dev-plan with no branch, dev on dev" "$(is
 DevelopmentFinanceObservatory/infra dev dev infra-apply")"
 check "handoff_targets dfo-prod infra: plan and production on main" "$(is "$(handoff_targets dfo-prod infra)" "DevelopmentFinanceObservatory/infra plan main infra-plan
 DevelopmentFinanceObservatory/infra production main infra-apply")"
-check "handoff_targets dfo-dev docs: docsync on dev" "$(is "$(handoff_targets dfo-dev docs)" "DevelopmentFinanceObservatory/docs docsync dev docs-sync")"
 check "handoff_targets dfo-dev docs-corpus: corpus-staging on dev" "$(is "$(handoff_targets dfo-dev docs-corpus)" "DevelopmentFinanceObservatory/docs corpus-staging dev docs-corpus")"
 check "handoff_targets dfo-prod docs-corpus: corpus-production on main" "$(is "$(handoff_targets dfo-prod docs-corpus)" "DevelopmentFinanceObservatory/docs corpus-production main docs-corpus")"
 check "handoff_targets refuses an unknown environment for docs-corpus" "$(handoff_targets dfo-nope docs-corpus >/dev/null 2>&1 && echo false || echo true)"
-check "handoff_targets refuses docs in dfo-prod" "$(handoff_targets dfo-prod docs >/dev/null 2>&1 && echo false || echo true)"
-check "handoff_targets refuses an unknown environment for docs" "$(handoff_targets dfo-nope docs >/dev/null 2>&1 && echo false || echo true)"
+check "handoff_targets refuses the retired docs stack" "$(handoff_targets dfo-dev docs >/dev/null 2>&1 && echo false || echo true)"
 check "handoff_targets refuses an unknown environment for infra" "$(handoff_targets dfo-nope infra >/dev/null 2>&1 && echo false || echo true)"
 check "handoff_targets refuses an unknown stack" "$(handoff_targets dfo-dev foundation >/dev/null 2>&1 && echo false || echo true)"
 
@@ -116,8 +114,6 @@ check "deploy_values infra-plan" "$(is "$(deploy_values infra-plan dfo-dev)" "va
 var WIF_PLAN_SA foundation planner_service_account")"
 check "deploy_values infra-apply" "$(is "$(deploy_values infra-apply dfo-dev)" "var WIF_PROVIDER foundation workload_identity_provider
 var WIF_APPLY_SA foundation applier_service_account")"
-check "deploy_values docs-sync" "$(is "$(deploy_values docs-sync dfo-dev)" "var GCP_WIF_PROVIDER foundation workload_identity_provider
-var DOCSYNC_SERVICE_ACCOUNT foundation docs_sync_service_account")"
 check "deploy_values docs-corpus" "$(is "$(deploy_values docs-corpus dfo-dev)" "var GCP_WIF_PROVIDER foundation workload_identity_provider
 var DOCS_CORPUS_BUCKET website docs_corpus_bucket_name
 var DOCS_PUBLISHER_SERVICE_ACCOUNT website docs_publisher_service_account")"
@@ -130,12 +126,13 @@ check "deploy_values website: dfo-prod adds EXPORT_JOB_WEBSITE to dfo-dev's rows
 var EXPORT_JOB_WEBSITE website export_job_name")"
 check "deploy_values docs-corpus: dfo-prod adds dfo-dev's bucket as DOCS_CORPUS_STAGING_BUCKET" "$(is "$(deploy_values docs-corpus dfo-prod)" "$(deploy_values docs-corpus dfo-dev)
 var DOCS_CORPUS_STAGING_BUCKET dfo-dev/website docs_corpus_bucket_name")"
-for stack in apis dcp infra-plan infra-apply docs-sync; do
+for stack in apis dcp infra-plan infra-apply; do
     check "deploy_values $stack is the same in both environments" "$(is "$(deploy_values "$stack" dfo-prod)" "$(deploy_values "$stack" dfo-dev)")"
 done
 
 # 5. The environment table: infra's contract, the service repos' deploy
-# environments with release reviewers on production, and docs' docsync.
+# environments with release reviewers on production, and docs' corpus
+# environments.
 check "infra environments" "$(is "$(repo_environments infra)" "dev-plan - -
 dev dev -
 plan main release
@@ -144,8 +141,7 @@ for stack in ai apis dcp website; do
     check "$stack environments" "$(is "$(repo_environments "$stack")" "dev dev -
 production main release")"
 done
-check "docs environments" "$(is "$(repo_environments docs)" "docsync dev -
-corpus-staging dev -
+check "docs environments" "$(is "$(repo_environments docs)" "corpus-staging dev -
 corpus-production main release")"
 check "pipelines has no environment" "$(is "$(repo_environments pipelines)" "")"
 check "repo_environments refuses an unknown repo" "$(repo_environments nope >/dev/null && echo false || echo true)"

@@ -260,10 +260,9 @@ for name in ai apis dcp website; do
     check "$name dev: dev only" "$(is "$(envstate "$name" dev)|$(policy "$name" dev)" '[[],true]|["dev"]')"
     check "$name production: release reviews, main only" "$(is "$(envstate "$name" production)|$(policy "$name" production)" '[[19851660],true]|["main"]')"
 done
-check "docs docsync: dev only" "$(is "$(envstate docs docsync)|$(policy docs docsync)" '[[],true]|["dev"]')"
 check "docs corpus-staging: dev only" "$(is "$(envstate docs corpus-staging)|$(policy docs corpus-staging)" '[[],true]|["dev"]')"
 check "docs corpus-production: release reviews, main only" "$(is "$(envstate docs corpus-production)|$(policy docs corpus-production)" '[[19851660],true]|["main"]')"
-check "no sync, sync-guard or staging environment remains" "$(is "$(cat "$STATE"/*_environments.json | jq -s -c '[.[].environments[].name | select(. == "sync" or . == "sync-guard" or . == "staging")]')" '[]')"
+check "no sync, sync-guard, staging or docsync environment remains" "$(is "$(cat "$STATE"/*_environments.json | jq -s -c '[.[].environments[].name | select(. == "sync" or . == "sync-guard" or . == "staging" or . == "docsync")]')" '[]')"
 defaults=""
 for name in $all; do defaults="$defaults $name=$(state "repos/$OWNER/$name" .default_branch | tr -d '"')"; done
 check "default branches moved" "$(is "$defaults" " infra=main dcp=dev apis=dev ai=dev website=dev pipelines=dev docs=dev ontology=dev spec-kit=dev skills=dev")"
