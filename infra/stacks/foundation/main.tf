@@ -40,9 +40,6 @@ resource "google_project_service" "apis" {
     "sts.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "artifactregistry.googleapis.com",
-    "drive.googleapis.com",
-    "docs.googleapis.com",
-    "sheets.googleapis.com",
     "workflows.googleapis.com",
   ])
   service            = each.key
@@ -266,7 +263,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   #
   # This is pool-level config shared by every deployer identity below
   # (planner, applier, ai_deployer, apis_deployer, dcp_deployer,
-  # website_deployer, docs_sync, and site_qa_deployer where the environment
+  # website_deployer, and site_qa_deployer where the environment
   # lists the site QA repository). Get it wrong and every
   # GitHub Actions run loses GCP access, including the applier that would
   # normally fix it forward — recovery then means a human running Terraform
@@ -625,31 +622,6 @@ moved {
 moved {
   from = module.website_staging_deployer
   to   = module.website_deployer
-}
-
-# dfo-docs' Google Docs sync. The service account holds no project role and
-# no Terraform-managed resource grant: it reaches Drive, Docs, and Sheets
-# only as a member of the ONE Data shared drive, a membership granted outside
-# Terraform. Its WIF binding is pinned to the docs entry's deploy_branch and,
-# when set, its deploy_environment. Dev pins docsync.yml's runs from dev in
-# the docsync environment.
-module "docs_sync" {
-  source = "../../modules/github-deployer"
-
-  project_id     = var.project_id
-  project_number = data.google_project.this.number
-  pool_id        = google_iam_workload_identity_pool.github.workload_identity_pool_id
-  repository     = local.deployer_repository["docs"]
-  repository_id  = var.github_repositories["docs"].id
-
-  account_id      = "dfo-docs-sync"
-  display_name    = "dfo-docs Google Docs sync (CI)"
-  description     = "Reads and writes the ONE Data shared drive for dfo-docs' Google Docs sync; holds no project roles"
-  project_roles   = []
-  wif_environment = var.github_repositories["docs"].deploy_environment
-  wif_ref         = "refs/heads/${var.github_repositories["docs"].deploy_branch}"
-
-  depends_on = [google_project_service.apis]
 }
 
 # The site QA repository's Firebase deploy: its Hosting site and the rules
