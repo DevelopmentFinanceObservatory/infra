@@ -13,7 +13,8 @@
 #      last push approved by someone else, allows merge commits only, and
 #      lets MAIN_BYPASS_USER bypass it through a pull request. infra's also
 #      requires `terraform fmt check` and `Prod changed stacks planned`,
-#      not strict, since plan-prod.yml plans the merge ref.
+#      strict, so a release PR merges only while its head holds main's
+#      current commit, the main plan-prod.yml planned it against.
 #   3. The `dev` ruleset, from dev_ruleset below. infra's needs no approval
 #      and requires `Changed stacks planned`, `terraform fmt check` and
 #      `Prod pin placeholder unchanged`, so dcp's dev pin PRs auto-merge
@@ -141,11 +142,14 @@ ADMIN_BYPASS='[{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"always
 
 # main_ruleset <name> prints the repo's `main` ruleset.
 main_ruleset() {
-    local checks='[]'
-    [ "$1" = infra ] && checks='["terraform fmt check","Prod changed stacks planned"]'
+    local checks='[]' strict=false
+    if [ "$1" = infra ]; then
+        checks='["terraform fmt check","Prod changed stacks planned"]'
+        strict=true
+    fi
     ruleset main refs/heads/main \
         "$(jq -n --argjson id "$bypass_user_id" '[{actor_type: "User", actor_id: $id, bypass_mode: "pull_request"}]')" \
-        "$(pr 1 true true false '["merge"]')" "$checks" false
+        "$(pr 1 true true false '["merge"]')" "$checks" "$strict"
 }
 
 # dev_ruleset <name> prints the repo's `dev` ruleset, or nothing for a repo
