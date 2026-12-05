@@ -11,8 +11,9 @@
 # A fork's pull request skips the job, and GitHub gives it a read-only token
 # that could not dispatch anyway. plan-prod.yml then never runs, its required
 # check `Prod changed stacks planned` never reports, and the PR cannot merge.
-# A PR that edits or deletes this file fails the same way: the check comes
-# only from plan-prod.yml on main.
+# The check comes only from plan-prod.yml on main, so a PR that deletes this
+# file or stops its dispatch gets no check, and one that changes the inputs
+# is refused by plan-prod.yml's verify job.
 #
 # A token-triggered event starts no workflow, except workflow_dispatch and
 # repository_dispatch, so this dispatch does start plan-prod.yml.
@@ -26,7 +27,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: plan-prod-dispatch-${{ github.event.pull_request.number }}
+  group: dispatch-plan-prod-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:

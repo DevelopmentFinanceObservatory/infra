@@ -73,7 +73,7 @@
 # it. This run's own job checks sit on main's commit, which no ruleset reads.
 # Its name differs from plan.yml's `Changed stacks planned`, which skips on
 # PRs into main, and a skipped job counts as passed. A newer run on the same
-# head posts a newer check run of that name, and GitHub reads the newest.
+# head posts a newer check run of that name, and the PR shows the newest.
 #
 # A removed stack root under infra/dfo-prod fails detection unless the PR
 # carries `allow-destroy`, as in plan.yml.
@@ -94,7 +94,7 @@
 # the release that adds infra/dfo-prod/edge-logs.
 name: Terraform Plan (prod)
 
-run-name: Terraform Plan (prod) for PR ${{ inputs.pr_number }}
+run-name: Terraform Plan (prod) for PR ${{ inputs.pr_number }} at ${{ inputs.head_sha }}
 
 on:
   workflow_dispatch:
@@ -309,6 +309,28 @@ jobs:
       run:
         working-directory: merge/infra/${{ needs.detect.outputs.env }}/${{ matrix.stack }}
     steps:
+      # A push the PR keeps from dispatching (a `[skip ci]` message, a merge
+      # conflict, a draft, or an edit to plan-prod-dispatch.yml) leaves this
+      # run waiting for approval with no newer run to cancel it. This step
+      # runs after the approval and refuses unless the PR is still the one
+      # verify checked, so an approval never plans a superseded head.
+      - name: Check the PR has not changed since verify
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.verify.outputs.pr_number }}
+          HEAD_SHA: ${{ needs.verify.outputs.head_sha }}
+          ALLOW_DESTROY: ${{ needs.verify.outputs.allow_destroy }}
+        run: |
+          pr="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
+          now="$(jq -r '[.state, .base.ref, (.draft | tostring), .head.sha, ([.labels[].name] | index("allow-destroy") != null | tostring)] | join(" ")' <<<"$pr")"
+          want="open main false $HEAD_SHA $ALLOW_DESTROY"
+          if [ "$now" != "$want" ]; then
+            echo "::error::PR #$PR_NUMBER changed since verify: state, base, draft, head and allow-destroy are '$now', expected '$want'. Push to the head branch, or re-run all jobs, to plan the PR as it stands."
+            exit 1
+          fi
+
       - name: Checkout base
         uses: actions/checkout@v4
         with:
@@ -427,15 +449,39 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       checks: write
+      pull-requests: read
     steps:
+      # A re-run of this run's failed jobs reuses verify's outputs, so the PR
+      # is checked again before the check is completed as success.
+      - name: Check the PR has not changed since verify
+        id: recheck
+        if: needs.verify.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.verify.outputs.pr_number }}
+          HEAD_SHA: ${{ needs.verify.outputs.head_sha }}
+          ALLOW_DESTROY: ${{ needs.verify.outputs.allow_destroy }}
+        run: |
+          pr="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
+          now="$(jq -r '[.state, .base.ref, (.draft | tostring), .head.sha, ([.labels[].name] | index("allow-destroy") != null | tostring)] | join(" ")' <<<"$pr")"
+          want="open main false $HEAD_SHA $ALLOW_DESTROY"
+          if [ "$now" != "$want" ]; then
+            echo "::error::PR #$PR_NUMBER changed since verify: state, base, draft, head and allow-destroy are '$now', expected '$want'. Push to the head branch, or re-run all jobs, to plan the PR as it stands."
+            exit 1
+          fi
+
       - name: Check the PR was verified and every changed stack planned
         id: result
+        if: always()
         env:
+          PR_NUMBER: ${{ needs.verify.outputs.pr_number }}
           VERIFY_RESULT: ${{ needs.verify.result }}
           DETECT_RESULT: ${{ needs.detect.result }}
           PLAN_RESULT: ${{ needs.plan.result }}
           ENV_DIR: ${{ needs.detect.outputs.env }}
           STACKS: ${{ needs.detect.outputs.stacks }}
+          RECHECK_RESULT: ${{ steps.recheck.outcome }}
         run: |
           conclude() {
             echo "conclusion=$1" >> "$GITHUB_OUTPUT"
@@ -446,6 +492,8 @@ jobs:
             conclude cancelled "This run was cancelled, usually by a newer dispatch for the same PR."
           elif [ "$VERIFY_RESULT" != "success" ]; then
             conclude failure "Prod PR verified ended '$VERIFY_RESULT', so nothing was planned. See its log."
+          elif [ "$RECHECK_RESULT" != "success" ]; then
+            conclude failure "PR #$PR_NUMBER changed after it was verified, so this run's plan does not cover it."
           elif [ "$DETECT_RESULT" != "success" ]; then
             conclude failure "Prod detect changed stacks ended '$DETECT_RESULT', so no stack is known to be planned."
           elif [ "$STACKS" = "[]" ]; then
