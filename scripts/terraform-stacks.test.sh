@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Scenario tests for terraform-stacks.sh. Not wired into CI or pre-commit.
-# Run by hand after touching the script:
+# Scenario tests for terraform-stacks.sh. checks.yml runs them on every pull
+# request through scripts/run-tests.sh. To run them by hand:
 #   scripts/terraform-stacks.test.sh
 #
 # The cases run against a fixture tree in a temporary directory with the

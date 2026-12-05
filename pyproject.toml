@@ -36,3 +36,12 @@ quote-style = "double"
 indent-style = "space"
 skip-magic-trailing-comma = false
 line-ending = "auto"
+
+[tool.uv]
+# Resolve only releases at least a week old, so a compromised release has time
+# to be caught and yanked before it reaches a lock. A security fix younger than
+# a week needs an explicit exception, for example
+# `exclude-newer-package = { filelock = false }`, removed once the fix ages in.
+exclude-newer = "7 days"
+# Relative exclude-newer values need uv 0.9.17 or later.
+required-version = ">=0.9.17"

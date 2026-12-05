@@ -13,8 +13,8 @@
 # canonical form for a refused one. The module must accept and refuse the same cases. Its init
 # downloads the google provider, so set TF_PLUGIN_CACHE_DIR to reuse one.
 #
-# Not wired into CI or pre-commit. Run by hand after touching the script or
-# the module:
+# checks.yml runs it on every pull request through scripts/run-tests.sh, where
+# no terraform is on PATH and the parity section is skipped. To run it by hand:
 #   scripts/bootstrap-principals.test.sh
 set -euo pipefail
 

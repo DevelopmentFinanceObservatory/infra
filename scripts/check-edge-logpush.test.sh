@@ -3,7 +3,8 @@
 # reaches GCS. The stub serves a bucket from a directory tree: `storage ls`
 # lists a prefix or expands a glob, and `storage cat` prints files. It logs
 # its arguments, and exits 1 with a permission error when STUB_DENY is set.
-# Nothing runs it automatically; run it by hand after touching the script:
+# checks.yml runs it on every pull request through scripts/run-tests.sh. To
+# run it by hand:
 #   scripts/check-edge-logpush.test.sh
 set -euo pipefail
 

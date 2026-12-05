@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Scenario tests for plan-changes-sha256.sh against a stub `terraform` that
-# prints $STUB_PLAN as the plan's JSON, or fails when it is empty. Nothing
-# runs it automatically; run it by hand after touching the script:
+# prints $STUB_PLAN as the plan's JSON, or fails when it is empty. checks.yml
+# runs it on every pull request through scripts/run-tests.sh. To run it by
+# hand:
 #   scripts/plan-changes-sha256.test.sh
 set -euo pipefail
 

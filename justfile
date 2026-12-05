@@ -296,6 +296,20 @@ migrate-db: _check-gcloud
 check:
     uv run pre-commit run --all-files
 
+# Lint the workflows with the same actionlint image and zizmor version the
+# `workflow-lint` job in .github/workflows/checks.yml runs. Needs docker.
+[doc("Lint .github with actionlint and zizmor, as CI does")]
+workflow-lint:
+    docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+    uvx zizmor==1.33.1 --offline .github
+
+# Run the script tests (scripts/*.test.sh and .github/scripts/*.test.js), as
+# the `script-tests` job in .github/workflows/checks.yml does. Needs jq, node
+# and npm; no credentials.
+[doc("Run the script tests, as CI does")]
+test:
+    scripts/run-tests.sh
+
 # Lint Python with ruff
 lint:
     uv run ruff check .
