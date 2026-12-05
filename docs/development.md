@@ -48,11 +48,11 @@ Merging to `dev` runs `.github/workflows/apply.yml`, which applies the stacks ch
 
 ### Checks on every pull request
 
-`.github/workflows/checks.yml` runs on every pull request into `dev` or `main`, with no paths filter, so a required check always starts. Drafts skip it, and marking the pull request ready starts it. It holds no secrets and reaches no cloud: `contents: read` is its only permission.
+`.github/workflows/checks.yml` runs on every pull request, whatever its base branch, with no paths filter, so a required check always starts. Drafts skip it, and marking the pull request ready starts it. It holds no secrets and reaches no cloud. `contents: read` is its only permission.
 
 - `Workflow lint` runs actionlint from an image pinned by digest and zizmor 1.33.1 over `.github/`.
 - `Script tests` runs `scripts/run-tests.sh`, which runs every `scripts/*.test.sh` in parallel and `node --test` over `.github/scripts/*.test.js`. It prints each log in a group, then how many test files ran and failed, and fails on any failure or when it finds none. The tests need bash, jq, node and npm, all on `ubuntu-latest`, and stub `gh`, `gcloud`, `curl` and `terraform`. `capture-website-page-history.test.sh` runs `npm ci`, which reaches the npm registry. `bootstrap-principals.test.sh` runs its Terraform parity cases only when `terraform` is on the path, so CI skips them and a local run with Terraform installed runs them.
-- `Checks passed` fails unless both jobs succeeded. Require it on `dev` and on `main`, in place of each job.
+- `Checks passed` fails unless both jobs succeeded. `scripts/setup-github-repos.sh` requires it on `dev` and on `main`, in place of each job.
 
 `just test` and `just workflow-lint` run the same commands locally.
 

@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Runs the repository's script tests: every scripts/*.test.sh, in parallel and
-# each under its own temporary directory, then `node --test` over
-# .github/scripts/*.test.js. `just test` and the `script-tests` job in
-# .github/workflows/checks.yml both run this file, so a local run and CI cover
-# the same tests.
+# Runs the repository's script tests: every scripts/*.test.sh, in parallel,
+# then `node --test` over .github/scripts/*.test.js. `just test` and the
+# `script-tests` job in .github/workflows/checks.yml both run this file, so a
+# local run and CI cover the same tests.
 #
 # Each shell test's output is held back and printed once it finishes, so
 # parallel runs do not interleave. In GitHub Actions each log sits in a
 # `::group::`, and a failing test is marked with `::error::`. The script prints
 # how many tests ran and how many failed, and exits 1 on any failure or when it
-# finds no tests.
+# finds no tests. Each shell test gets ten minutes where `timeout` exists (it
+# does on ubuntu-latest), so a hung test fails by name with its log instead of
+# running into the job's timeout with nothing printed.
 #
 # Needs bash, jq, node and npm (the capture test runs `npm ci` against the
 # registry). The tests stub gh, gcloud, curl and terraform. With a real
@@ -40,7 +41,11 @@ run_one() {
     local test="$1" name
     name="$(basename "$test")"
     local status=0
-    bash "$test" >"$logs/$name.log" 2>&1 || status=$?
+    if command -v timeout >/dev/null; then
+        timeout 600 bash "$test" >"$logs/$name.log" 2>&1 || status=$?
+    else
+        bash "$test" >"$logs/$name.log" 2>&1 || status=$?
+    fi
     echo "$status" >"$logs/$name.status"
 }
 export -f run_one

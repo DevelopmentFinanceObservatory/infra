@@ -2,14 +2,14 @@
 #
 # What this does
 # --------------
-# On every pull request into `dev` or `main`:
+# On every pull request, whatever its base branch:
 #   1. `workflow-lint` runs actionlint and zizmor over `.github/`.
 #   2. `script-tests` runs `scripts/run-tests.sh`: every `scripts/*.test.sh`
 #      and `node --test` over `.github/scripts/*.test.js`. These cover the
 #      principal masking, the plan-comment redaction, the deploy handoff and
 #      the web-history loaders. `just test` runs the same script.
 #   3. `Checks passed` fails unless both succeeded. Require it on `dev` and on
-#      `main`: it is the one name that stays stable when a job is added or
+#      `main`. It is the one name that stays stable when a job is added or
 #      renamed.
 #
 # Nothing here reaches GCP, GitHub or Cloudflare. The tests stub `gh`,

@@ -19,13 +19,14 @@ updates:
       default-days: 7
     groups:
       github-actions:
+        patterns: ['*']
         update-types: [minor, patch]
 
   # The 17 roots under infra/dfo-dev and infra/dfo-prod hold the lock files.
   # Their provider constraints live in infra/stacks/* and two modules, and
   # only infra/dfo-dev/dcp declares required_providers itself. Whether
   # Dependabot refreshes a root's lock file from a constraint in a called
-  # local module is untested; if it does not, a provider bump needs
+  # local module is untested. If it does not, a provider bump needs
   # `terraform init -upgrade` by hand (docs/development.md).
   - package-ecosystem: terraform
     directories:
@@ -38,6 +39,7 @@ updates:
       default-days: 7
     groups:
       terraform:
+        patterns: ['*']
         update-types: [minor, patch]
     ignore:
       # The provider constraints are `>=`, so one pull request could move a
@@ -59,6 +61,7 @@ updates:
       default-days: 7
     groups:
       uv:
+        patterns: ['*']
         update-types: [minor, patch]
 
   - package-ecosystem: npm
@@ -70,4 +73,5 @@ updates:
       default-days: 7
     groups:
       npm:
+        patterns: ['*']
         update-types: [minor, patch]

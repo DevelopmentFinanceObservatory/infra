@@ -1,9 +1,10 @@
 # Terraform init/validate/plan/apply for one stack, plus its PR comment.
 # Called by apply.yml, which is the only caller and owns the ordering: it
 # invokes this for `foundation`, then in a matrix over the changed producer
-# stacks, then in a matrix over every other changed stack, each tier after
-# the one before finishes (see "Tiered ordering" in apply.yml). Factored out
-# so that ordering doesn't require duplicating this body per call site.
+# stacks, then in a matrix over every other changed stack. Each tier starts
+# after the one before it finishes (see "Tiered ordering" in apply.yml).
+# Factored out so that ordering doesn't require duplicating this body per
+# call site.
 #
 # Principal addresses
 # -------------------

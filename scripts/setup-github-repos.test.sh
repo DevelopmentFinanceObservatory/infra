@@ -239,9 +239,9 @@ for name in $all; do
 done
 check "covered 10 repos (covered $covered)" "$(is "$covered" 10)"
 checks() { rule "$1" "$2" '[.rules[] | select(.type == "required_status_checks") | .parameters | .strict_required_status_checks_policy, [.required_status_checks[] | .context, .integration_id]]'; }
-check "infra main requires fmt and the prod plan, strict, from Actions" "$(is "$(checks infra main)" '[true,["terraform fmt check",15368,"Prod changed stacks planned",15368]]')"
+check "infra main requires fmt, the checks and the prod plan, strict, from Actions" "$(is "$(checks infra main)" '[true,["terraform fmt check",15368,"Checks passed",15368,"Prod changed stacks planned",15368]]')"
 check "apis main requires no check" "$(is "$(checks apis main)" '[]')"
-check "infra dev requires its three checks, no approval, no bypass" "$(is "$(checks infra dev)|$(rule infra dev '[(.rules[] | select(.type == "pull_request") | .parameters.required_approving_review_count), .bypass_actors]')" '[false,["Changed stacks planned",15368,"terraform fmt check",15368,"Prod pin placeholder unchanged",15368]]|[0,[]]')"
+check "infra dev requires its four checks, no approval, no bypass" "$(is "$(checks infra dev)|$(rule infra dev '[(.rules[] | select(.type == "pull_request") | .parameters.required_approving_review_count), .bypass_actors]')" '[false,["Changed stacks planned",15368,"terraform fmt check",15368,"Checks passed",15368,"Prod pin placeholder unchanged",15368]]|[0,[]]')"
 check "apis dev required checks and review rule" "$(is "$(checks apis dev)|$(rule apis dev '.rules[] | select(.type == "pull_request") | .parameters | [.required_approving_review_count, .required_review_thread_resolution]')" '[false,["lint",15368,"test",15368,"docker",15368]]|[0,true]')"
 check "website dev required checks" "$(is "$(checks website dev)" '[false,["ci",15368]]')"
 check "pipelines dev required checks, review rule and bypass" "$(is "$(checks pipelines dev)|$(rule pipelines dev '[(.rules[] | select(.type == "pull_request") | .parameters | .required_approving_review_count, .allowed_merge_methods), .bypass_actors[0].actor_type]')" '[true,["lint",15368,"test",15368]]|[1,["squash","rebase"],"RepositoryRole"]')"
