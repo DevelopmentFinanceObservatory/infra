@@ -63,12 +63,12 @@ variable "github_repositories" {
 }
 
 variable "planner_wif_ref" {
-  description = "Git ref the dfo-infra-planner WIF binding is pinned to, such as refs/heads/main, or null. With planner_wif_environment also null, the binding is repo-scoped and any workflow in the infra repository can use it. Prod sets refs/heads/main, because plan-prod.yml runs on pull_request_target, whose ref is the default branch, main. Dev sets null, because its plan.yml runs on pull_request and carries refs/pull/<n>/merge. Every environment sets it, so no new environment inherits the repo-scoped binding by omission."
+  description = "Git ref the dfo-infra-planner WIF binding is pinned to, such as refs/heads/main, or null. With planner_wif_environment also null, the binding is repo-scoped and any workflow in the infra repository can use it. Prod sets refs/heads/main, because plan-prod.yml runs on workflow_dispatch on main, so its ref is refs/heads/main. Dev sets null, because its plan.yml runs on pull_request and carries refs/pull/<n>/merge. Every environment sets it, so no new environment inherits the repo-scoped binding by omission."
   type        = string
 }
 
 variable "planner_wif_environment" {
-  description = "GitHub Environment the dfo-infra-planner WIF binding also requires, or null for none. Prod sets plan, which only plan-prod.yml's plan job declares. That job runs on pull_request_target, so its token carries refs/heads/main, the applier's ref; the environment claim is what keeps it from matching the applier. Dev sets null."
+  description = "GitHub Environment the dfo-infra-planner WIF binding also requires, or null for none. Prod sets plan, which only plan-prod.yml's plan job declares. That job runs on workflow_dispatch on main, so its token carries refs/heads/main, the applier's ref; the environment claim is what keeps it from matching the applier. Dev sets null."
   type        = string
 }
 
