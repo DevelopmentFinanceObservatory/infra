@@ -2,8 +2,8 @@
 # Scenario tests for check-secret-pins.sh against stub `terraform` and
 # `gcloud`, so nothing reaches GCP. `terraform show -json` prints the fixture
 # plan in $STUB_PLAN, and `gcloud secrets versions describe` answers from
-# $STUB_STATES. Not wired into CI or pre-commit. Run by hand after touching
-# the script:
+# $STUB_STATES. checks.yml runs it on every pull request through
+# scripts/run-tests.sh. To run it by hand:
 #   scripts/check-secret-pins.test.sh
 set -euo pipefail
 

@@ -2,9 +2,8 @@
 # End-to-end tests for setup-github-repos.sh against a stub `gh` that keeps
 # GitHub's state in files, so --apply's writes land and its read-back reads
 # them. Nothing reaches GitHub. It takes about 30 seconds: each case runs
-# the script over ten repos, and every stub call starts jq. Not wired into CI
-# or pre-commit. Run by hand after touching the script, github-environment.sh
-# or deploy-targets.sh:
+# the script over ten repos, and every stub call starts jq. checks.yml runs it on
+# every pull request through scripts/run-tests.sh. To run it by hand:
 #   scripts/setup-github-repos.test.sh
 set -euo pipefail
 

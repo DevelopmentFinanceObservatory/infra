@@ -1,0 +1,73 @@
+# Dependabot version updates, opened against `dev`.
+#
+# Dependabot targets the default branch, `main`, unless told otherwise, and
+# `main` only receives release pull requests from `dev`. Every ecosystem sets
+# `target-branch: dev`.
+#
+# Each ecosystem waits seven days after a release before proposing it
+# (`cooldown`), the same age gate `pyproject.toml` sets for uv. One group per
+# ecosystem folds minor and patch updates into a single pull request, and a
+# major update arrives as its own pull request.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        update-types: [minor, patch]
+
+  # The 17 roots under infra/dfo-dev and infra/dfo-prod hold the lock files.
+  # Their provider constraints live in infra/stacks/* and two modules, and
+  # only infra/dfo-dev/dcp declares required_providers itself. Whether
+  # Dependabot refreshes a root's lock file from a constraint in a called
+  # local module is untested; if it does not, a provider bump needs
+  # `terraform init -upgrade` by hand (docs/development.md).
+  - package-ecosystem: terraform
+    directories:
+      - /infra/dfo-dev/*
+      - /infra/dfo-prod/*
+    target-branch: dev
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      terraform:
+        update-types: [minor, patch]
+    ignore:
+      # The provider constraints are `>=`, so one pull request could move a
+      # provider's major version across all 17 locks. A major bump is a
+      # deliberate change made by hand.
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+      # The dcp module ref moves with DCP_CLI_VERSION in the justfile through
+      # `just dcp-scaffold`, which regenerates the files the ref must match.
+      # A bump of the ref alone would break that pairing.
+      - dependency-name: "*datacommonsorg/datacommons*"
+
+  - package-ecosystem: uv
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      uv:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /scripts/website-page-history
+    target-branch: dev
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        update-types: [minor, patch]

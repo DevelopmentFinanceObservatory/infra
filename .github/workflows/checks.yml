@@ -1,0 +1,101 @@
+# Workflow lint and script tests on pull requests.
+#
+# What this does
+# --------------
+# On every pull request into `dev` or `main`:
+#   1. `workflow-lint` runs actionlint and zizmor over `.github/`.
+#   2. `script-tests` runs `scripts/run-tests.sh`: every `scripts/*.test.sh`
+#      and `node --test` over `.github/scripts/*.test.js`. These cover the
+#      principal masking, the plan-comment redaction, the deploy handoff and
+#      the web-history loaders. `just test` runs the same script.
+#   3. `Checks passed` fails unless both succeeded. Require it on `dev` and on
+#      `main`: it is the one name that stays stable when a job is added or
+#      renamed.
+#
+# Nothing here reaches GCP, GitHub or Cloudflare. The tests stub `gh`,
+# `gcloud`, `curl` and `terraform`, so the jobs hold no secrets and no
+# `id-token`.
+#
+# No paths filter
+# ---------------
+# A required check that never starts leaves the pull request waiting forever,
+# and a path filter skips the workflow when no matching file changed. These
+# jobs run in a few minutes, so every pull request runs them. See plan.yml for
+# the same reasoning.
+#
+# Drafts
+# ------
+# No job runs while the pull request is a draft. `ready_for_review` is in the
+# types so that marking it ready starts the run.
+#
+# Pins
+# ----
+# actionlint runs from an image pinned by digest and zizmor by version, and
+# `actions/checkout` is pinned by commit. Dependabot proposes updates to the
+# action pin. Change the image digest and the zizmor version here and in the
+# `workflow-lint` recipe of the justfile together.
+name: Checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  workflow-lint:
+    name: Workflow lint
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -color
+
+      - name: zizmor
+        run: pipx run --spec zizmor==1.33.1 zizmor --offline .github
+
+  script-tests:
+    name: Script tests
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Run script tests
+        run: scripts/run-tests.sh
+
+  # The check to require on `dev` and `main`. `always()` makes it report when a
+  # needed job fails or is skipped, and any result other than success fails it.
+  checks:
+    name: Checks passed
+    if: always() && github.event.pull_request.draft != true
+    needs: [workflow-lint, script-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check every job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'all(. == "success")' <<< "$RESULTS"

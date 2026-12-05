@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Scenario tests for mask-principals.sh against a stub `gcloud`, so nothing
 # reaches GCP. The stub serves secrets from files in a fixture directory and
-# logs every call. Not wired into CI or pre-commit. Run by hand after
-# touching the script:
+# logs every call. checks.yml runs it on every pull request through
+# scripts/run-tests.sh. To run it by hand:
 #   scripts/mask-principals.test.sh
 set -euo pipefail
 

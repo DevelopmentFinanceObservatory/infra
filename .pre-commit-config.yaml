@@ -55,6 +55,8 @@ repos:
 
       # Basic secret hygiene
       - id: detect-private-key
+        # The test's stub GitHub App key is a fixture, not a credential.
+        exclude: ^scripts/setup-github-apps\.test\.sh$
 
       # Large files (1MB) with sensible excludes
       - id: check-added-large-files

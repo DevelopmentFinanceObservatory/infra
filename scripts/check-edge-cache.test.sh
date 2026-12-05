@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Scenario tests for check-edge-cache.sh against a stub `curl`, so nothing
 # reaches the edge. The stub answers its Nth call with the header block in
-# file N of a queue directory and logs its arguments. Nothing runs it automatically; run it by hand after
-# touching the script:
+# file N of a queue directory and logs its arguments. checks.yml runs it on every pull request through
+# scripts/run-tests.sh. To run it by hand:
 #   scripts/check-edge-cache.test.sh
 set -euo pipefail
 
