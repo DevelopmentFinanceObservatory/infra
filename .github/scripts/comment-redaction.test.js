@@ -32,14 +32,14 @@ const output = [
   "Plan: 1 to add, 0 to change, 0 to destroy.",
 ].join("\n");
 
-const run = async (script, prefixes) => {
+const run = async (script, prefixes, { extraEnv = {}, contextOverrides = {} } = {}) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "comment-"));
   const file = path.join(dir, "principal-addresses");
   fs.writeFileSync(file, forms.map((f) => `${f}\n`).join(""));
   // Each step's output in the files scripts/tf-capture.sh writes.
   const outputDir = path.join(dir, "tf-output");
   fs.mkdirSync(outputDir);
-  const env = { STACK: "apis", PRINCIPALS_FILE: file, TF_OUTPUT_DIR: outputDir };
+  const env = { STACK: "apis", PRINCIPALS_FILE: file, TF_OUTPUT_DIR: outputDir, ...extraEnv };
   for (const p of prefixes) {
     env[`${p}_OUTCOME`] = "success";
     fs.writeFileSync(path.join(outputDir, `${p.toLowerCase()}.stdout`), output);
@@ -48,6 +48,7 @@ const run = async (script, prefixes) => {
   const saved = { ...process.env };
   Object.assign(process.env, env);
   const posted = [];
+  const issues = [];
   let summary = "";
   const core = {
     summary: {
@@ -65,7 +66,10 @@ const run = async (script, prefixes) => {
       repos: { listPullRequestsAssociatedWithCommit: async () => ({ data: [{ number: 7 }] }) },
       issues: {
         listComments: async () => ({ data: [] }),
-        createComment: async ({ body }) => posted.push(body),
+        createComment: async ({ body, issue_number }) => {
+          posted.push(body);
+          issues.push(issue_number);
+        },
         updateComment: async ({ body }) => posted.push(body),
       },
     },
@@ -78,6 +82,7 @@ const run = async (script, prefixes) => {
     serverUrl: "https://github.example",
     runId: 1,
     actor: "someone",
+    ...contextOverrides,
   };
   try {
     await require(`./${script}`)({ github, context, core });
@@ -85,7 +90,7 @@ const run = async (script, prefixes) => {
     for (const k of Object.keys(env)) delete process.env[k];
     Object.assign(process.env, saved);
   }
-  return { posted, summary };
+  return { posted, summary, issues };
 };
 
 for (const [script, prefixes] of [
@@ -106,3 +111,14 @@ for (const [script, prefixes] of [
     }
   });
 }
+
+// plan-prod.yml runs on workflow_dispatch, whose context names no pull
+// request, so the step passes the PR number and head commit in env.
+test("plan-comment.js posts a dispatched run's plan to PR_NUMBER and names HEAD_SHA", async () => {
+  const { posted, issues } = await run("plan-comment.js", ["INIT", "VALIDATE", "PLAN"], {
+    extraEnv: { PR_NUMBER: "42", HEAD_SHA: "fedcba9876543210fedcba9876543210fedcba98" },
+    contextOverrides: { issue: { number: undefined } },
+  });
+  assert.deepEqual(issues, [42]);
+  assert.match(posted[0], /`fedcba9`/);
+});

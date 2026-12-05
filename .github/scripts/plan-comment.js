@@ -5,11 +5,15 @@
 // passes github, context and core. The step's env carries STACK, each
 // step's outcome, and PRINCIPALS_FILE, the principal addresses
 // that redact-principals.js strips from the output before anything is posted.
+// plan-prod.yml runs on workflow_dispatch, whose context names no pull
+// request, so its step also passes PR_NUMBER and HEAD_SHA.
 const redactor = require("./redact-principals.js");
 const tfOutput = require("./tf-output.js");
 
 module.exports = async ({ github, context, core }) => {
   const stack = process.env.STACK;
+  const prNumber = Number(process.env.PR_NUMBER) || context.issue.number;
+  const headSha = process.env.HEAD_SHA || context.payload.pull_request?.head?.sha || context.sha;
   const marker = `<!-- tf-plan:${stack} -->`;
 
   const icon = (outcome) => {
@@ -98,7 +102,7 @@ module.exports = async ({ github, context, core }) => {
   }
 
   const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-  const shortSha = (context.payload.pull_request?.head?.sha || context.sha).slice(0, 7);
+  const shortSha = headSha.slice(0, 7);
   const title = `## Terraform Plan — \`${stack}\``;
   const statusTable =
     `| Init | Validate | Plan |\n` +
@@ -150,7 +154,7 @@ module.exports = async ({ github, context, core }) => {
   const comments = await github.paginate(github.rest.issues.listComments, {
     owner: context.repo.owner,
     repo: context.repo.repo,
-    issue_number: context.issue.number,
+    issue_number: prNumber,
     per_page: 100,
   });
   const existing = comments.find(
@@ -168,7 +172,7 @@ module.exports = async ({ github, context, core }) => {
     await github.rest.issues.createComment({
       owner: context.repo.owner,
       repo: context.repo.repo,
-      issue_number: context.issue.number,
+      issue_number: prNumber,
       body,
     });
   }

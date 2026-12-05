@@ -15,7 +15,8 @@
 # `scripts/terraform-stacks.sh environment` maps the PR's base branch to its
 # environment directory, and only `dev`, which maps to `infra/dfo-dev`, plans
 # here. A pull request into `main` is a release to prod, which
-# `.github/workflows/plan-prod.yml` plans on `pull_request_target`.
+# `.github/workflows/plan-prod.yml` plans on main, dispatched by
+# `.github/workflows/plan-prod-dispatch.yml`.
 #
 # The plan job declares the `dev-plan` GitHub environment, which holds dev's
 # `WIF_PROVIDER` and `WIF_PLAN_SA` and has no branch policy, since a

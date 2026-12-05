@@ -1,22 +1,32 @@
 # Terraform plan on pull requests into main, which release to prod.
 #
 # plan.yml plans pull requests into dev on `pull_request`. This file plans
-# `infra/dfo-prod` on `pull_request_target` instead, the only pull request
-# event whose OIDC token carries `refs/heads/main`, which the `plan`
-# environment's branch policy and the prod planner's WIF binding both require.
-# That event loads this file and its scripts from main, the infra default
-# branch, whatever the PR changes them to. The jobs run in this order:
-#   1. `Prod PR verified` rejects a head from a fork, so a fork's PR never
-#      asks a reviewer to approve its plan. It then finds the PR's merge
-#      commit, `refs/pull/<n>/merge`, through the API and refuses it unless
-#      its parents are the event's base and head commits. It declares no
-#      environment and checks out nothing.
-#   2. `Prod detect changed stacks` maps the files that differ between the
-#      base and that merge commit to stacks under `infra/dfo-prod`.
+# `infra/dfo-prod` for a pull request into main on `workflow_dispatch`, which
+# plan-prod-dispatch.yml sends on main for every push, label change and
+# ready-for-review of the PR. A run dispatched on main carries
+# `refs/heads/main` in its OIDC token, which the `plan` environment's branch
+# policy and the prod planner's WIF binding both require, and loads this file
+# and its scripts from main, whatever the PR changes them to. No pull request
+# event runs code that holds the planner's identity, so the repository needs
+# no Actions policy admitting `pull_request_target`, which GitHub blocks on
+# public repositories by default.
+#
+# Anyone with write access can dispatch this file with any inputs, so every
+# input is checked against the API before anything is planned or posted.
+# The jobs run in this order:
+#   1. `Prod PR verified` refuses a run on any ref but main, and a PR that is
+#      not open, not into main, a draft, from a fork, or whose head is no
+#      longer the dispatched commit. It then posts the required check,
+#      `Prod changed stacks planned`, to that head as in progress, finds the
+#      PR's merge commit, `refs/pull/<n>/merge`, through the API, and refuses
+#      it unless its parents are this run's main commit and the head. It
+#      declares no environment and checks out nothing.
+#   2. `Prod detect changed stacks` maps the files that differ between that
+#      main commit and the merge commit to stacks under `infra/dfo-prod`.
 #   3. `Prod plan (<stack>)` plans each changed stack as the prod planner,
 #      with the destroy guard and the PR comment plan.yml uses.
-#   4. `Prod changed stacks planned` fails unless every step above passed.
-#      It is the required plan check on main.
+#   4. `Prod plan result` fails unless every step above passed, and completes
+#      the check posted in step 1 with the same conclusion.
 #
 # The plan covers the merge commit because prod's dcp image pin lands on main
 # straight from the dcp repo's release build, and dev never edits that file
@@ -53,13 +63,17 @@
 # nothing, and a job waiting for approval in apply-stack.yml's group would
 # risk cancelling a queued apply, or being cancelled by one.
 #
-# No job runs while the PR is a draft, so a draft asks no reviewer for
-# anything. `ready_for_review` starts the run when it is marked ready.
+# plan-prod-dispatch.yml dispatches nothing while the PR is a draft, and
+# verify refuses a draft, so a draft asks no reviewer for anything.
+# `ready_for_review` dispatches the run when it is marked ready.
 #
 # Required checks on main: `terraform fmt check`, from plan.yml, and
-# `Prod changed stacks planned`. Its name differs from plan.yml's
-# `Changed stacks planned`, which skips on PRs into main, and a skipped job
-# counts as passed.
+# `Prod changed stacks planned`, the check run verify posts to the PR head
+# with the workflow token, so the GitHub Actions app the ruleset names owns
+# it. This run's own job checks sit on main's commit, which no ruleset reads.
+# Its name differs from plan.yml's `Changed stacks planned`, which skips on
+# PRs into main, and a skipped job counts as passed. A newer run on the same
+# head posts a newer check run of that name, and GitHub reads the newest.
 #
 # A removed stack root under infra/dfo-prod fails detection unless the PR
 # carries `allow-destroy`, as in plan.yml.
@@ -80,53 +94,120 @@
 # the release that adds infra/dfo-prod/edge-logs.
 name: Terraform Plan (prod)
 
+run-name: Terraform Plan (prod) for PR ${{ inputs.pr_number }}
+
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
-    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Number of the pull request into main to plan
+        required: true
+        type: string
+      head_sha:
+        description: Full SHA of the PR head commit to plan
+        required: true
+        type: string
 
 permissions:
   contents: read
 
-# A newer push cancels the older run, which may still wait for a `release`
-# approval. The group is per PR, so it never touches apply-stack.yml's groups.
+# A newer dispatch for the PR cancels the older run, which may still wait for
+# a `release` approval. The group is per PR, so it never touches
+# apply-stack.yml's groups.
 concurrency:
-  group: plan-prod-${{ github.event.pull_request.number }}
+  group: plan-prod-${{ inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
   verify:
     name: Prod PR verified
-    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     permissions:
+      checks: write
       contents: read
       pull-requests: read
     outputs:
+      pr_number: ${{ steps.pr.outputs.pr_number }}
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+      allow_destroy: ${{ steps.pr.outputs.allow_destroy }}
+      check_id: ${{ steps.check.outputs.check_id }}
+      base_sha: ${{ steps.merge.outputs.base_sha }}
       merge_sha: ${{ steps.merge.outputs.merge_sha }}
     steps:
-      - name: Reject a head from a fork
+      - name: Check the dispatch and the PR
+        id: pr
         env:
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          RUN_REF: ${{ github.ref }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
         run: |
-          if [ "$HEAD_REPO" != "$REPO" ]; then
-            echo "::error::The head branch lives in '$HEAD_REPO'. Prod plans only PRs whose head branch is in $REPO."
+          if [ "$RUN_REF" != "refs/heads/main" ]; then
+            echo "::error::This run is on $RUN_REF. Prod plans run only on refs/heads/main."
             exit 1
           fi
+          if ! [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,6}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::pr_number must be a PR number and head_sha a full 40-character commit SHA."
+            exit 1
+          fi
+          pr="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
+          state="$(jq -r '.state' <<<"$pr")"
+          base="$(jq -r '.base.ref' <<<"$pr")"
+          draft="$(jq -r '.draft' <<<"$pr")"
+          head_repo="$(jq -r '.head.repo.full_name' <<<"$pr")"
+          head_sha="$(jq -r '.head.sha' <<<"$pr")"
+          if [ "$state" != "open" ] || [ "$base" != "main" ]; then
+            echo "::error::PR #$PR_NUMBER is $state and targets '$base'. Prod plans only open PRs into main."
+            exit 1
+          fi
+          if [ "$draft" = "true" ]; then
+            echo "::error::PR #$PR_NUMBER is a draft. Marking it ready dispatches its plan."
+            exit 1
+          fi
+          if [ "$head_repo" != "$REPO" ]; then
+            echo "::error::The head branch lives in '$head_repo'. Prod plans only PRs whose head branch is in $REPO."
+            exit 1
+          fi
+          if [ "$head_sha" != "$HEAD_SHA" ]; then
+            echo "::error::The PR head moved from $HEAD_SHA to $head_sha. The run for the newer push plans it."
+            exit 1
+          fi
+          {
+            echo "pr_number=$PR_NUMBER"
+            echo "head_sha=$HEAD_SHA"
+            echo "allow_destroy=$(jq '[.labels[].name] | index("allow-destroy") != null' <<<"$pr")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Post the required check as in progress
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          check_id="$(gh api --method POST "repos/$REPO/check-runs" \
+            -f name="Prod changed stacks planned" -f head_sha="$HEAD_SHA" \
+            -f status=in_progress -f details_url="$RUN_URL" \
+            -f "output[title]=Planning infra/dfo-prod" \
+            -f "output[summary]=Terraform Plan (prod) is verifying and planning this head: $RUN_URL" \
+            --jq '.id')"
+          echo "check_id=$check_id" >> "$GITHUB_OUTPUT"
 
       # GitHub builds refs/pull/<n>/merge in the background after each push,
-      # and `mergeable` stays null until it has. Every value is checked
-      # against the event, so a later push or a newer main is refused rather
-      # than planned under this run's approval.
+      # and `mergeable` stays null until it has. The merge commit must have
+      # this run's main commit and the checked head as its parents, so a
+      # later push or a newer main is refused rather than planned under this
+      # run's approval.
       - name: Resolve the merge commit
         id: merge
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          BASE_SHA: ${{ github.sha }}
         run: |
           for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
             pr="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
@@ -147,10 +228,11 @@ jobs:
           merge_sha="$(jq -r '.merge_commit_sha' <<<"$pr")"
           parents="$(gh api "repos/$REPO/commits/$merge_sha" --jq '[.parents[].sha] | join(" ")')"
           if [ "$parents" != "$BASE_SHA $HEAD_SHA" ]; then
-            echo "::error::Merge commit $merge_sha has parents '$parents', expected '$BASE_SHA $HEAD_SHA'. main has moved since this event; push to the head branch, or close and reopen the PR, to plan against the current main."
+            echo "::error::Merge commit $merge_sha has parents '$parents', expected main at $BASE_SHA and head $HEAD_SHA. main has moved since this run was dispatched; push to the head branch, or close and reopen the PR, to plan against the current main."
             exit 1
           fi
-          echo "Planning merge commit $merge_sha of base $BASE_SHA and head $HEAD_SHA."
+          echo "Planning merge commit $merge_sha of main $BASE_SHA and head $HEAD_SHA."
+          echo "base_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
           echo "merge_sha=$merge_sha" >> "$GITHUB_OUTPUT"
 
   detect:
@@ -176,19 +258,18 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # verify proved the PR targets main.
       - name: Resolve environment
         id: env
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: echo "env=$(base/scripts/terraform-stacks.sh environment "$BASE_REF")" >> "$GITHUB_OUTPUT"
+        run: echo "env=$(base/scripts/terraform-stacks.sh environment main)" >> "$GITHUB_OUTPUT"
 
       - name: Map changed files to stacks
         id: changed
         env:
           ENV_DIR: ${{ steps.env.outputs.env }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ needs.verify.outputs.base_sha }}
           MERGE_SHA: ${{ needs.verify.outputs.merge_sha }}
-          ALLOW_DESTROY: ${{ contains(github.event.pull_request.labels.*.name, 'allow-destroy') }}
+          ALLOW_DESTROY: ${{ needs.verify.outputs.allow_destroy }}
           # Stacks no plan here may run; see "Apply-only stacks".
           APPLY_ONLY_STACKS: '["edge-logs"]'
         # base's terraform-stacks.sh reads the merge commit's tree, from its
@@ -292,7 +373,7 @@ jobs:
         id: guard
         if: steps.plan.outcome == 'success'
         env:
-          ALLOW_DESTROY: ${{ contains(github.event.pull_request.labels.*.name, 'allow-destroy') }}
+          ALLOW_DESTROY: ${{ needs.verify.outputs.allow_destroy }}
         run: |
           set +e
           "$GITHUB_WORKSPACE/base/scripts/check-destroys.sh" tfplan
@@ -326,6 +407,8 @@ jobs:
         uses: actions/github-script@v7
         env:
           STACK: ${{ matrix.stack }}
+          PR_NUMBER: ${{ needs.verify.outputs.pr_number }}
+          HEAD_SHA: ${{ needs.verify.outputs.head_sha }}
           PRINCIPALS_FILE: ${{ runner.temp }}/principal-addresses
           INIT_OUTCOME: ${{ steps.init.outcome }}
           VALIDATE_OUTCOME: ${{ steps.validate.outcome }}
@@ -338,12 +421,15 @@ jobs:
             await comment({ github, context, core });
 
   planned:
-    name: Prod changed stacks planned
+    name: Prod plan result
     needs: [verify, detect, plan]
-    if: always() && github.event.pull_request.draft != true
+    if: always()
     runs-on: ubuntu-latest
+    permissions:
+      checks: write
     steps:
       - name: Check the PR was verified and every changed stack planned
+        id: result
         env:
           VERIFY_RESULT: ${{ needs.verify.result }}
           DETECT_RESULT: ${{ needs.detect.result }}
@@ -351,20 +437,48 @@ jobs:
           ENV_DIR: ${{ needs.detect.outputs.env }}
           STACKS: ${{ needs.detect.outputs.stacks }}
         run: |
-          if [ "$VERIFY_RESULT" != "success" ]; then
-            echo "::error::Prod PR verified ended '$VERIFY_RESULT', so nothing was planned. See its log."
-            exit 1
+          conclude() {
+            echo "conclusion=$1" >> "$GITHUB_OUTPUT"
+            echo "summary=$2" >> "$GITHUB_OUTPUT"
+            if [ "$1" = success ]; then echo "$2"; else echo "::error::$2"; fi
+          }
+          if [ "$VERIFY_RESULT" = "cancelled" ] || [ "$DETECT_RESULT" = "cancelled" ] || [ "$PLAN_RESULT" = "cancelled" ]; then
+            conclude cancelled "This run was cancelled, usually by a newer dispatch for the same PR."
+          elif [ "$VERIFY_RESULT" != "success" ]; then
+            conclude failure "Prod PR verified ended '$VERIFY_RESULT', so nothing was planned. See its log."
+          elif [ "$DETECT_RESULT" != "success" ]; then
+            conclude failure "Prod detect changed stacks ended '$DETECT_RESULT', so no stack is known to be planned."
+          elif [ "$STACKS" = "[]" ]; then
+            conclude success "No stack in infra/$ENV_DIR to plan here."
+          elif [ "$PLAN_RESULT" != "success" ]; then
+            conclude failure "Changed stacks in infra/$ENV_DIR: $STACKS. The plan matrix ended '$PLAN_RESULT'; every changed stack needs a successful plan."
+          else
+            conclude success "Planned every changed stack in infra/$ENV_DIR: $STACKS"
           fi
-          if [ "$DETECT_RESULT" != "success" ]; then
-            echo "::error::Prod detect changed stacks ended '$DETECT_RESULT', so no stack is known to be planned."
-            exit 1
+
+      # verify posts the check only once it has matched the PR head to the
+      # dispatched commit, so a run refused before that posts nothing.
+      - name: Complete the required check
+        if: always() && needs.verify.outputs.check_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CHECK_ID: ${{ needs.verify.outputs.check_id }}
+          CONCLUSION: ${{ steps.result.outputs.conclusion || 'failure' }}
+          SUMMARY: ${{ steps.result.outputs.summary || 'Prod plan result did not reach a verdict. See the run.' }}
+        run: |
+          gh api --method PATCH "repos/$REPO/check-runs/$CHECK_ID" \
+            -f status=completed -f conclusion="$CONCLUSION" \
+            -f "output[title]=Prod plan $CONCLUSION" -f "output[summary]=$SUMMARY" --silent
+          echo "Completed check run $CHECK_ID as $CONCLUSION."
+
+      - name: Fail unless the plan succeeded
+        if: always()
+        env:
+          CONCLUSION: ${{ steps.result.outputs.conclusion }}
+          CHECK_ID: ${{ needs.verify.outputs.check_id }}
+        run: |
+          if [ -z "$CHECK_ID" ]; then
+            echo "::error::verify refused the dispatch before posting a check, so the PR shows none from this run."
           fi
-          if [ "$STACKS" = "[]" ]; then
-            echo "No stack in infra/$ENV_DIR to plan here."
-            exit 0
-          fi
-          if [ "$PLAN_RESULT" != "success" ]; then
-            echo "::error::Changed stacks in infra/$ENV_DIR: $STACKS. The plan matrix ended '$PLAN_RESULT'; every changed stack needs a successful plan."
-            exit 1
-          fi
-          echo "Planned every changed stack in infra/$ENV_DIR: $STACKS"
+          [ "$CONCLUSION" = success ]

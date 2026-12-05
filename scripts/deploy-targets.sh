@@ -87,8 +87,7 @@ org_repo() {
 }
 
 # default_branch <name> prints the repo's default branch: `main` for infra,
-# whose plan-prod.yml runs on pull_request_target and so always loads from
-# the default branch, and `dev` everywhere else, so workflow_run and
+# whose prod plans and applies run from main, and `dev` everywhere else, so workflow_run and
 # scheduled workflows run the code dfo-dev runs.
 default_branch() {
     org_repo "${1:-}" >/dev/null || return 1

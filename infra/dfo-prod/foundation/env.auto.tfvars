@@ -29,8 +29,8 @@ billing_export_dataset_id = "billing_export"
 # and alert recipients from dfo-prod-telemetry-principals.
 principals_secret_stacks = ["foundation", "apis", "ai", "telemetry"]
 
-# plan-prod.yml's plan job runs PR code on pull_request_target, whose ref is
-# refs/heads/main, the applier's ref. The planner binds to the `plan`
+# plan-prod.yml's plan job runs PR code in a run dispatched on main, whose ref
+# is refs/heads/main, the applier's ref. The planner binds to the `plan`
 # environment on main and the applier to `production` on main, so that job's
 # token matches only the planner, and a pull_request workflow a PR adds,
 # whose ref is refs/pull/<n>/merge, matches neither.
