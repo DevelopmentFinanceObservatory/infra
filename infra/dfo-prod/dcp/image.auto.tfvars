@@ -4,4 +4,4 @@
 # null makes main.tf fall back to upstream's image for dcp_version, until the
 # first pin PR merges. Do not add a second variable here: other committed,
 # non-secret dcp config belongs in dfo.auto.tfvars.
-datacommons_services_image = "europe-west1-docker.pkg.dev/prod-fin-observatory/datacommons/dfo-services-image@sha256:789f4e31b142104a5e30f1a3f3763cac0be37d04a57dfa3d016e10115ebd6b3e"
+datacommons_services_image = "europe-west1-docker.pkg.dev/prod-fin-observatory/datacommons/dfo-services-image@sha256:c951c3425fd95b4b32f609c0b1702daf362f8391f03e4483ae06c2a01d16d0f2"
