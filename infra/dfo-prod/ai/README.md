@@ -17,3 +17,7 @@ Four secrets, each with at least one version:
 ## Langfuse export
 
 `env.auto.tfvars` sets `langfuse_export_enabled = true`, so prod builds the `dfo-prod-langfuse-export` Job, its hourly trigger and the `langfuse_export` dataset (`infra/dfo-dev/ai/README.md`, "Langfuse export"). `scripts/handoff.sh dfo-prod ai` writes the Job name to dfo-ai's `production` GitHub Environment as `JOB_LANGFUSE_EXPORT`, from this stack's `langfuse_export_job_name` output. Run it after the apply that creates the Job. Until the variable is set, dfo-ai's deploy skips the Job's image update and the Job keeps its bootstrap image, and a bootstrap image older than the export module fails every hourly run.
+
+## Studio tool transport
+
+`env.auto.tfvars` sets `studio_tool_transport = "in_process"`, so Studio's planner, compiler and approved-plan execution call data-mcp and analysis-mcp inside the harness process (`infra/dfo-dev/ai/README.md`, "Studio tool transport"). From dfo-ai#349 on, the harness always runs in process and ignores the setting, so it matters only while an older image serves.
