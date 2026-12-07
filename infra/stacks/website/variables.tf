@@ -118,7 +118,7 @@ variable "studio_routing_enabled" {
 }
 
 variable "studio_prompt_enabled" {
-  description = "Whether a visitor who opens `/studio?studio=prompt` gets Studio's Prompt layout, set as STUDIO_PROMPT_ENABLED. While false every visitor gets today's layout. The Prompt layout sends `hold_removals` and other fields that the Studio harness refuses with 422 until it serves them, so set this true only where that harness is live."
+  description = "Whether Studio pages draw the Prompt layout, set as STUDIO_PROMPT_ENABLED. While true, `/studio?studio=classic` gives a visitor the classic chat layout for the browser session. While false every visitor gets the classic layout. The Prompt layout sends `hold_removals` and other fields that the Studio harness refuses with 422 until it serves them, so set this true only where that harness is live."
   type        = bool
   default     = false
 }

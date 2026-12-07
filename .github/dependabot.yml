@@ -5,9 +5,10 @@
 # `target-branch: dev`.
 #
 # Each ecosystem waits seven days after a release before proposing it
-# (`cooldown`), the same age gate `pyproject.toml` sets for uv. One group per
-# ecosystem folds minor and patch updates into a single pull request, and a
-# major update arrives as its own pull request.
+# (`cooldown`), the same age gate `pyproject.toml` sets for uv. Per ecosystem,
+# one group folds minor and patch updates into a single pull request and a
+# second folds major updates into another; Terraform ignores majors. Security
+# updates ignore `target-branch` and open against `main`, ungrouped.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -18,9 +19,12 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      github-actions:
+      github-actions-minor-and-patch:
         patterns: ['*']
         update-types: [minor, patch]
+      github-actions-major:
+        patterns: ['*']
+        update-types: [major]
 
   # The 17 roots under infra/dfo-dev and infra/dfo-prod hold the lock files.
   # Their provider constraints live in infra/stacks/* and two modules, and
@@ -60,9 +64,12 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      uv:
+      uv-minor-and-patch:
         patterns: ['*']
         update-types: [minor, patch]
+      uv-major:
+        patterns: ['*']
+        update-types: [major]
 
   - package-ecosystem: npm
     directory: /scripts/website-page-history
@@ -72,6 +79,9 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      npm:
+      npm-minor-and-patch:
         patterns: ['*']
         update-types: [minor, patch]
+      npm-major:
+        patterns: ['*']
+        update-types: [major]
