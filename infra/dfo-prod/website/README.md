@@ -59,7 +59,7 @@ An empty list admits nobody.
 
 `STUDIO_ROUTING_ENABLED` is `var.studio_routing_enabled` as `true` or `false`. While true, Get Data sends `studio_routing` with each typed question, and the search API's Studio router can move a question that needs analysis into Studio or offer Studio beside the data. The search API refuses that field until it serves it, so set the variable true only where that API is live, and false before rolling the API back past it. An unset value is off.
 
-`STUDIO_PROMPT_ENABLED` is `var.studio_prompt_enabled` as `true` or `false`. While true, a visitor who opens `/studio?studio=prompt` gets Studio's Prompt layout for the browser session, and `/studio?studio=classic` returns them to today's layout. While false every visitor gets today's layout, whatever cookie the browser holds. The Prompt layout sends `hold_removals`, `apply_change` and other fields that the Studio harness refuses with 422 until it serves them, so set the variable true only where that harness is live. An unset value is off.
+`STUDIO_PROMPT_ENABLED` is `var.studio_prompt_enabled` as `true` or `false`. While true, Studio pages draw the Prompt layout, a visitor who opens `/studio?studio=classic` gets the classic chat layout for the browser session, and `/studio?studio=prompt` returns them to the Prompt layout. While false every visitor gets the classic layout, whatever cookie the browser holds. The Prompt layout sends `hold_removals`, `apply_change` and other fields that the Studio harness refuses with 422 until it serves them, so set the variable true only where that harness is live. An unset value is off.
 
 ## Admin emails
 
