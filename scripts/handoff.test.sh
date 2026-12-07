@@ -2,9 +2,9 @@
 # End-to-end tests for handoff.sh and check-deploy-branch-policy.sh against
 # stub `gh` and `terraform` commands, so nothing reaches GitHub or GCP. The
 # stubs log every call; the cases assert which repo, GitHub Environment,
-# variable, secret and Terraform output each environment resolves to. Not
-# wired into CI or pre-commit. Run by hand after touching either script or
-# deploy-targets.sh:
+# variable, secret and Terraform output each environment resolves to. checks.yml
+# runs it on every pull request through scripts/run-tests.sh. To run it by
+# hand:
 #   scripts/handoff.test.sh
 set -euo pipefail
 

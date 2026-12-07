@@ -7,8 +7,8 @@
 # the hand-written responses in testdata/web-history, written to the shape the
 # APIs document, and answers every BigQuery call with a job. It keeps each
 # request body and each staged upload, so the cases assert what was asked
-# for and what would land in BigQuery. Not wired into CI or pre-commit. Run by
-# hand after touching either loader or web-history-lib.sh:
+# for and what would land in BigQuery. checks.yml runs it on every pull request
+# through scripts/run-tests.sh. To run it by hand:
 #   scripts/web-history.test.sh
 # shellcheck disable=SC2016 # backticks in expected SQL quote BigQuery table names
 set -euo pipefail

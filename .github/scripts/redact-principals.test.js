@@ -1,5 +1,5 @@
-// Tests for redact-principals.js. Not wired into CI or pre-commit. Run by
-// hand after touching it:
+// Tests for redact-principals.js. checks.yml runs them on every pull request
+// through scripts/run-tests.sh. To run them by hand:
 //   node --test .github/scripts/redact-principals.test.js
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

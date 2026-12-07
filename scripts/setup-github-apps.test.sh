@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end tests for setup-github-apps.sh against a stub `gh`, so nothing
 # reaches GitHub. The stub logs every call and answers environment reads as
-# setup-github-repos.sh leaves them. Not wired into CI or pre-commit. Run by
-# hand after touching the script, github-environment.sh or
-# deploy-targets.sh:
+# setup-github-repos.sh leaves them. checks.yml runs it on every pull request
+# through scripts/run-tests.sh. To run it by hand:
 #   scripts/setup-github-apps.test.sh
 set -euo pipefail
 

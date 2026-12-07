@@ -1,8 +1,8 @@
 // Drives plan-comment.js and apply-comment.js with stub github, core and
 // context objects and a principals file in mask-principals.sh's format, and
 // checks that neither the posted comment nor the job summary holds a listed
-// value in any of its forms. Not wired into CI or pre-commit. Run by hand
-// after touching either comment script:
+// value in any of its forms. checks.yml runs it on every pull request through
+// scripts/run-tests.sh. To run it by hand:
 //   node --test .github/scripts/comment-redaction.test.js
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Scenario tests for edge-usage.sh against a stub `curl`, so nothing reaches
 # Cloudflare. The stub prints the file in $STUB_RESPONSE, or exits 22 when the
-# file says FAIL, and logs its arguments. Nothing runs it automatically; run it
-# by hand after touching the script:
+# file says FAIL, and logs its arguments. checks.yml runs it on every pull
+# request through scripts/run-tests.sh. To run it by hand:
 #   scripts/edge-usage.test.sh
 set -euo pipefail
 

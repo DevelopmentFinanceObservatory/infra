@@ -5,8 +5,9 @@
 # synthetic entries below, written in the tab-separated shape the script asks
 # gcloud for. The user agents are generic browser and crawler strings, and
 # the URLs hold no ids. The script installs isbot 5.2.2 with `npm ci`, so the run
-# needs npm's cache or the registry. Not wired into CI or pre-commit. Run by
-# hand after touching either file:
+# needs npm's cache or the registry. The run pins today with
+# WEB_HISTORY_TODAY, so it passes at any date. checks.yml runs it on every pull
+# request through scripts/run-tests.sh. To run it by hand:
 #   scripts/capture-website-page-history.test.sh
 set -euo pipefail
 
@@ -77,6 +78,12 @@ printf '404\t%s/missing\t%s\n' "$site" "$browser" >"$WORK/days/2026-10-16.tsv"
     printf '200\t%s/data?x_rsc=1\t%s\n' "$site" "$browser"                   # not the _rsc parameter
 } >"$WORK/days/2026-10-15.tsv"
 
+# Pin today, so the run does not depend on the system clock. The fixture days
+# above end on 2026-10-18, which has ended by 2026-11-10, and the oldest day
+# the _Default bucket holds whole is then 2026-10-12, so every fixture day is
+# inside the window.
+export WEB_HISTORY_TODAY=2026-11-10
+
 failures=0
 checked=0
 
@@ -146,7 +153,7 @@ check "a day with no entries exits 1 with no rows, naming the day" \
     "$(is "$status/$out/$(says '2026-10-18: no entries were read')" "1//true")"
 
 # 5. Dates the capture refuses, before any read.
-today="$(jq -rn 'now | todate[0:10]')"
+today="$WEB_HISTORY_TODAY"
 for args in "2026-10-13 2026-10-15" "2026-10-15 $today" "2026-10-16 2026-10-15" "2026-10-15" "2026-10-15 2026-10-32"; do
     # shellcheck disable=SC2086 # split the case into its arguments
     run $args
