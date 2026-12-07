@@ -22,7 +22,11 @@ just check
 cd infra/<env>/<stack> && terraform init -backend=false && terraform validate
 ```
 
-`just fmt` formats every stack with `terraform fmt`, and CI fails a pull request whose `infra/` tree is not formatted. `just check` runs every pre-commit hook: ruff, codespell, actionlint, mdformat for Markdown, and file hygiene checks. Run `terraform validate` in each stack you changed. After changing a script in `scripts/`, run its `scripts/<name>.test.sh` where one exists. The tests use a stub `gh` and need no credentials.
+`just fmt` formats every stack with `terraform fmt`, and CI fails a pull request whose `infra/` tree is not formatted. `just check` runs every pre-commit hook: ruff, codespell, actionlint, mdformat for Markdown, and file hygiene checks. Run `terraform validate` in each stack you changed. `just test` runs every script test, the same run CI makes. It needs jq, node and npm, and no credentials, since the tests stub `gh`, `gcloud` and `curl`. `just workflow-lint` runs actionlint (through docker) and zizmor over `.github/`, as CI does. To run one test, call `scripts/<name>.test.sh`.
+
+A change to a provider version or constraint needs `terraform init -upgrade` in the root, and the updated `.terraform.lock.hcl` committed with hashes for both platforms: `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64`. CI runs `terraform init -lockfile=readonly`, which fails when the lock file and the constraints disagree.
+
+uv refuses packages released in the last seven days (`exclude-newer` in `pyproject.toml`). A security fix younger than that needs an explicit exception, described next to the setting.
 
 ## Branches and commits
 
@@ -32,7 +36,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ## What a pull request needs
 
-- CI passes. `terraform fmt check` and `Changed stacks planned` are required on `dev`.
+- CI passes. `terraform fmt check`, `Changed stacks planned` and `Checks passed` are required on `dev`.
 - The README of any stack you change describes it accurately, and `docs/development.md` matches any change to CI, releases or scripts.
 - A change that would delete or replace a stateful resource (a database, a bucket, a secret) carries the `allow-destroy` label, which a maintainer applies after review.
 

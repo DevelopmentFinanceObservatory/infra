@@ -12,13 +12,13 @@
 #      It needs one approval, dismisses approvals on a new push, needs the
 #      last push approved by someone else, allows merge commits only, and
 #      lets MAIN_BYPASS_USER bypass it through a pull request. infra's also
-#      requires `terraform fmt check` and `Prod changed stacks planned`,
-#      strict, so a release PR merges only while its head holds main's
+#      requires `terraform fmt check`, `Checks passed` and `Prod changed
+#      stacks planned`, strict, so a release PR merges only while its head holds main's
 #      current commit, the main plan-prod.yml planned it against.
 #   3. The `dev` ruleset, from dev_ruleset below. infra's needs no approval
-#      and requires `Changed stacks planned`, `terraform fmt check` and
-#      `Prod pin placeholder unchanged`, so dcp's dev pin PRs auto-merge
-#      once planned. dcp's needs a pull request, no approval, and its
+#      and requires `Changed stacks planned`, `terraform fmt check`,
+#      `Checks passed` and `Prod pin placeholder unchanged`, so dcp's dev pin
+#      PRs auto-merge once planned and checked. dcp's needs a pull request, no approval, and its
 #      `checks / prototypes` check, and allows merge commits only.
 #      dev_ruleset sets the other repos' rules.
 #   4. Every environment in REPO_ENVIRONMENTS, with exactly its branch
@@ -145,7 +145,7 @@ ADMIN_BYPASS='[{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"always
 main_ruleset() {
     local checks='[]' strict=false
     if [ "$1" = infra ]; then
-        checks='["terraform fmt check","Prod changed stacks planned"]'
+        checks='["terraform fmt check","Checks passed","Prod changed stacks planned"]'
         strict=true
     fi
     ruleset main refs/heads/main \
@@ -166,7 +166,7 @@ dev_ruleset() {
     case "$1" in
     infra)
         ruleset dev refs/heads/dev '[]' "$(pr 0 false false false "$ALL_METHODS")" \
-            '["Changed stacks planned","terraform fmt check","Prod pin placeholder unchanged"]' false
+            '["Changed stacks planned","terraform fmt check","Checks passed","Prod pin placeholder unchanged"]' false
         ;;
     apis)
         ruleset dev refs/heads/dev "$ADMIN_BYPASS" "$(pr 0 false false true "$ALL_METHODS")" \

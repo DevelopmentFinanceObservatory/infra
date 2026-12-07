@@ -126,15 +126,18 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-  id-token: write
-  pull-requests: write
+# Each job names the permissions it uses. The three `uses:` caller jobs
+# grant apply-stack.yml the three its jobs use, since a called workflow can
+# only narrow what its caller grants.
+permissions: {}
 
 jobs:
   detect:
     name: Detect changed stacks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     outputs:
       # A skipped step's outputs are empty, so exactly one of these two is
       # ever set and the fallback picks it. A push that changed no stack
@@ -148,7 +151,9 @@ jobs:
       consumer_stacks: ${{ steps.split.outputs.consumer_stacks }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Resolve environment
         id: env
@@ -172,12 +177,16 @@ jobs:
       - name: List changed infra files
         id: filter
         if: github.event_name != 'workflow_dispatch'
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
         with:
           # Naming the pushed branch as the base makes paths-filter diff
           # against the branch's previous commit. Without it a push to a
           # non-default branch diffs against its merge-base with the default
           # branch, which re-applies every stack changed since the last release.
+          # On a push paths-filter runs `git fetch` for the previous commit.
+          # Checkout persists no credentials, so that fetch is anonymous and
+          # works only because this repository is public. If it goes
+          # private, pass `token: ${{ github.token }}` here.
           base: ${{ github.ref_name }}
           list-files: json
           filters: |
@@ -213,7 +222,11 @@ jobs:
     name: apply (foundation)
     needs: detect
     if: needs.detect.outputs.stacks != '[]' && needs.detect.outputs.stacks != '' && contains(fromJSON(needs.detect.outputs.stacks), 'foundation')
-    uses: ./.github/workflows/apply-stack.yml
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/apply-stack.yml  # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form
     with:
       environment: ${{ needs.detect.outputs.env }}
       stack: foundation
@@ -234,7 +247,11 @@ jobs:
       fail-fast: false
       matrix:
         stack: ${{ fromJSON(needs.detect.outputs.producer_stacks) }}
-    uses: ./.github/workflows/apply-stack.yml
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/apply-stack.yml  # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form
     with:
       environment: ${{ needs.detect.outputs.env }}
       stack: ${{ matrix.stack }}
@@ -253,7 +270,11 @@ jobs:
       fail-fast: false
       matrix:
         stack: ${{ fromJSON(needs.detect.outputs.consumer_stacks) }}
-    uses: ./.github/workflows/apply-stack.yml
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/apply-stack.yml  # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form
     with:
       environment: ${{ needs.detect.outputs.env }}
       stack: ${{ matrix.stack }}
@@ -263,4 +284,4 @@ jobs:
     # apply-stack.yml's own `environment: production` job read it.
     # apply-stack.yml hands it to terraform for those two stacks only. The
     # foundation and producer calls above run without it.
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] only apply-stack.yml's environment-scoped jobs read the inherited secret; see above

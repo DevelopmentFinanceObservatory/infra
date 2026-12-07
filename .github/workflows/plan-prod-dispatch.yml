@@ -42,6 +42,7 @@ jobs:
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: write
     steps:
@@ -55,4 +56,3 @@ jobs:
           gh workflow run plan-prod.yml --repo "$REPO" --ref main \
             -f pr_number="$PR_NUMBER" -f head_sha="$HEAD_SHA"
           echo "Dispatched plan-prod.yml on main for PR #$PR_NUMBER at $HEAD_SHA."
-

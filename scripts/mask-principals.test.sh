@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Scenario tests for mask-principals.sh against a stub `gcloud`, so nothing
 # reaches GCP. The stub serves secrets from files in a fixture directory and
-# logs every call. Not wired into CI or pre-commit. Run by hand after
-# touching the script:
+# logs every call. checks.yml runs it on every pull request through
+# scripts/run-tests.sh. To run it by hand:
 #   scripts/mask-principals.test.sh
 set -euo pipefail
 
@@ -110,7 +110,9 @@ check "no value appears outside a mask command" "$(is "$(plain | grep -ci 'examp
 check "each principals secret is read at latest in the project" "$(has 'secrets versions access latest --secret=ns-apis-principals --project=example-project')"
 check "the second principals secret is read" "$(has '--secret=ns-website-principals')"
 check "the summary counts values and secrets" "$(says 'Masked 21 principal value(s) from 2 secret(s)')"
-check "the file is private" "$(is "$(stat -f '%Lp' "$OUT_FILE" 2>/dev/null || stat -c '%a' "$OUT_FILE")" 600)"
+# find -perm with a bare mode matches only exactly those bits, the same in GNU
+# and BSD find, where `stat` takes different flags on Linux and macOS.
+check "the file is private" "$(is "$(find "$OUT_FILE" -perm 600)" "$OUT_FILE")"
 
 # The URL-encoded form escapes what encodeURIComponent escapes, and keeps
 # the !'()* that jq's @uri would also escape.
