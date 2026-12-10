@@ -297,6 +297,17 @@ variable "search_jev_max_concurrency" {
   }
 }
 
+variable "search_skip_cache_service_accounts" {
+  description = "Service-account emails whose requests may set `response_options.skip_cache` on the apis service (SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS), so the service answers them past its response cache, part memo and LLM memo. The search eval nightly posts every case this way, so a cached answer cannot hide a change. The validation is dfo-apis's own pattern (`search.engine.config._SERVICE_ACCOUNT_EMAIL`), since the service refuses to start on an entry it rejects, and trusts the token's email only because Cloud Run IAM checked the token first, so list only accounts on a service that admits invokers alone. Empty leaves the variable unset, and every skip_cache request from a token caller is refused."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for email in var.search_skip_cache_service_accounts : can(regex("^[a-z0-9][a-z0-9-]{4,28}[a-z0-9]@[a-z0-9-]+\\.iam\\.gserviceaccount\\.com$", email))])
+    error_message = "search_skip_cache_service_accounts must list service-account emails (<name>@<project>.iam.gserviceaccount.com), not IAM members such as serviceAccount:<email>."
+  }
+}
+
 variable "datasets_recipe_write_fence" {
   description = "Whether the apis service sets DATASETS_RECIPE_WRITE_FENCE=true, so the publish and recipe routes refuse with request_invalid a recipe stating version 1 that the rewrite cannot bring to version 2, and store nothing. dfo-apis deploy/README.md, \"Recipe migration to schema version 2\", gives when it turns on and off. False leaves the variable unset."
   type        = bool

@@ -104,3 +104,14 @@ output "eval_reader_service_account_email" {
   description = "Email of the search eval reader account. The apis repository needs two repository secrets, because the eval jobs run on pull requests and cannot read the `dev` environment's WIF_PROVIDER and WIF_SA. EVAL_WIF_SA takes this output. EVAL_WIF_PROVIDER takes the `foundation` stack's `workload_identity_provider` output."
   value       = google_service_account.eval_reader.email
 }
+
+# The nightly's ID token carries this account's email, and the apis service
+# lets skip_cache through only for the emails env.auto.tfvars lists. The list
+# is a plain variable because the shared stack has no eval reader in prod, so
+# this check warns at plan time if the two drift apart.
+check "eval_reader_skip_cache_allowlisted" {
+  assert {
+    condition     = contains(var.search_skip_cache_service_accounts, google_service_account.eval_reader.email)
+    error_message = "search_skip_cache_service_accounts does not list ${google_service_account.eval_reader.email}, so the search eval nightly's skip_cache posts are refused and the job exits 2."
+  }
+}
