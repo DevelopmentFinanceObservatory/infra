@@ -282,7 +282,7 @@ variable "datasets_worker_min_instances" {
 # through a project role or run.invoker and run.viewer through the principals
 # secret's invokers object.
 variable "allow_unauthenticated" {
-  description = "Grant roles/run.invoker on the apis service to allUsers. True lets any caller reach the run.app URL with no token. False admits the website and ai runtime service accounts (granted in their own stacks), the grants other files in this stack make on the service by resource reference (dev's eval_reader.tf and sdk_e2e.tf), the members in the principals secret's invokers object, and people who hold a project role with run.routes.invoke and reach the service through `gcloud run services proxy`."
+  description = "Grant roles/run.invoker on the apis service to allUsers. True lets any caller reach the run.app URL with no token. False admits the website and ai runtime service accounts (granted in their own stacks), the grants other files in this stack make on the service by resource reference (dev's eval_reader.tf, eval_nightly.tf and sdk_e2e.tf), the members in the principals secret's invokers object, and people who hold a project role with run.routes.invoke and reach the service through `gcloud run services proxy`."
   type        = bool
 }
 
@@ -294,6 +294,17 @@ variable "search_jev_max_concurrency" {
   validation {
     condition     = var.search_jev_max_concurrency == null ? true : (var.search_jev_max_concurrency >= 1 && var.search_jev_max_concurrency < 100 && var.search_jev_max_concurrency == floor(var.search_jev_max_concurrency))
     error_message = "search_jev_max_concurrency must be null or a whole number from 1 to 99, below the Jev client's 100-connection pool."
+  }
+}
+
+variable "search_skip_cache_service_accounts" {
+  description = "Service-account emails whose requests may set `response_options.skip_cache` on the apis service (SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS), so the service answers them past its response cache, part memo and LLM memo. The search eval nightly posts every case this way, so a cached answer cannot hide a change. The validation is dfo-apis's own pattern (`search.engine.config._SERVICE_ACCOUNT_EMAIL`), since the service refuses to start on an entry it rejects, and trusts the token's email only because Cloud Run IAM checked the token first, so list only accounts on a service that admits invokers alone. Empty leaves the variable unset, and every skip_cache request from a token caller is refused."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for email in var.search_skip_cache_service_accounts : can(regex("^[a-z0-9][a-z0-9-]{4,28}[a-z0-9]@[a-z0-9-]+\\.iam\\.gserviceaccount\\.com$", email))])
+    error_message = "search_skip_cache_service_accounts must list service-account emails (<name>@<project>.iam.gserviceaccount.com), not IAM members such as serviceAccount:<email>."
   }
 }
 

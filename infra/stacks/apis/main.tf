@@ -356,7 +356,10 @@ module "apis_service" {
     var.datasets_recipe_write_fence ? { DATASETS_RECIPE_WRITE_FENCE = "true" } : {},
     # The analysis route refuses a derived root whose recipe is not at
     # version 2, once var.datasets_analysis_refuse_unmigrated_recipes is true.
-    var.datasets_analysis_refuse_unmigrated_recipes ? { DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES = "true" } : {}
+    var.datasets_analysis_refuse_unmigrated_recipes ? { DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES = "true" } : {},
+    # Service accounts whose requests may set response_options.skip_cache,
+    # once var.search_skip_cache_service_accounts lists any.
+    length(var.search_skip_cache_service_accounts) > 0 ? { SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS = join(",", var.search_skip_cache_service_accounts) } : {}
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.apis_deployer.email}"]
@@ -397,8 +400,8 @@ module "apis_service" {
 # who reach the service through `gcloud run services proxy`. A person who also
 # holds either role through a hand-made binding loses it when the entry is
 # removed, so grant people through the secret only.
-# Every machine caller's grant sits beside the account it names: eval_reader.tf's
-# and sdk_e2e.tf's in the dev apis stack, and the website and ai runtime
+# Every machine caller's grant sits beside the account it names: eval_reader.tf's,
+# eval_nightly.tf's and sdk_e2e.tf's in the dev apis stack, and the website and ai runtime
 # accounts' in those stacks, which apply after this one.
 resource "google_cloud_run_v2_service_iam_member" "apis_invoker" {
   for_each = toset(nonsensitive(keys(local.principals.invokers)))
