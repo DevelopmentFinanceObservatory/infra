@@ -74,6 +74,7 @@ datasets_analysis_refuse_unmigrated_recipes = true
 # generation.
 datasets_reference_gate_accepts_uri = "gs://dev-fin-observatory-datasets-pinned/reference-gate/accepts-20261202T074303Z.txt#1796197553736488"
 
-# The search eval nightly posts every case uncached as eval_reader.tf's
-# account. eval_reader.tf checks this list names that account's email.
-search_skip_cache_service_accounts = ["dfo-dev-apis-eval-reader@dev-fin-observatory.iam.gserviceaccount.com"]
+# The search eval nightly posts every case uncached as eval_nightly.tf's
+# account, which only the nightly workflow on dev can impersonate.
+# eval_nightly.tf checks this list names that account's email.
+search_skip_cache_service_accounts = ["dfo-dev-apis-eval-nightly@dev-fin-observatory.iam.gserviceaccount.com"]
