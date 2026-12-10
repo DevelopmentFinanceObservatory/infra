@@ -73,7 +73,8 @@ spanner_processing_units = 100
 # =============================================================================
 # Only our own identities may call the service: the apis stack grants
 # roles/run.invoker to each caller (infra/stacks/apis/dcp_access.tf, and
-# the eval reader in infra/dfo-dev/apis/eval_reader.tf), and the callers
+# the eval reader and nightly account in infra/dfo-dev/apis/eval_reader.tf
+# and eval_nightly.tf), and the callers
 # send a Google ID token in X-Serverless-Authorization. Browsers cannot,
 # so the Data Commons web UI and /prototype are not public. DCP still
 # creates its Maps key: the services image exits at start without
