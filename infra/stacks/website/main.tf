@@ -165,7 +165,7 @@ module "website_service" {
     # Bearer token the studio proxy sends to the harness. Not version-pinned.
     # See README.
     STUDIO_TOKEN = { secret_id = data.google_secret_manager_secret.studio_api_token.secret_id }
-    # Bearer token the /mcp proxy sends to the harness's MCP mounts, which refuse a request without it. Not version-pinned. See README.
+    # Bearer token the /mcp proxy sends to the harness's combined MCP endpoint, which refuses a request without it. Not version-pinned. See README.
     MCP_API_TOKEN = { secret_id = data.google_secret_manager_secret.mcp_api_token.secret_id }
     # Key for TypeSafe's Jev model, which holds a Library publish or text edit to the evergreen rule. Not version-pinned: the secret is managed by hand and shared with the apis service, which also reads latest. See README.
     TYPESAFE_API_KEY = { secret_id = data.google_secret_manager_secret.typesafe.secret_id }

@@ -18,7 +18,7 @@ This stack sets two variables, `DFO_APIS_URL` and `DFO_SITE_ORIGIN`, for the dat
 
 `google_cloud_run_v2_service_iam_member.ai_apis_invoker` in `main.tf` grants the runtime service account `roles/run.invoker` on the apis service, named by `var.apis_service_name`, a plain value copied from the `apis` stack's `service_name` output. The harness sends an ID token as that account on its calls to `DFO_APIS_URL`; see "Caller authentication" in the `apis` stack's README.
 
-`DATA_MCP_URL` and `ANALYSIS_MCP_URL`, which the harness also reads, stay unset. The harness derives both from `PORT` and reaches the two MCP servers over in-container loopback, which is the address this single-service topology wants.
+The harness calls data-mcp and analysis-mcp inside its own process, so this stack sets no URL for either.
 
 ## presentation-mcp environment
 
@@ -30,9 +30,9 @@ The service receives `FRAME_STORE_BUCKET`, the name of the bucket for content-ad
 
 ## Studio tool transport
 
-`studio_tool_transport` sets `STUDIO_TOOL_TRANSPORT`, which dev sets to `in_process`. Studio's planner, compiler and approved-plan execution then call data-mcp and analysis-mcp inside the harness process (`harness.agents.build_studio_surface`). Direct search and fetch (`harness.mcp_client`'s resolver and executor), live refresh and the background mint admission call the same servers over loopback HTTP on the in-container mounts. Null leaves the variable unset, and the harness uses `loopback` for every path. The harness refuses `in_process` at startup unless `DATA_MCP_URL` and `ANALYSIS_MCP_URL` name its own loopback mounts, which holds because the stack leaves both unset.
+The harness reads no transport setting: every path calls data-mcp and analysis-mcp inside its own process, and it ignores `STUDIO_TOOL_TRANSPORT`, `DATA_MCP_URL`, `ANALYSIS_MCP_URL` and `PRESENTATION_MCP_URL` if they are set. Dev leaves `studio_tool_transport` null.
 
-The stack also sets `STUDIO_ENGINE` to `orchestrator`. No harness setting reads that variable, so its value changes nothing.
+The variable stays in the stack for the prod release, which still reads `STUDIO_TOOL_TRANSPORT`: `in_process` calls the tools inside the harness process, and `loopback`, the default when the variable is unset, calls them over HTTP on in-container mounts. Remove the variable and its validation from `variables.tf` and `main.tf` once prod runs a release that ignores it.
 
 ## Ownership split with the `ai` repo
 
@@ -66,9 +66,9 @@ This is the interim scheme: #12's settled end-state for proxy-to-harness auth is
 
 ## MCP API token
 
-`mcp_token.tf` generates the shared bearer secret the harness's MCP mounts (`/mcp/data`, `/mcp/analysis`, `/mcp/presentation`) compare requests against, stores it as `dfo-dev-mcp-api-token`, and mounts it on the service as `MCP_API_TOKEN`. Unset, the harness mints a random token at startup for its own in-process clients only, so this mount is what lets callers outside the process — including the out-of-repo e2e test daemon that points at this service's deployed URL — reach the MCP mounts instead of drawing a `401`. Health routes are unaffected either way. The bearer gate on the three mounts lives in the ai repository's harness, which reads this variable.
+`mcp_token.tf` generates the shared bearer secret the harness's combined MCP endpoint (`/mcp/`) compares requests against, stores it as `dfo-dev-mcp-api-token`, and mounts it on the service as `MCP_API_TOKEN`. Unset, the harness mints a random token at startup that no caller outside the process knows, so this mount is what lets callers outside the process — including the out-of-repo e2e test daemon that points at this service's deployed URL — reach `/mcp/` instead of drawing a `401`. Health routes are unaffected either way. The bearer gate on `/mcp/` lives in the ai repository's harness, which reads this variable.
 
-Humans who call the MCP mounts directly, and whoever configures the e2e test daemon, are granted read on this one secret through the principals secret's `mcp_token_readers` object. Rotation is bumping `mcp_api_token_version`: the replacement version is created before the old one is destroyed, and the service's mount pins the version number rather than `latest`, so the same apply rolls a revision onto the new token and warm and new instances can never disagree.
+Humans who call `/mcp/` directly, and whoever configures the e2e test daemon, are granted read on this one secret through the principals secret's `mcp_token_readers` object. Rotation is bumping `mcp_api_token_version`: the replacement version is created before the old one is destroyed, and the service's mount pins the version number rather than `latest`, so the same apply rolls a revision onto the new token and warm and new instances can never disagree.
 
 ## Principals secret
 

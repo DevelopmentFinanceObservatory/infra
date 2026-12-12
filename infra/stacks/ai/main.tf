@@ -126,11 +126,6 @@ module "ai_service" {
     LANGFUSE_BASE_URL            = local.langfuse_base_url
     LANGFUSE_TRACING_ENVIRONMENT = local.langfuse_tracing_environment
 
-    # Selects the engine that answers a live studio turn: "orchestrator" is one
-    # agent calling tools itself, "graph" is the workflow graph. The harness
-    # uses "graph" when this is unset.
-    STUDIO_ENGINE = "orchestrator"
-
     # ADK's session store, defined in session_store.tf. The harness resolves
     # the instance through the Cloud SQL connector from these three. The
     # connector authenticates this identity over IAM, so there is no
@@ -142,8 +137,10 @@ module "ai_service" {
     # Mint slots one harness process holds for outside get_data calls. Unset leaves
     # data-mcp's default of 1.
     var.external_mint_concurrency != null ? { EXTERNAL_MINT_CONCURRENCY = tostring(var.external_mint_concurrency) } : {},
-    # How Studio's planner, compiler and execute node reach data-mcp and analysis-mcp.
-    # Unset leaves the harness default, loopback HTTP on the in-container mounts.
+    # How Studio's planner, compiler and execute node reach data-mcp and analysis-mcp,
+    # for a harness release that still reads it. Unset leaves that release's default,
+    # loopback HTTP on the in-container mounts. A release without the loopback mounts
+    # ignores it.
     var.studio_tool_transport != null ? { STUDIO_TOOL_TRANSPORT = var.studio_tool_transport } : {},
   )
 

@@ -24,6 +24,3 @@ stateless_deletion_protection = false
 # instances. dfo-apis admits two outside builds per instance and refuses the rest with a
 # retryable 503, so its ledger, not this cap, bounds outside builds.
 external_mint_concurrency = 3
-
-# Studio calls data-mcp and analysis-mcp inside the harness process.
-studio_tool_transport = "in_process"

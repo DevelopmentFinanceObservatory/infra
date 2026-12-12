@@ -1,5 +1,5 @@
-# The MCP API token: the shared bearer secret the harness's MCP mounts (/mcp/data, /mcp/analysis, /mcp/presentation) compare requests against.
-# Unset, the process mints a random token at startup for its own in-process clients only; setting it here is what lets callers outside the process reach the mounts.
+# The MCP API token: the shared bearer secret the harness's combined MCP endpoint (/mcp/) compares requests against.
+# Unset, the process mints a random token at startup that no outside caller knows; setting it here is what lets callers outside the process reach /mcp/.
 # Health routes are unaffected either way.
 
 locals {
