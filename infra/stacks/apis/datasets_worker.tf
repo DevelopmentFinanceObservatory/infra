@@ -346,6 +346,16 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = var.un_graph_base_url
       }
 
+      env {
+        name  = "GRAPH_DUPLICATE_LONE_NODE_READS"
+        value = tostring(var.graph_duplicate_lone_node_reads)
+      }
+
+      env {
+        name  = "UN_GRAPH_DUPLICATE_LONE_NODE_READS"
+        value = tostring(var.un_graph_duplicate_lone_node_reads)
+      }
+
       # The worker runs the same app factory as the service, and
       # dfo_apis.app imports the search engine, whose settings refuse to
       # load without this value. The worker never serves search.

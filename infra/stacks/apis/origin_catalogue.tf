@@ -163,6 +163,8 @@ locals {
       # DATASETS_GRAPH_TOKEN stays unset, as on the apis service.
       { name = "DATASETS_GRAPH_BASE_URL", value = var.datasets_graph_base_url },
       { name = "UN_GRAPH_BASE_URL", value = var.un_graph_base_url },
+      { name = "GRAPH_DUPLICATE_LONE_NODE_READS", value = tostring(var.graph_duplicate_lone_node_reads) },
+      { name = "UN_GRAPH_DUPLICATE_LONE_NODE_READS", value = tostring(var.un_graph_duplicate_lone_node_reads) },
     ]
   }
 }

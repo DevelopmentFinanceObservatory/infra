@@ -26,6 +26,11 @@ dc_spanner_database_id              = "dfo-dev-dc-db"
 datasets_migrator_db_user           = "dfo-dev-datasets-migrator"
 presentation_migrator_db_user       = "dfo-dev-presentation-migrator"
 
+# Both graphs were checked live to serve truncated lone /v2/node reads
+# (variables.tf).
+graph_duplicate_lone_node_reads    = true
+un_graph_duplicate_lone_node_reads = true
+
 # Off so destroys and replaces stay unblocked.
 stateless_deletion_protection = false
 
