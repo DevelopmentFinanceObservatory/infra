@@ -116,6 +116,8 @@ locals {
 }
 
 module "apis_service" {
+  depends_on = [module.graph_document_check]
+
   source = "../../modules/cloud-run-service"
 
   project_id          = var.project_id
@@ -345,6 +347,14 @@ module "apis_service" {
     # Serve the code index and coverage from that release, once
     # var.graph_release_coverage is true.
     var.graph_release_coverage ? { GRAPH_RELEASE_COVERAGE = "1" } : {},
+    var.search_measurement ? { DFO_REQUEST_METRICS = "true", DFO_STARTUP_TIMINGS = "true" } : {},
+    var.warm_before_ready ? {
+      ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED = tostring(local.document_un_enabled)
+      DFO_WARM_BEFORE_READY              = "true"
+      DFO_WARM_COLD_FALLBACK             = "true"
+    } : {},
+    var.graph_bound_reads ? { DFO_GRAPH_BOUND_READS = "true", DFO_GRAPH_HEDGE_P90_MS = jsonencode(var.graph_hedge_p90_ms) } : {},
+    var.search_stream_accepted ? { SEARCH_STREAM_ACCEPTED = "true" } : {},
     # Read the origin catalogue from that release too, once
     # var.graph_release_origin is true.
     var.graph_release_origin ? { GRAPH_RELEASE_ORIGIN = "1" } : {},
@@ -378,7 +388,13 @@ module "apis_service" {
   timeout_seconds = 300
 
   startup_cpu_boost = true
-  cpu_idle          = true
+  cpu_idle          = !var.warm_before_ready
+  startup_http_probe = var.warm_before_ready ? {
+    path              = "/readyz"
+    period_seconds    = 2
+    timeout_seconds   = 2
+    failure_threshold = 120
+  } : null
 
   allow_unauthenticated = var.allow_unauthenticated
 

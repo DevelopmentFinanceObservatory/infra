@@ -210,13 +210,15 @@ Its only consumer is the prod telemetry stack's replay Job, `dfo-prod-analytics-
 
 ## Origin catalogue
 
-`origin_catalogue.tf` declares the catalogue's own bucket (`dfo-dev-origin-catalogue-<project>`), a Cloud Run Job (`dfo-dev-origin-catalogue`) running `python -m origin_catalogue.job` from the dfo-apis image, a Cloud Scheduler trigger (`dfo-dev-origin-catalogue-tick`) every 15 minutes, and an alert policy for a stale publish, a failed execution, or a job that stopped running. The job builds the table of every provenance (DFO, base Data Commons and the UN System Data Commons) with its variables and topics, publishes each build under `format-<n>/versions/<build id>/`, and moves `format-<n>/current.json` to point at it last. The operator page is `deploy/origin-catalogue.md` in dfo-apis.
+`origin_catalogue.tf` declares the catalogue's own bucket (`dfo-dev-origin-catalogue-<project>`), a Cloud Run Job (`dfo-dev-origin-catalogue`) running `python -m dfo_data_tools.indexes.origin_catalogue.build.job` from the dfo-apis image, a Cloud Scheduler trigger (`dfo-dev-origin-catalogue-tick`) every 15 minutes, and an alert policy for a stale publish, a failed execution, or a job that stopped running. The job builds the table of every provenance (DFO, base Data Commons and the UN System Data Commons) with its variables and topics, publishes each build under `format-<n>/versions/<build id>/`, and moves `format-<n>/current.json` to point at it last. The operator page is `deploy/origin-catalogue.md` in dfo-apis.
 
 A second Job, `dfo-dev-origin-catalogue-candidate`, runs the same definition (`local.origin_catalogue_job`) as the same service account, with no Scheduler trigger and no alerting. dfo-apis's deploy points it at the new image and runs a verify, a build and a verify execution before traffic moves, so a new catalogue format is built and checked on the image that will serve it while the scheduled Job stays on the serving image. The deploy moves the scheduled Job to the new image after the traffic move. The deploy account holds `roles/run.developer` on both Jobs. The alert filters match the scheduled Job's exact name, so a candidate execution neither fires an alert nor counts as a heartbeat.
 
 The job runs as `dfo-dev-origin-catalogue-job`, which holds `roles/bigquery.jobUser`, `roles/bigquery.connectionUser` on the Spanner connection, `roles/spanner.databaseReader` on the database and `roles/spanner.viewer` on the instance, the grants `EXTERNAL_QUERY` against Spanner needs as the caller. It holds no `roles/bigquery.readSessionUser`, because the job pages query results through `jobs.getQueryResults`, opens no BigQuery Storage read session, and its image does not install `google-cloud-bigquery-storage`. It has `roles/storage.objectUser` on its own bucket. The Scheduler runs as `dfo-dev-origin-cat-scheduler`, which holds `roles/run.invoker` on `dfo-dev-origin-catalogue` alone.
 
 The task timeout is 7200 seconds and must equal `_MAX_RUN_SECONDS` in `origin_catalogue.job`, because a lease lapses after that long. A run that rebuilds the base tables (a registry edit, a new ISO week, or an image that changes `origin_catalogue`'s enumeration code) takes about 11 minutes on the dev graph, and an ingestion carries them forward and publishes in minutes. A run whose identity is already published, or which another run leased, exits in seconds. The Job has no retries. The Scheduler polls every 15 minutes and the lease keeps overlapping executions from both building. The Job has 1 CPU and 2 GiB. A full build against the dev graph peaks at about 560 MiB resident over 11 minutes, and the run waits on mixer round trips more than on compute.
+
+When `graph_publish_documents` is on, both catalogue jobs get 4 GiB to open the current release and prepare documents. The catalogue keeps its two-hour build lease. It takes the separate graph release lease for at most 15 minutes near publication, checks ownership and time remaining before committing, and defers publication on contention or a moving mixer. A first publication can wait up to five minutes for those conditions to clear.
 
 The Job reads the mixer at `DATASETS_GRAPH_BASE_URL` and the UN System Data Commons at `UN_GRAPH_BASE_URL` over the default route. `DATASETS_GRAPH_TOKEN` is unset for the reason given under Datasets API environment. `var.un_graph_base_url` sets `UN_GRAPH_BASE_URL` on the Job, the apis service and the datasets worker alike, the one name dfo-apis reads for the UN deployment, because a build records UN rows and the places the UN front door refuses from the deployment it read.
 
@@ -226,9 +228,53 @@ Two alert policies watch the job. The first has two conditions. The job logs `or
 
 ## Graph release
 
-`graph_release.tf` declares the builder's own bucket (`dfo-dev-graph-release-<project>`), a Cloud Run Job (`dfo-dev-graph-release`) running `python -m graph_release.job` from the dfo-apis image, a Cloud Scheduler trigger (`dfo-dev-graph-release-tick`) every 2 minutes, and five alert policies. The job reads the Data Commons Spanner database, gates the result, and publishes an immutable release of the platform tables and DFO parts to the bucket, moving one pointer last. The job account holds `roles/spanner.databaseReader` on the database, `roles/run.viewer` on the Data Commons service, `roles/storage.objectUser` on the bucket. The apis runtime and datasets worker accounts hold `roles/storage.objectViewer` on the bucket.
+`graph_release.tf` declares the builder's own bucket (`dfo-dev-graph-release-<project>`), a Cloud Run Job (`dfo-dev-graph-release`) running `python -m dfo_data_tools.release.jobs.job` from the dfo-apis image, a Cloud Scheduler trigger (`dfo-dev-graph-release-tick`) every 2 minutes, and five alert policies. The job reads the Data Commons Spanner database, gates the result, and publishes an immutable release of the platform tables and DFO parts to the bucket, moving one pointer last. The job account holds `roles/spanner.databaseReader` on the database, `roles/run.viewer` on the Data Commons service, `roles/storage.objectUser` on the bucket. The apis runtime and datasets worker accounts hold `roles/storage.objectViewer` on the bucket.
 
 `graph_release_enabled` defaults to false, which creates the Scheduler trigger paused and the alert policies disabled. Apply the stack with it off, deploy the dfo-apis image that carries `graph_release.job`, then set it true. The task timeout is 1800 seconds, equal to the job's lease ttl, and the Job has 2 CPU, 8 GiB and no retries.
+
+### Rehearse warm startup without moving traffic
+
+Apply this stack with `warm_before_ready` and `graph_publish_documents` off first. This grants the planner permission to list each bucket and read the publication pointers. Verify the bindings before proposing the next change. Deploy the new API and both producers, publish both inputs and enable `graph_release_serving`, `graph_release_coverage` and `search_measurement`. Verify that the service and the release job use the candidate digest. Start with 100% of traffic following the latest ready revision and no overlapping deployments or applies. Record the current revision, traffic, digest, probe, environment and CPU settings.
+
+Apply `graph_publish_documents` alone. Wait for older release, scheduled catalogue and candidate executions to finish. Run the following in Bash with the environment's project, region, release job and service names. The first execution verifies the configured reader formats against the actual image now that publication is enabled. Stop if either execution fails.
+
+```bash
+scope=(--region="$REGION" --project="$PROJECT_ID")
+gcloud run jobs execute "$JOB_GRAPH_RELEASE" "${scope[@]}" --wait \
+  --args=-m,dfo_data_tools.release.jobs.verify
+gcloud run jobs execute "$JOB_GRAPH_RELEASE" "${scope[@]}" --wait \
+  --args=-m,dfo_apis.graph.doors.release_documents,--current
+```
+
+With the same image, stage the proposed configuration. The service's existing `DFO_STARTUP_TIMINGS` comes from `search_measurement`. Keep traffic pinned to the prior serving revision.
+
+```bash
+gcloud run services update "$SERVICE_APIS" "${scope[@]}" --no-traffic \
+  --update-env-vars=DFO_WARM_BEFORE_READY=true,DFO_WARM_COLD_FALLBACK=true \
+  --no-cpu-throttling \
+  --startup-probe=httpGet.path=/readyz,httpGet.port=8080,periodSeconds=2,timeoutSeconds=2,failureThreshold=120
+gcloud run services describe "$SERVICE_APIS" "${scope[@]}" \
+  --format='yaml(status.latestCreatedRevisionName,status.latestReadyRevisionName,status.traffic)'
+```
+
+Check the new revision's digest, readiness and zero traffic. Measure elapsed time from revision creation through Ready, including provisioning. Inspect `apis_surface_started` for each surface. A Graph or skills warmup warning means the probe succeeded without exercising a warm load. Resolve it and repeat. Check slow starts and memory before proceeding. A failed or slow rehearsal is a reason to leave warm startup disabled.
+
+After success or failure restore the previous template with no traffic to the rehearsal. For the standard cold configuration with both warm flags absent and CPU throttling enabled, use the following command. If the recorded settings differ, restore those settings instead.
+
+```bash
+gcloud run services update "$SERVICE_APIS" "${scope[@]}" --no-traffic \
+  --remove-env-vars=DFO_WARM_BEFORE_READY,DFO_WARM_COLD_FALLBACK \
+  --cpu-throttling \
+  --startup-probe=tcpSocket.port=8080,timeoutSeconds=240,periodSeconds=240,failureThreshold=1
+```
+
+Verify the restored latest revision is ready with the recorded image and cold configuration before returning traffic to latest with `gcloud run services update-traffic "$SERVICE_APIS" "${scope[@]}" --to-latest`. If verification fails, leave traffic pinned to the original healthy revision. Discard earlier Terraform plans.
+
+Only after a successful rehearsal with margin below 240 seconds, set `warm_start_sample_seconds` to the slowest observed start and enable `warm_before_ready` in a fresh plan. Both manifests are required while publishing. Terraform reads the publisher’s pair reference under `graph-documents-v1/refs/` and checks the named object on activation and warns if the pair disappears later. The planner needs permission to read both pointers and list the matching objects. Missing or mismatched documents can cause cold startup and temporary schema-building 503s. The service logs invalid cache payloads and starts cold. It still requires its configured release and catalogue. A saved activation records the preflight only. Even after an interrupted deployment, subsequent plans warn on document drift. Disable and re-enable warm startup to require a new preflight.
+
+CI owns the service image. For a format change disable warm startup and document publishing, deploy the compatible producers, update `graph_reader_formats` in the environment inputs and repeat this procedure including verification. To roll back, disable warm startup before disabling publishing or restoring an older image.
+
+### Graph release monitoring
 
 The apis service and the datasets worker load the release in process and log two events that neither stops the service. `graph_release_refused` is logged at `ERROR`, once per release id, when an instance declines a release it cannot serve and keeps the one it holds. `graph_release_recheck_failed` is logged at `WARNING` on every failed or skipped recheck of the pointer, about once a minute per instance while it fails. Two log metrics count them across both services, and one policy, `graph_release_serving`, watches both. The refused condition fires on any occurrence. The recheck condition fires when the metric stays above zero for 10 minutes. A separate policy, `graph_release_memory`, fires when the p99 of Cloud Run's `container/memory/utilizations` over 5 minutes exceeds 80% on either service, since a swap holds the serving release and the incoming one in memory together. A fifth policy, `graph_release_blind_spots`, is a notice. The builder's `graph_release_published` line carries `blind_spots.shared` and `blind_spots.unread`, counts of variables outside the release in its own families. A release with either above zero still publishes and serves, so a log metric counts those publishes and the policy fires on any occurrence. Its documentation text says that serving may miss members if the origin catalogue does not list them, and points to `deploy/graph-release.md` step 6 in dfo-apis.
 

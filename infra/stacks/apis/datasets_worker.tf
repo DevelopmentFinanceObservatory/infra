@@ -310,6 +310,14 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = "1"
       }
 
+      dynamic "env" {
+        for_each = var.search_measurement ? [true] : []
+        content {
+          name  = "DFO_REQUEST_METRICS"
+          value = "true"
+        }
+      }
+
       # The project Cloud Logging's trace field names, as on the apis service
       # (main.tf). Cloud Run does not set it; without it the worker's log
       # lines carry no trace field.

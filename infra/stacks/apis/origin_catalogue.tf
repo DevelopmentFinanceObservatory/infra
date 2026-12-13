@@ -133,7 +133,7 @@ locals {
 
     image   = coalesce(var.origin_catalogue_bootstrap_image, local.live_apis_image)
     command = ["python"]
-    args    = ["-m", "origin_catalogue.job"]
+    args    = ["-m", "dfo_data_tools.indexes.origin_catalogue.build.job"]
 
     # A full build against the dev graph peaks at about 560 MiB resident
     # over 11 minutes, so 2Gi leaves more than three times that for the
@@ -141,7 +141,7 @@ locals {
     # on mixer round trips.
     limits = {
       cpu    = "1"
-      memory = "2Gi"
+      memory = var.graph_publish_documents ? "4Gi" : "2Gi"
     }
 
     service_account = google_service_account.origin_catalogue_job.email
@@ -155,7 +155,7 @@ locals {
 
     # The list order matches the scheduled Job's existing env order.
     # Reordering it plans an in-place update.
-    env = [
+    env = concat([
       { name = "ORIGIN_CATALOGUE_URI", value = "gs://${google_storage_bucket.origin_catalogue.name}/" },
       { name = "ORIGIN_CATALOGUE_BQ_CONNECTION", value = "${var.project_id}.${var.region}.${var.dc_spanner_connection_id}" },
       # Our mixer, which the job reads base provenances, variables and
@@ -163,7 +163,14 @@ locals {
       # DATASETS_GRAPH_TOKEN stays unset, as on the apis service.
       { name = "DATASETS_GRAPH_BASE_URL", value = var.datasets_graph_base_url },
       { name = "UN_GRAPH_BASE_URL", value = var.un_graph_base_url },
-    ]
+      ], var.graph_publish_documents ? [
+      { name = "DFO_PUBLISH_DOCUMENTS", value = "true" },
+      { name = "DFO_GRAPH_READER_FORMATS", value = jsonencode(var.graph_reader_formats) },
+      { name = "ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED", value = tostring(local.document_un_enabled) },
+      { name = "GRAPH_DCP_BASE_URL", value = var.graph_dcp_base_url },
+      { name = "GRAPH_RELEASE_URI", value = "gs://${google_storage_bucket.graph_release.name}/" },
+      { name = "DATACOMMONS_SERVICE_NAME", value = "projects/${var.project_id}/locations/${var.region}/services/${var.datacommons_service_name}" },
+    ] : [])
   }
 }
 
@@ -221,6 +228,11 @@ resource "google_cloud_run_v2_job" "origin_catalogue" {
   depends_on = [
     google_bigquery_connection_iam_member.origin_catalogue_job_connection_user,
     google_storage_bucket_iam_member.origin_catalogue_job_object_user,
+    google_cloud_run_v2_service_iam_member.catalogue_documents_viewer,
+    google_storage_bucket_iam_member.catalogue_release_reader,
+    google_storage_bucket_iam_member.catalogue_document_writer,
+    google_storage_bucket_iam_member.catalogue_release_lease,
+    module.graph_document_check,
   ]
 }
 
@@ -298,6 +310,11 @@ resource "google_cloud_run_v2_job" "origin_catalogue_candidate" {
   depends_on = [
     google_bigquery_connection_iam_member.origin_catalogue_job_connection_user,
     google_storage_bucket_iam_member.origin_catalogue_job_object_user,
+    google_cloud_run_v2_service_iam_member.catalogue_documents_viewer,
+    google_storage_bucket_iam_member.catalogue_release_reader,
+    google_storage_bucket_iam_member.catalogue_document_writer,
+    google_storage_bucket_iam_member.catalogue_release_lease,
+    module.graph_document_check,
   ]
 }
 
@@ -493,5 +510,43 @@ resource "google_monitoring_alert_policy" "origin_catalogue_heartbeat" {
 
   alert_strategy {
     auto_close = "604800s"
+  }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "catalogue_documents_viewer" {
+  count    = var.graph_publish_documents ? 1 : 0
+  project  = var.project_id
+  location = var.region
+  name     = var.datacommons_service_name
+  role     = "roles/run.viewer"
+  member   = google_service_account.origin_catalogue_job.member
+}
+
+resource "google_storage_bucket_iam_member" "catalogue_release_reader" {
+  count  = var.graph_publish_documents ? 1 : 0
+  bucket = google_storage_bucket.graph_release.name
+  role   = "roles/storage.objectViewer"
+  member = google_service_account.origin_catalogue_job.member
+}
+
+resource "google_storage_bucket_iam_member" "catalogue_release_lease" {
+  count  = var.graph_publish_documents ? 1 : 0
+  bucket = google_storage_bucket.graph_release.name
+  role   = "roles/storage.objectUser"
+  member = google_service_account.origin_catalogue_job.member
+  condition {
+    title      = "manage_release_lease"
+    expression = "resource.name == 'projects/_/buckets/${google_storage_bucket.graph_release.name}/objects/lease.json'"
+  }
+}
+
+resource "google_storage_bucket_iam_member" "catalogue_document_writer" {
+  count  = var.graph_publish_documents ? 1 : 0
+  bucket = google_storage_bucket.graph_release.name
+  role   = "roles/storage.objectCreator"
+  member = google_service_account.origin_catalogue_job.member
+  condition {
+    title      = "create_graph_documents"
+    expression = "resource.name.startsWith('projects/_/buckets/${google_storage_bucket.graph_release.name}/objects/graph-documents-v1/')"
   }
 }

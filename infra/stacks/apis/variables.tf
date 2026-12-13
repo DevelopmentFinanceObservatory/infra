@@ -308,3 +308,67 @@ variable "datasets_analysis_refuse_unmigrated_recipes" {
   type        = bool
   default     = false
 }
+
+variable "search_measurement" {
+  description = "Enable structured request and surface startup timings."
+  type        = bool
+  default     = false
+}
+
+variable "graph_publish_documents" {
+  description = "Prepare Graph documents in both publisher jobs before enabling warm readiness."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.graph_publish_documents || var.graph_release_serving
+    error_message = "Serve a published graph release before enabling document publication."
+  }
+
+  validation {
+    condition     = !var.graph_publish_documents || trimsuffix(var.graph_dcp_base_url, "/") == trimsuffix(var.datasets_graph_base_url, "/")
+    error_message = "Document publishers and the Graph API must use the same mixer."
+  }
+}
+
+variable "warm_start_sample_seconds" {
+  description = "Slowest measured end-to-end cold start in seconds on the candidate with startup timing enabled. Include container startup and all surface lifespans."
+  type        = number
+  default     = null
+}
+
+variable "warm_before_ready" {
+  description = "Require a release with published documents, await warmup and keep CPU allocated."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.warm_before_ready || (var.graph_publish_documents && var.graph_release_coverage)
+    error_message = "Publish Graph documents and serve release coverage before requiring warm readiness."
+  }
+  validation {
+    condition     = !var.warm_before_ready || try(var.warm_start_sample_seconds > 0 && var.warm_start_sample_seconds < 240, false)
+    error_message = "Measure cold starts with DFO_STARTUP_TIMINGS before warm rollout. Supply a positive warm_start_sample_seconds below the 240s probe limit."
+  }
+}
+
+variable "graph_bound_reads" {
+  description = "Default foreground Search graph reads to 2.5 seconds after admission when the caller provides no explicit deadline. The request deadline always applies."
+  type        = bool
+  default     = false
+}
+
+variable "graph_hedge_p90_ms" {
+  description = "Measured endpoint p90s in milliseconds. Empty disables all graph duplicates."
+  type        = map(number)
+  default     = {}
+  validation {
+    condition     = alltrue([for path, ms in var.graph_hedge_p90_ms : var.graph_bound_reads && contains(["/v2/resolve", "/v2/node", "/v2/observation", "un/v2/resolve", "un/v2/node", "un/v2/observation"], path) && ms > 0 && ms < 2500])
+    error_message = "Set a positive p90 below the read cap for a bounded graph endpoint."
+  }
+}
+
+variable "search_stream_accepted" {
+  description = "Send accepted before generation refresh on Search streams."
+  type        = bool
+  default     = false
+}

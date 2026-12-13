@@ -13,6 +13,44 @@ variable "graph_release_serving" {
   default     = false
 }
 
+locals {
+  document_un_enabled = true
+}
+
+# These bindings must land before the first plan that reads the pointers.
+# Bucket listing is needed for exact-name checks. Only pointer contents
+# are readable, never the Parquet tables or the documents themselves.
+resource "google_storage_bucket_iam_member" "graph_preflight_planner" {
+  for_each = {
+    release   = google_storage_bucket.graph_release.name
+    catalogue = google_storage_bucket.origin_catalogue.name
+  }
+  bucket = each.value
+  member = "serviceAccount:dfo-infra-planner@${var.project_id}.iam.gserviceaccount.com"
+  role   = "roles/storage.objectViewer"
+  condition {
+    title = "list_and_read_publication_pointers"
+    expression = join(" || ", [
+      "resource.type == 'storage.googleapis.com/Bucket'",
+      "(resource.name.startsWith('projects/_/buckets/${each.value}/objects/format-') && resource.name.endsWith('/current.json'))",
+      "resource.name.startsWith('projects/_/buckets/${each.value}/objects/graph-documents-v1/refs/')",
+    ])
+  }
+}
+
+# Verify the published inputs before either job starts preparing documents.
+# The additional check on the current pair protects the API revision itself.
+module "graph_document_check" {
+  source            = "../../modules/graph-document-check"
+  count             = var.graph_publish_documents ? 1 : 0
+  release_bucket    = google_storage_bucket.graph_release.name
+  catalogue_bucket  = google_storage_bucket.origin_catalogue.name
+  warm_before_ready = var.warm_before_ready
+  formats           = var.graph_reader_formats
+  activation_only   = true
+  publisher_variant = local.document_un_enabled ? "un" : "base"
+}
+
 variable "graph_release_withhold_datasets" {
   description = "Opt-in datasets the graph release builder leaves out of the release (GRAPH_RELEASE_WITHHOLD_DATASETS), each by its dfo-apis declared id or label, until this environment's Data Commons imports them. dfo-apis refuses a dataset that is not opt-in. Empty builds every declared dataset."
   type        = list(string)
@@ -145,6 +183,11 @@ resource "google_service_account_iam_member" "graph_release_job_deployer_act_as"
 # Job
 # ─────────────────────────────────────────────────────────────────────────────
 
+variable "graph_reader_formats" {
+  description = "Release and catalogue pointer versions for the deployed API. The candidate image verifies both on deploy when publishing documents."
+  type        = object({ release = number, catalogue = number })
+}
+
 variable "graph_release_bootstrap_image" {
   description = "Overrides the image the graph release Job is created with. The deploy pipeline replaces it per execution; null (the default) bootstraps from local.live_apis_image, the tag the apis service is currently running."
   type        = string
@@ -176,7 +219,22 @@ resource "google_cloud_run_v2_job" "graph_release" {
       containers {
         image   = coalesce(var.graph_release_bootstrap_image, local.live_apis_image)
         command = ["python"]
-        args    = ["-m", "graph_release.job"]
+        args    = ["-m", "dfo_data_tools.release.jobs.job"]
+
+        dynamic "env" {
+          for_each = var.graph_publish_documents ? {
+            ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED = tostring(local.document_un_enabled)
+            DFO_PUBLISH_DOCUMENTS              = "true"
+            DFO_GRAPH_READER_FORMATS           = jsonencode(var.graph_reader_formats)
+            UN_GRAPH_BASE_URL                  = var.un_graph_base_url
+            GRAPH_DCP_BASE_URL                 = var.graph_dcp_base_url
+            ORIGIN_CATALOGUE_URI               = "gs://${google_storage_bucket.origin_catalogue.name}/"
+          } : {}
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
 
         resources {
           limits = {
@@ -268,6 +326,8 @@ resource "google_cloud_run_v2_job" "graph_release" {
   depends_on = [
     google_spanner_database_iam_member.graph_release_job_spanner_reader,
     google_storage_bucket_iam_member.graph_release_job_object_user,
+    google_storage_bucket_iam_member.graph_documents_catalogue_reader,
+    module.graph_document_check,
   ]
 }
 
@@ -836,4 +896,11 @@ resource "google_monitoring_alert_policy" "graph_release_blind_spots" {
   alert_strategy {
     auto_close = "3600s"
   }
+}
+
+resource "google_storage_bucket_iam_member" "graph_documents_catalogue_reader" {
+  count  = var.graph_publish_documents ? 1 : 0
+  bucket = google_storage_bucket.origin_catalogue.name
+  role   = "roles/storage.objectViewer"
+  member = google_service_account.graph_release_job.member
 }
