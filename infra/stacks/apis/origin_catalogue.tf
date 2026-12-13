@@ -165,6 +165,8 @@ locals {
       { name = "UN_GRAPH_BASE_URL", value = var.un_graph_base_url },
       ], var.graph_publish_documents ? [
       { name = "DFO_PUBLISH_DOCUMENTS", value = "true" },
+      { name = "DFO_GRAPH_READER_FORMATS", value = jsonencode(var.graph_reader_formats) },
+      { name = "ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED", value = tostring(local.document_un_enabled) },
       { name = "GRAPH_DCP_BASE_URL", value = var.graph_dcp_base_url },
       { name = "GRAPH_RELEASE_URI", value = "gs://${google_storage_bucket.graph_release.name}/" },
       { name = "DATACOMMONS_SERVICE_NAME", value = "projects/${var.project_id}/locations/${var.region}/services/${var.datacommons_service_name}" },

@@ -234,7 +234,7 @@ Two alert policies watch the job. The first has two conditions. The job logs `or
 
 ### Rehearse warm startup without moving traffic
 
-Start with `warm_before_ready` and `graph_publish_documents` off. Deploy the new API and both producers, publish both inputs and enable `graph_release_serving`, `graph_release_coverage` and `search_measurement`. Verify that the service and the release job use the candidate digest. Start with 100% of traffic following the latest ready revision and no overlapping deployments or applies. Record the current revision, traffic, digest, probe, environment and CPU settings.
+Apply this stack with `warm_before_ready` and `graph_publish_documents` off first. This grants the planner permission to list each bucket and read the publication pointers. Verify the bindings before proposing the next change. Deploy the new API and both producers, publish both inputs and enable `graph_release_serving`, `graph_release_coverage` and `search_measurement`. Verify that the service and the release job use the candidate digest. Start with 100% of traffic following the latest ready revision and no overlapping deployments or applies. Record the current revision, traffic, digest, probe, environment and CPU settings.
 
 Apply `graph_publish_documents` alone. Wait for older release, scheduled catalogue and candidate executions to finish. Run the following in Bash with the environment's project, region, release job and service names. The first execution verifies the configured reader formats against the actual image now that publication is enabled. Stop if either execution fails.
 
@@ -250,27 +250,27 @@ With the same image, stage the proposed configuration. The service's existing `D
 
 ```bash
 gcloud run services update "$SERVICE_APIS" "${scope[@]}" --no-traffic \
-  --update-env-vars=DFO_WARM_BEFORE_READY=true,DFO_GRAPH_COLD_ON_MISSING=true \
+  --update-env-vars=DFO_WARM_BEFORE_READY=true,DFO_WARM_COLD_FALLBACK=true \
   --no-cpu-throttling \
   --startup-probe=httpGet.path=/readyz,httpGet.port=8080,periodSeconds=2,timeoutSeconds=2,failureThreshold=120
 gcloud run services describe "$SERVICE_APIS" "${scope[@]}" \
   --format='yaml(status.latestCreatedRevisionName,status.latestReadyRevisionName,status.traffic)'
 ```
 
-Check the new revision's digest, readiness and zero traffic. Measure elapsed time from revision creation through Ready, including provisioning. Inspect `apis_surface_started` for each surface. A `starting cold` warning means the probe succeeded without exercising a warm load. Resolve it and repeat. Check slow starts and memory before proceeding. A failed or slow rehearsal is a reason to leave warm startup disabled.
+Check the new revision's digest, readiness and zero traffic. Measure elapsed time from revision creation through Ready, including provisioning. Inspect `apis_surface_started` for each surface. A Graph or skills warmup warning means the probe succeeded without exercising a warm load. Resolve it and repeat. Check slow starts and memory before proceeding. A failed or slow rehearsal is a reason to leave warm startup disabled.
 
 After success or failure restore the previous template with no traffic to the rehearsal. For the standard cold configuration with both warm flags absent and CPU throttling enabled, use the following command. If the recorded settings differ, restore those settings instead.
 
 ```bash
 gcloud run services update "$SERVICE_APIS" "${scope[@]}" --no-traffic \
-  --remove-env-vars=DFO_WARM_BEFORE_READY,DFO_GRAPH_COLD_ON_MISSING \
+  --remove-env-vars=DFO_WARM_BEFORE_READY,DFO_WARM_COLD_FALLBACK \
   --cpu-throttling \
   --startup-probe=tcpSocket.port=8080,timeoutSeconds=240,periodSeconds=240,failureThreshold=1
 ```
 
 Verify the restored latest revision is ready with the recorded image and cold configuration before returning traffic to latest with `gcloud run services update-traffic "$SERVICE_APIS" "${scope[@]}" --to-latest`. If verification fails, leave traffic pinned to the original healthy revision. Discard earlier Terraform plans.
 
-Only after a successful rehearsal with margin below 240 seconds, set `warm_start_sample_seconds` to the slowest observed start and enable `warm_before_ready` in a fresh plan. Both manifests are required while publishing. Terraform checks the exact document on activation and warns if the pair disappears later. The planner needs permission to read both pointers and list the matching objects. Missing or mismatched documents can cause cold startup and temporary schema-building 503s. Corrupt files still fail validation.
+Only after a successful rehearsal with margin below 240 seconds, set `warm_start_sample_seconds` to the slowest observed start and enable `warm_before_ready` in a fresh plan. Both manifests are required while publishing. Terraform reads the publisher’s pair reference under `graph-documents-v1/refs/` and checks the named object on activation and warns if the pair disappears later. The planner needs permission to read both pointers and list the matching objects. Missing or mismatched documents can cause cold startup and temporary schema-building 503s. The service logs invalid cache payloads and starts cold. It still requires its configured release and catalogue. A saved activation records the preflight only. Even after an interrupted deployment, subsequent plans warn on document drift. Disable and re-enable warm startup to require a new preflight.
 
 CI owns the service image. For a format change disable warm startup and document publishing, deploy the compatible producers, update `graph_reader_formats` in the environment inputs and repeat this procedure including verification. To roll back, disable warm startup before disabling publishing or restoring an older image.
 

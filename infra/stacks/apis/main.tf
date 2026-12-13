@@ -349,8 +349,9 @@ module "apis_service" {
     var.graph_release_coverage ? { GRAPH_RELEASE_COVERAGE = "1" } : {},
     var.search_measurement ? { DFO_REQUEST_METRICS = "true", DFO_STARTUP_TIMINGS = "true" } : {},
     var.warm_before_ready ? {
-      DFO_WARM_BEFORE_READY     = "true"
-      DFO_GRAPH_COLD_ON_MISSING = "true"
+      ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED = tostring(local.document_un_enabled)
+      DFO_WARM_BEFORE_READY              = "true"
+      DFO_WARM_COLD_FALLBACK             = "true"
     } : {},
     var.graph_bound_reads ? { DFO_GRAPH_BOUND_READS = "true", DFO_GRAPH_HEDGE_P90_MS = jsonencode(var.graph_hedge_p90_ms) } : {},
     var.search_stream_accepted ? { SEARCH_STREAM_ACCEPTED = "true" } : {},

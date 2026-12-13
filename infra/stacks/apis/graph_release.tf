@@ -13,6 +13,31 @@ variable "graph_release_serving" {
   default     = false
 }
 
+locals {
+  document_un_enabled = true
+}
+
+# These bindings must land before the first plan that reads the pointers.
+# Bucket listing is needed for exact-name checks. Only pointer contents
+# are readable, never the Parquet tables or the documents themselves.
+resource "google_storage_bucket_iam_member" "graph_preflight_planner" {
+  for_each = {
+    release   = google_storage_bucket.graph_release.name
+    catalogue = google_storage_bucket.origin_catalogue.name
+  }
+  bucket = each.value
+  member = "serviceAccount:dfo-infra-planner@${var.project_id}.iam.gserviceaccount.com"
+  role   = "roles/storage.objectViewer"
+  condition {
+    title = "list_and_read_publication_pointers"
+    expression = join(" || ", [
+      "resource.type == 'storage.googleapis.com/Bucket'",
+      "(resource.name.startsWith('projects/_/buckets/${each.value}/objects/format-') && resource.name.endsWith('/current.json'))",
+      "resource.name.startsWith('projects/_/buckets/${each.value}/objects/graph-documents-v1/refs/')",
+    ])
+  }
+}
+
 # Verify the published inputs before either job starts preparing documents.
 # The additional check on the current pair protects the API revision itself.
 module "graph_document_check" {
@@ -23,11 +48,7 @@ module "graph_document_check" {
   warm_before_ready = var.warm_before_ready
   formats           = var.graph_reader_formats
   activation_only   = true
-  service = {
-    project  = var.project_id
-    location = var.region
-    name     = "${var.namespace}-apis"
-  }
+  publisher_variant = local.document_un_enabled ? "un" : "base"
 }
 
 variable "graph_release_withhold_datasets" {
@@ -202,11 +223,12 @@ resource "google_cloud_run_v2_job" "graph_release" {
 
         dynamic "env" {
           for_each = var.graph_publish_documents ? {
-            DFO_PUBLISH_DOCUMENTS    = "true"
-            DFO_GRAPH_READER_FORMATS = jsonencode(var.graph_reader_formats)
-            UN_GRAPH_BASE_URL        = var.un_graph_base_url
-            GRAPH_DCP_BASE_URL       = var.graph_dcp_base_url
-            ORIGIN_CATALOGUE_URI     = "gs://${google_storage_bucket.origin_catalogue.name}/"
+            ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED = tostring(local.document_un_enabled)
+            DFO_PUBLISH_DOCUMENTS              = "true"
+            DFO_GRAPH_READER_FORMATS           = jsonencode(var.graph_reader_formats)
+            UN_GRAPH_BASE_URL                  = var.un_graph_base_url
+            GRAPH_DCP_BASE_URL                 = var.graph_dcp_base_url
+            ORIGIN_CATALOGUE_URI               = "gs://${google_storage_bucket.origin_catalogue.name}/"
           } : {}
           content {
             name  = env.key

@@ -35,8 +35,18 @@ variable "activation_only" {
   default     = false
 }
 
+variable "publisher_variant" {
+  description = "Read the publisher's reference for this variant. Null supports standalone checks of legacy bundles."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.publisher_variant == null ? true : contains(["un", "base"], var.publisher_variant)
+    error_message = "Use un or base."
+  }
+}
+
 variable "service" {
-  description = "Existing API service to verify before accepting a previous activation record."
+  description = "Optional standalone diagnostic for an unfinished service rollout. The persistent stack never consults Cloud Run."
   type        = object({ project = string, location = string, name = string })
   default     = null
 }
@@ -46,19 +56,6 @@ data "google_cloud_run_v2_service" "live" {
   project  = var.service.project
   location = var.service.location
   name     = var.service.name
-}
-
-# A successful guard can survive a failed service update. Only relax the
-# next preflight if Cloud Run actually finished deploying the warm template.
-locals {
-  live_warm = alltrue([for service in data.google_cloud_run_v2_service.live :
-    !service.reconciling && service.generation == service.observed_generation &&
-    service.latest_created_revision != "" &&
-    service.latest_created_revision == service.latest_ready_revision &&
-    anytrue([for env in service.template[0].containers[0].env :
-      env.name == "DFO_WARM_BEFORE_READY" && env.value == "true"
-    ])
-  ])
 }
 
 data "google_storage_bucket_object_content" "release" {
@@ -74,19 +71,36 @@ data "google_storage_bucket_object_content" "catalogue" {
 locals {
   release_id = jsondecode(data.google_storage_bucket_object_content.release.content).release_id
   build_id   = jsondecode(data.google_storage_bucket_object_content.catalogue.content).build_id
-  # release_documents._uri uses the Python Boolean spelling. Both jobs and
-  # the API use the default ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED=true.
-  document = "graph-documents-v1/${local.release_id}/${sha256("${local.build_id}:True")}.json.gz"
+  reference  = var.publisher_variant == null ? null : "graph-documents-v1/refs/${local.release_id}/${local.build_id}/${var.publisher_variant}.json"
+}
+
+# Missing references are drift, so check existence before reading one.
+data "google_storage_bucket_objects" "reference" {
+  count  = var.warm_before_ready && var.publisher_variant != null ? 1 : 0
+  bucket = var.release_bucket
+  prefix = local.reference
+}
+
+data "google_storage_bucket_object_content" "reference" {
+  count  = length([for listing in data.google_storage_bucket_objects.reference : listing if contains(listing.bucket_objects[*].name, local.reference)])
+  bucket = var.release_bucket
+  name   = local.reference
+}
+
+locals {
+  # Only legacy standalone bundles predate the publisher's reference.
+  document       = var.publisher_variant == null ? "graph-documents-v1/${local.release_id}/${sha256("${local.build_id}:True")}.json.gz" : try(jsondecode(data.google_storage_bucket_object_content.reference[0].content).document, "")
+  valid_document = startswith(local.document, "graph-documents-v1/${local.release_id}/") && endswith(local.document, ".json.gz")
 
   required = merge({
     release   = { bucket = var.release_bucket, name = "manifests/${local.release_id}.json" }
     catalogue = { bucket = var.catalogue_bucket, name = "format-${var.formats.catalogue}/versions/${local.build_id}/manifest.json" }
     }, var.warm_before_ready ? {
-    documents = { bucket = var.release_bucket, name = local.document }
+    documents = { bucket = var.release_bucket, name = local.valid_document ? local.document : "graph-documents-v1/missing-reference" }
   } : {})
 }
 
-# Only the two small pointers need their contents read into Terraform state.
+# Only the small pointers have their contents read into Terraform state.
 data "google_storage_bucket_objects" "required" {
   for_each = local.required
   bucket   = each.value.bucket
@@ -94,14 +108,14 @@ data "google_storage_bucket_objects" "required" {
 
   lifecycle {
     postcondition {
-      condition     = (var.activation_only && each.key == "documents") || contains(self.bucket_objects[*].name, each.value.name)
+      condition     = (var.activation_only && each.key == "documents") || ((each.key != "documents" || local.valid_document) && contains(self.bucket_objects[*].name, each.value.name))
       error_message = "Missing gs://${each.value.bucket}/${each.value.name}. Publish both inputs, then run release_documents --current before enabling warm startup."
     }
   }
 }
 
 locals {
-  ready = var.warm_before_ready ? contains(data.google_storage_bucket_objects.required["documents"].bucket_objects[*].name, local.document) : true
+  ready = var.warm_before_ready ? local.valid_document && contains(data.google_storage_bucket_objects.required["documents"].bucket_objects[*].name, local.document) : true
 }
 
 # Retain the successful activation across ordinary plans. Disabling readiness
@@ -109,12 +123,19 @@ locals {
 resource "terraform_data" "activation" {
   count            = var.activation_only && var.warm_before_ready ? 1 : 0
   input            = local.ready
-  triggers_replace = var.formats
+  triggers_replace = [var.formats, var.publisher_variant, var.release_bucket, var.catalogue_bucket]
   lifecycle {
     ignore_changes = [input]
     postcondition {
-      condition     = self.input && (local.ready || local.live_warm)
+      condition     = self.input
       error_message = "Prepare the current graph document with release_documents --current before enabling warm startup."
+    }
+    # Explicit standalone diagnostics can additionally reject an unfinished update.
+    postcondition {
+      condition = var.service == null ? true : (local.ready || (
+        data.google_cloud_run_v2_service.live[0].latest_created_revision == data.google_cloud_run_v2_service.live[0].latest_ready_revision
+      ))
+      error_message = "The service update did not finish and the current document is missing."
     }
   }
 }
