@@ -21,6 +21,13 @@ module "graph_document_check" {
   release_bucket    = google_storage_bucket.graph_release.name
   catalogue_bucket  = google_storage_bucket.origin_catalogue.name
   warm_before_ready = var.warm_before_ready
+  formats           = var.graph_reader_formats
+  activation_only   = true
+  service = {
+    project  = var.project_id
+    location = var.region
+    name     = "${var.namespace}-apis"
+  }
 }
 
 variable "graph_release_withhold_datasets" {
@@ -155,6 +162,11 @@ resource "google_service_account_iam_member" "graph_release_job_deployer_act_as"
 # Job
 # ─────────────────────────────────────────────────────────────────────────────
 
+variable "graph_reader_formats" {
+  description = "Release and catalogue pointer versions for the deployed API. The candidate image verifies both on deploy when publishing documents."
+  type        = object({ release = number, catalogue = number })
+}
+
 variable "graph_release_bootstrap_image" {
   description = "Overrides the image the graph release Job is created with. The deploy pipeline replaces it per execution; null (the default) bootstraps from local.live_apis_image, the tag the apis service is currently running."
   type        = string
@@ -190,10 +202,11 @@ resource "google_cloud_run_v2_job" "graph_release" {
 
         dynamic "env" {
           for_each = var.graph_publish_documents ? {
-            DFO_PUBLISH_DOCUMENTS = "true"
-            UN_GRAPH_BASE_URL     = var.un_graph_base_url
-            GRAPH_DCP_BASE_URL    = var.graph_dcp_base_url
-            ORIGIN_CATALOGUE_URI  = "gs://${google_storage_bucket.origin_catalogue.name}/"
+            DFO_PUBLISH_DOCUMENTS    = "true"
+            DFO_GRAPH_READER_FORMATS = jsonencode(var.graph_reader_formats)
+            UN_GRAPH_BASE_URL        = var.un_graph_base_url
+            GRAPH_DCP_BASE_URL       = var.graph_dcp_base_url
+            ORIGIN_CATALOGUE_URI     = "gs://${google_storage_bucket.origin_catalogue.name}/"
           } : {}
           content {
             name  = env.key

@@ -331,6 +331,12 @@ variable "graph_publish_documents" {
   }
 }
 
+variable "warm_start_sample_seconds" {
+  description = "Slowest measured end-to-end cold start in seconds on the candidate with startup timing enabled. Include container startup and all surface lifespans."
+  type        = number
+  default     = null
+}
+
 variable "warm_before_ready" {
   description = "Require a release with published documents, await warmup and keep CPU allocated."
   type        = bool
@@ -338,6 +344,10 @@ variable "warm_before_ready" {
   validation {
     condition     = !var.warm_before_ready || (var.graph_publish_documents && var.graph_release_coverage)
     error_message = "Publish Graph documents and serve release coverage before requiring warm readiness."
+  }
+  validation {
+    condition     = !var.warm_before_ready || try(var.warm_start_sample_seconds > 0 && var.warm_start_sample_seconds < 240, false)
+    error_message = "Measure cold starts with DFO_STARTUP_TIMINGS before warm rollout. Supply a positive warm_start_sample_seconds below the 240s probe limit."
   }
 }
 

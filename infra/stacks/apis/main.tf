@@ -348,7 +348,10 @@ module "apis_service" {
     # var.graph_release_coverage is true.
     var.graph_release_coverage ? { GRAPH_RELEASE_COVERAGE = "1" } : {},
     var.search_measurement ? { DFO_REQUEST_METRICS = "true", DFO_STARTUP_TIMINGS = "true" } : {},
-    var.warm_before_ready ? { DFO_WARM_BEFORE_READY = "true" } : {},
+    var.warm_before_ready ? {
+      DFO_WARM_BEFORE_READY     = "true"
+      DFO_GRAPH_COLD_ON_MISSING = "true"
+    } : {},
     var.graph_bound_reads ? { DFO_GRAPH_BOUND_READS = "true", DFO_GRAPH_HEDGE_P90_MS = jsonencode(var.graph_hedge_p90_ms) } : {},
     var.search_stream_accepted ? { SEARCH_STREAM_ACCEPTED = "true" } : {},
     # Read the origin catalogue from that release too, once

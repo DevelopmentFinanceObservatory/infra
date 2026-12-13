@@ -232,7 +232,49 @@ Two alert policies watch the job. The first has two conditions. The job logs `or
 
 `graph_release_enabled` defaults to false, which creates the Scheduler trigger paused and the alert policies disabled. Apply the stack with it off, deploy the dfo-apis image that carries `graph_release.job`, then set it true. The task timeout is 1800 seconds, equal to the job's lease ttl, and the Job has 2 CPU, 8 GiB and no retries.
 
-To enable warm startup, first publish a release and catalogue and turn on `graph_release_serving` and `graph_release_coverage`. Deploy images with the document hooks. Apply `graph_publish_documents` alone. Wait for every release, scheduled catalogue and candidate execution started under the previous configuration to finish. An older execution can still advance a pointer without preparing documents. Run `python -m dfo_apis.graph.doors.release_documents --current` with the graph release job's environment, then enable `warm_before_ready` in a later apply. The plan reads both current pointers and verifies their manifests. Warm startup also requires the exact document for that release, catalogue build, and UN setting. Older documents cannot satisfy the check. Keep the pointer formats and UN default in `infra/modules/graph-document-check` aligned with the API image. The planner must be able to read both pointers and list the matching objects. The check verifies names at plan time. The API validates the contents. Recheck the pair after a pointer change and disable warm startup before rolling back the publishers or holding a release without a document for the current catalogue.
+### Rehearse warm startup without moving traffic
+
+Start with `warm_before_ready` and `graph_publish_documents` off. Deploy the new API and both producers, publish both inputs and enable `graph_release_serving`, `graph_release_coverage` and `search_measurement`. Verify that the service and the release job use the candidate digest. Start with 100% of traffic following the latest ready revision and no overlapping deployments or applies. Record the current revision, traffic, digest, probe, environment and CPU settings.
+
+Apply `graph_publish_documents` alone. Wait for older release, scheduled catalogue and candidate executions to finish. Run the following in Bash with the environment's project, region, release job and service names. The first execution verifies the configured reader formats against the actual image now that publication is enabled. Stop if either execution fails.
+
+```bash
+scope=(--region="$REGION" --project="$PROJECT_ID")
+gcloud run jobs execute "$JOB_GRAPH_RELEASE" "${scope[@]}" --wait \
+  --args=-m,dfo_data_tools.release.jobs.verify
+gcloud run jobs execute "$JOB_GRAPH_RELEASE" "${scope[@]}" --wait \
+  --args=-m,dfo_apis.graph.doors.release_documents,--current
+```
+
+With the same image, stage the proposed configuration. The service's existing `DFO_STARTUP_TIMINGS` comes from `search_measurement`. Keep traffic pinned to the prior serving revision.
+
+```bash
+gcloud run services update "$SERVICE_APIS" "${scope[@]}" --no-traffic \
+  --update-env-vars=DFO_WARM_BEFORE_READY=true,DFO_GRAPH_COLD_ON_MISSING=true \
+  --no-cpu-throttling \
+  --startup-probe=httpGet.path=/readyz,httpGet.port=8080,periodSeconds=2,timeoutSeconds=2,failureThreshold=120
+gcloud run services describe "$SERVICE_APIS" "${scope[@]}" \
+  --format='yaml(status.latestCreatedRevisionName,status.latestReadyRevisionName,status.traffic)'
+```
+
+Check the new revision's digest, readiness and zero traffic. Measure elapsed time from revision creation through Ready, including provisioning. Inspect `apis_surface_started` for each surface. A `starting cold` warning means the probe succeeded without exercising a warm load. Resolve it and repeat. Check slow starts and memory before proceeding. A failed or slow rehearsal is a reason to leave warm startup disabled.
+
+After success or failure restore the previous template with no traffic to the rehearsal. For the standard cold configuration with both warm flags absent and CPU throttling enabled, use the following command. If the recorded settings differ, restore those settings instead.
+
+```bash
+gcloud run services update "$SERVICE_APIS" "${scope[@]}" --no-traffic \
+  --remove-env-vars=DFO_WARM_BEFORE_READY,DFO_GRAPH_COLD_ON_MISSING \
+  --cpu-throttling \
+  --startup-probe=tcpSocket.port=8080,timeoutSeconds=240,periodSeconds=240,failureThreshold=1
+```
+
+Verify the restored latest revision is ready with the recorded image and cold configuration before returning traffic to latest with `gcloud run services update-traffic "$SERVICE_APIS" "${scope[@]}" --to-latest`. If verification fails, leave traffic pinned to the original healthy revision. Discard earlier Terraform plans.
+
+Only after a successful rehearsal with margin below 240 seconds, set `warm_start_sample_seconds` to the slowest observed start and enable `warm_before_ready` in a fresh plan. Both manifests are required while publishing. Terraform checks the exact document on activation and warns if the pair disappears later. The planner needs permission to read both pointers and list the matching objects. Missing or mismatched documents can cause cold startup and temporary schema-building 503s. Corrupt files still fail validation.
+
+CI owns the service image. For a format change disable warm startup and document publishing, deploy the compatible producers, update `graph_reader_formats` in the environment inputs and repeat this procedure including verification. To roll back, disable warm startup before disabling publishing or restoring an older image.
+
+### Graph release monitoring
 
 The apis service and the datasets worker load the release in process and log two events that neither stops the service. `graph_release_refused` is logged at `ERROR`, once per release id, when an instance declines a release it cannot serve and keeps the one it holds. `graph_release_recheck_failed` is logged at `WARNING` on every failed or skipped recheck of the pointer, about once a minute per instance while it fails. Two log metrics count them across both services, and one policy, `graph_release_serving`, watches both. The refused condition fires on any occurrence. The recheck condition fires when the metric stays above zero for 10 minutes. A separate policy, `graph_release_memory`, fires when the p99 of Cloud Run's `container/memory/utilizations` over 5 minutes exceeds 80% on either service, since a swap holds the serving release and the incoming one in memory together. A fifth policy, `graph_release_blind_spots`, is a notice. The builder's `graph_release_published` line carries `blind_spots.shared` and `blind_spots.unread`, counts of variables outside the release in its own families. A release with either above zero still publishes and serves, so a log metric counts those publishes and the policy fires on any occurrence. Its documentation text says that serving may miss members if the origin catalogue does not list them, and points to `deploy/graph-release.md` step 6 in dfo-apis.
 

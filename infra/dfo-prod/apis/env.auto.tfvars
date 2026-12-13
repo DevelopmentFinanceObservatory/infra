@@ -55,6 +55,9 @@ search_binder = "jev"
 # alert policies. The deployed dfo-apis image carries graph_release.job.
 graph_release_enabled = true
 
+# The release job verifies these against the candidate image before traffic moves.
+graph_reader_formats = { release = 6, catalogue = 8 }
+
 # The builder has published in prod, so the apis service, the datasets worker,
 # the maintenance job and the search catalogue job get GRAPH_RELEASE_URI,
 # which dfo-apis needs to start.
