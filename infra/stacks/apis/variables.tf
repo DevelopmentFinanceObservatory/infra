@@ -352,7 +352,7 @@ variable "warm_before_ready" {
 }
 
 variable "graph_bound_reads" {
-  description = "Bound foreground Search graph reads at 2.5 seconds after admission."
+  description = "Default foreground Search graph reads to 2.5 seconds after admission when the caller provides no explicit deadline. The request deadline always applies."
   type        = bool
   default     = false
 }
