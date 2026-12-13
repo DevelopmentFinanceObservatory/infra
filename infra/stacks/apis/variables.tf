@@ -316,9 +316,19 @@ variable "search_measurement" {
 }
 
 variable "graph_publish_documents" {
-  description = "Prepare Graph documents in the release job before enabling warm readiness."
+  description = "Prepare Graph documents in both publisher jobs before enabling warm readiness."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.graph_publish_documents || var.graph_release_serving
+    error_message = "Serve a published graph release before enabling document publication."
+  }
+
+  validation {
+    condition     = !var.graph_publish_documents || trimsuffix(var.graph_dcp_base_url, "/") == trimsuffix(var.datasets_graph_base_url, "/")
+    error_message = "Document publishers and the Graph API must use the same mixer."
+  }
 }
 
 variable "warm_before_ready" {
@@ -332,7 +342,7 @@ variable "warm_before_ready" {
 }
 
 variable "graph_bound_reads" {
-  description = "Bound API graph reads at 2.5 seconds."
+  description = "Bound foreground Search graph reads at 2.5 seconds after admission."
   type        = bool
   default     = false
 }

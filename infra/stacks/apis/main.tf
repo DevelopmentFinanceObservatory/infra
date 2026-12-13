@@ -116,6 +116,8 @@ locals {
 }
 
 module "apis_service" {
+  depends_on = [module.graph_document_check]
+
   source = "../../modules/cloud-run-service"
 
   project_id          = var.project_id

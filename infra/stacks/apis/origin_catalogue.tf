@@ -229,6 +229,8 @@ resource "google_cloud_run_v2_job" "origin_catalogue" {
     google_cloud_run_v2_service_iam_member.catalogue_documents_viewer,
     google_storage_bucket_iam_member.catalogue_release_reader,
     google_storage_bucket_iam_member.catalogue_document_writer,
+    google_storage_bucket_iam_member.catalogue_release_lease,
+    module.graph_document_check,
   ]
 }
 
@@ -309,6 +311,8 @@ resource "google_cloud_run_v2_job" "origin_catalogue_candidate" {
     google_cloud_run_v2_service_iam_member.catalogue_documents_viewer,
     google_storage_bucket_iam_member.catalogue_release_reader,
     google_storage_bucket_iam_member.catalogue_document_writer,
+    google_storage_bucket_iam_member.catalogue_release_lease,
+    module.graph_document_check,
   ]
 }
 
@@ -523,13 +527,24 @@ resource "google_storage_bucket_iam_member" "catalogue_release_reader" {
   member = google_service_account.origin_catalogue_job.member
 }
 
-resource "google_storage_bucket_iam_member" "catalogue_document_writer" {
+resource "google_storage_bucket_iam_member" "catalogue_release_lease" {
   count  = var.graph_publish_documents ? 1 : 0
   bucket = google_storage_bucket.graph_release.name
   role   = "roles/storage.objectUser"
   member = google_service_account.origin_catalogue_job.member
   condition {
-    title      = "prepare_graph_documents_under_release_lease"
-    expression = "resource.name == 'projects/_/buckets/${google_storage_bucket.graph_release.name}/objects/lease.json' || resource.name.startsWith('projects/_/buckets/${google_storage_bucket.graph_release.name}/objects/graph-documents-v1/')"
+    title      = "manage_release_lease"
+    expression = "resource.name == 'projects/_/buckets/${google_storage_bucket.graph_release.name}/objects/lease.json'"
+  }
+}
+
+resource "google_storage_bucket_iam_member" "catalogue_document_writer" {
+  count  = var.graph_publish_documents ? 1 : 0
+  bucket = google_storage_bucket.graph_release.name
+  role   = "roles/storage.objectCreator"
+  member = google_service_account.origin_catalogue_job.member
+  condition {
+    title      = "create_graph_documents"
+    expression = "resource.name.startsWith('projects/_/buckets/${google_storage_bucket.graph_release.name}/objects/graph-documents-v1/')"
   }
 }

@@ -13,6 +13,16 @@ variable "graph_release_serving" {
   default     = false
 }
 
+# Verify the published inputs before either job starts preparing documents.
+# The additional check on the current pair protects the API revision itself.
+module "graph_document_check" {
+  source            = "../../modules/graph-document-check"
+  count             = var.graph_publish_documents ? 1 : 0
+  release_bucket    = google_storage_bucket.graph_release.name
+  catalogue_bucket  = google_storage_bucket.origin_catalogue.name
+  warm_before_ready = var.warm_before_ready
+}
+
 variable "graph_release_withhold_datasets" {
   description = "Opt-in datasets the graph release builder leaves out of the release (GRAPH_RELEASE_WITHHOLD_DATASETS), each by its dfo-apis declared id or label, until this environment's Data Commons imports them. dfo-apis refuses a dataset that is not opt-in. Empty builds every declared dataset."
   type        = list(string)
@@ -282,6 +292,7 @@ resource "google_cloud_run_v2_job" "graph_release" {
     google_spanner_database_iam_member.graph_release_job_spanner_reader,
     google_storage_bucket_iam_member.graph_release_job_object_user,
     google_storage_bucket_iam_member.graph_documents_catalogue_reader,
+    module.graph_document_check,
   ]
 }
 
