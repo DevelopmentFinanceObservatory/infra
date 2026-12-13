@@ -243,6 +243,8 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
   lifecycle {
     ignore_changes = [
       template[0].template[0].containers[0].image,
+      # deploy.yml owns the entry module; these args are the create-time value.
+      template[0].template[0].containers[0].args,
       client,
       client_version,
     ]
