@@ -308,3 +308,47 @@ variable "datasets_analysis_refuse_unmigrated_recipes" {
   type        = bool
   default     = false
 }
+
+variable "search_measurement" {
+  description = "Enable structured request and surface startup timings."
+  type        = bool
+  default     = false
+}
+
+variable "graph_publish_documents" {
+  description = "Prepare Graph documents in the release job before enabling warm readiness."
+  type        = bool
+  default     = false
+}
+
+variable "warm_before_ready" {
+  description = "Require a release with published documents, await warmup and keep CPU allocated."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.warm_before_ready || (var.graph_publish_documents && var.graph_release_coverage)
+    error_message = "Publish Graph documents and serve release coverage before requiring warm readiness."
+  }
+}
+
+variable "graph_bound_reads" {
+  description = "Bound API graph reads at 2.5 seconds."
+  type        = bool
+  default     = false
+}
+
+variable "graph_hedge_p90_ms" {
+  description = "Measured endpoint p90s in milliseconds. Empty disables all graph duplicates."
+  type        = map(number)
+  default     = {}
+  validation {
+    condition     = alltrue([for path, ms in var.graph_hedge_p90_ms : var.graph_bound_reads && contains(["/v2/resolve", "/v2/node", "/v2/observation", "un/v2/resolve", "un/v2/node", "un/v2/observation"], path) && ms > 0 && ms < 2500])
+    error_message = "Set a positive p90 below the read cap for a bounded graph endpoint."
+  }
+}
+
+variable "search_stream_accepted" {
+  description = "Send accepted before generation refresh on Search streams."
+  type        = bool
+  default     = false
+}

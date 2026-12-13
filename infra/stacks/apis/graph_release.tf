@@ -176,7 +176,20 @@ resource "google_cloud_run_v2_job" "graph_release" {
       containers {
         image   = coalesce(var.graph_release_bootstrap_image, local.live_apis_image)
         command = ["python"]
-        args    = ["-m", "graph_release.job"]
+        args    = ["-m", "dfo_data_tools.release.jobs.job"]
+
+        dynamic "env" {
+          for_each = var.graph_publish_documents ? {
+            DFO_PUBLISH_DOCUMENTS = "true"
+            UN_GRAPH_BASE_URL     = var.un_graph_base_url
+            GRAPH_DCP_BASE_URL    = var.graph_dcp_base_url
+            ORIGIN_CATALOGUE_URI  = "gs://${google_storage_bucket.origin_catalogue.name}/"
+          } : {}
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
 
         resources {
           limits = {
@@ -266,6 +279,7 @@ resource "google_cloud_run_v2_job" "graph_release" {
   depends_on = [
     google_spanner_database_iam_member.graph_release_job_spanner_reader,
     google_storage_bucket_iam_member.graph_release_job_object_user,
+    google_storage_bucket_iam_member.graph_documents_catalogue_reader,
   ]
 }
 
@@ -834,4 +848,11 @@ resource "google_monitoring_alert_policy" "graph_release_blind_spots" {
   alert_strategy {
     auto_close = "3600s"
   }
+}
+
+resource "google_storage_bucket_iam_member" "graph_documents_catalogue_reader" {
+  count  = var.graph_publish_documents ? 1 : 0
+  bucket = google_storage_bucket.origin_catalogue.name
+  role   = "roles/storage.objectViewer"
+  member = google_service_account.graph_release_job.member
 }
