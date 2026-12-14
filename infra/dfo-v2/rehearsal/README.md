@@ -12,7 +12,7 @@ A v2 project maintainer runs this root from this directory. The shared dev and p
 
 ## Verify and repeat
 
-Use `terraform output -raw workload_identity_provider` and `terraform output -raw service_account` for the GitHub Actions identity. Only pushes to the protected `apis` branch `v2` running `.github/workflows/ci.yml` can exchange a GitHub token. The deployer can publish to the rehearsal repository, attach only the rehearsal runtime account and update and execute the rehearsal job. CI manages the image digest after bootstrap.
+Use `terraform output -raw workload_identity_provider` and `terraform output -raw service_account` for the GitHub Actions identity. Only pushes to the protected `apis` branch `v2` running `.github/workflows/rehearsal.yml` can exchange a GitHub token. The deployer can publish to the rehearsal repository, attach only the rehearsal runtime account and update and execute the rehearsal job. CI manages the image digest after bootstrap.
 
 Run this command to verify the current image. Check the execution result and fixture assertions before recording timings.
 

@@ -20,7 +20,7 @@ locals {
   region         = "northamerica-northeast1"
   repository_id  = "1401633649"
   ref            = "refs/heads/v2"
-  workflow       = "DevelopmentFinanceObservatory/apis/.github/workflows/ci.yml"
+  workflow       = "DevelopmentFinanceObservatory/apis/.github/workflows/rehearsal.yml"
   pool           = "projects/${local.project_number}/locations/global/workloadIdentityPools/${google_iam_workload_identity_pool.github.workload_identity_pool_id}"
 }
 
