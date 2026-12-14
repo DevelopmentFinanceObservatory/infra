@@ -60,9 +60,13 @@ search_binder = "jev"
 # heartbeat alert runs.
 search_catalogue_tick = false
 
-# Dev shares one Gemini key across callers.
-gemini_api_key_secret_id                  = "dfo-dev-gemini-api-key"
-search_catalogue_gemini_api_key_secret_id = "dfo-dev-gemini-api-key"
+# One Gemini key per caller, each from dev-fin-observatory.
+gemini_api_key_secret_id                  = "dfo-dev-apis-gemini-api-key"
+search_catalogue_gemini_api_key_secret_id = "dfo-dev-search-catalogue-gemini-api-key"
+# The shared key the service and the Job mounted before. Revisions from then
+# still mount it, so both identities keep access until the rollback window
+# passes.
+gemini_api_key_retained_secret_ids = ["dfo-dev-gemini-api-key"]
 
 # The publish and recipe routes refuse a version 1 recipe the rewrite cannot
 # bring to version 2. Strict analysis reads are on: the analysis route refuses

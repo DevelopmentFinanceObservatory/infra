@@ -124,6 +124,7 @@ module "apis_service" {
   service_name        = "${var.namespace}-apis"
   bootstrap_image     = "gcr.io/cloudrun/hello"
   container_port      = 8080
+  retained_secret_ids = var.gemini_api_key_retained_secret_ids
 
   secret_env_vars = merge({
     # The engine warm-loads its Gemini client at startup, so a missing or

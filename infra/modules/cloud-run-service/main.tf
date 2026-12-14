@@ -5,8 +5,13 @@ locals {
 
   # Compute the grant set from what's actually consumed so it can't drift:
   # every secret referenced by secret_env_vars gets exactly one accessor
-  # grant, no more.
-  secret_ids = toset([for e in var.secret_env_vars : e.secret_id])
+  # grant, plus each retained secret an earlier revision still mounts. A
+  # secret that leaves secret_env_vars for retained_secret_ids keeps its
+  # for_each key, so its grant stays in place through the swap.
+  secret_ids = setunion(
+    [for e in var.secret_env_vars : e.secret_id],
+    var.retained_secret_ids,
+  )
 }
 
 # Dedicated least-privilege runtime identity for the Cloud Run service,

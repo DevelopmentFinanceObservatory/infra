@@ -41,6 +41,12 @@ variable "graph_release_origin" {
   }
 }
 
+variable "graph_release_schedule" {
+  description = "Cron schedule of the Cloud Scheduler tick that starts the graph release builder. The alert windows in this file are sized for a 10-minute tick. If you change the interval, revisit the unavailable condition's alignment period and the heartbeat absence window."
+  type        = string
+  default     = "*/10 * * * *"
+}
+
 variable "graph_release_enabled" {
   description = "Whether the graph release builder runs. False (the default) creates the Scheduler trigger paused and the alert policies disabled, so the stack applies before the dfo-apis image that carries graph_release.job is deployed. Set true once that image is live."
   type        = bool
@@ -162,7 +168,7 @@ resource "google_cloud_run_v2_job" "graph_release" {
     template {
       service_account = google_service_account.graph_release_job.email
 
-      # No retry. The Scheduler polls every 2 minutes and the job's lease
+      # No retry. The Scheduler polls every 10 minutes and the job's lease
       # keeps overlapping executions from both building, so a retry only
       # delays the poll that would have started the next attempt.
       max_retries = 0
@@ -314,7 +320,7 @@ resource "google_cloud_scheduler_job" "graph_release" {
   name      = "${var.namespace}-graph-release-tick"
   project   = var.project_id
   region    = var.region
-  schedule  = "*/2 * * * *"
+  schedule  = var.graph_release_schedule
   time_zone = "Etc/UTC"
   paused    = !var.graph_release_enabled
 
@@ -350,9 +356,11 @@ resource "google_cloud_scheduler_job" "graph_release" {
 # the only alert, and the catalogue stays on the previous release until the
 # next publish or deploy starts the job. The job exits non-zero for an exception it does not classify, a task
 # timeout or an out-of-memory kill, and the failed-execution condition below
-# covers those. Ticks in the next 10 minutes with the same inputs skip without
-# rebuilding, exit 0 and log the recorded `graph_release_unavailable` line again,
-# marked as a backoff repeat. The first tick after that retries.
+# covers those. Ticks in the 10 minutes after an unavailable build with the
+# same inputs skip without rebuilding, exit 0 and log the recorded
+# `graph_release_unavailable` line again, marked as a backoff repeat. The
+# 10-minute tick interval equals that backoff, so the next tick either repeats
+# the line or retries, and the first tick after the backoff retries.
 resource "google_logging_metric" "graph_release_stale" {
   name    = "${var.namespace}-graph-release-stale"
   project = var.project_id
@@ -404,6 +412,12 @@ resource "google_logging_metric" "graph_release_catalogue_trigger_failed" {
   }
 }
 
+# Counts executions that ended unavailable, one per execution, from the
+# terminal heartbeat. The `graph_release_unavailable` line would overcount: a
+# tick whose build and stale check both fail logs it twice, and backoff
+# repeats and lease-blocked ticks log it again without trying the dependency.
+# Those repeats end with outcome `unavailable_backoff` or `lease_held`, which
+# this filter leaves out.
 resource "google_logging_metric" "graph_release_unavailable" {
   name    = "${var.namespace}-graph-release-unavailable"
   project = var.project_id
@@ -411,7 +425,8 @@ resource "google_logging_metric" "graph_release_unavailable" {
     resource.type="cloud_run_job"
     resource.labels.job_name="${google_cloud_run_v2_job.graph_release.name}"
     resource.labels.location="${var.region}"
-    jsonPayload.event="graph_release_unavailable"
+    jsonPayload.event="graph_release_heartbeat"
+    jsonPayload.outcome="unavailable"
   EOT
 
   metric_descriptor {
@@ -572,6 +587,10 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
 
   # ALIGN_SUM, since Cloud Logging writes a zero sample in the interval
   # beside each non-zero one, which ALIGN_COUNT would count as an event.
+  # Every tick logs the stale line while an import is stale, and ticks come
+  # every 600 s. A 720 s window (one tick plus 120 s of margin) always holds
+  # the last tick's line, so the condition stays true, and one incident stays
+  # open, for as long as the import is stale.
   conditions {
     display_name = "graph_release_stale logged"
 
@@ -582,7 +601,7 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
       duration        = "0s"
 
       aggregations {
-        alignment_period   = "120s"
+        alignment_period   = "720s"
         per_series_aligner = "ALIGN_SUM"
       }
     }
@@ -604,22 +623,44 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
     }
   }
 
-  # A dependency that is down for one tick is retried on the next, so this
-  # condition fires only when it has answered nothing for 15 minutes. The ticks
-  # that back off for 600 s after an unavailable result log the line again, and
-  # so do the ticks that find the retry build holding the lease, so it recurs
-  # every 2-minute tick for as long as the outage lasts.
+  # Each execution logs one terminal heartbeat, and the metric counts those
+  # with outcome `unavailable`: a dependency failed during the build, before
+  # it, or in the stale check. A build that fails logs it b seconds after its
+  # tick and records its inputs. Ticks within the next 600 s skip those inputs
+  # and end `unavailable_backoff`, ticks that find a retry still holding the
+  # lease end `lease_held`, and neither counts. The retry runs on the first
+  # tick 600 s or more after the failure. Ticks come every 600 s, so it starts 600 to 1200 s after the
+  # first heartbeat, and a retry that fails b' seconds later logs the second
+  # count 600 + b' to 1200 + b' seconds after the first. A failed retry logs
+  # its heartbeat before the 1800 s task timeout, so the gap stays under
+  # 3000 s. A failure before the build records nothing, so the next tick, 600 s
+  # later, retries at once.
+  #
+  # ALIGN_SUM over a 6300 s window counts the executions, and a threshold
+  # above 1 with no duration opens the alert on the second failed attempt:
+  # about 20 minutes after the first tick for a quick build failure, 10
+  # minutes for a failure before the build. The window spans two retry gaps
+  # (2 x 3000 s) plus 300 s for Scheduler and start-up latency, so during an
+  # outage it always holds the latest failure and the one before it, and one
+  # incident stays open until the dependency recovers. A window of one gap
+  # would drop to one count between slow failures (a build failing after 29
+  # minutes fails again 40 minutes later) and close and reopen the incident.
+  # The incident closes about 105 minutes after the last failure. Two single
+  # failures, each cleared by its retry, also open the alert when they land
+  # within 105 minutes of each other.
+  # A backoff tick whose own stale check cannot read ends `unavailable` and
+  # counts, since that read failed.
   conditions {
-    display_name = "graph_release_unavailable logged for 15 minutes"
+    display_name = "graph release ended unavailable twice in 105 minutes"
 
     condition_threshold {
       filter          = "resource.type=\"cloud_run_job\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.graph_release_unavailable.name}\""
       comparison      = "COMPARISON_GT"
-      threshold_value = 0
-      duration        = "900s"
+      threshold_value = 1
+      duration        = "0s"
 
       aggregations {
-        alignment_period   = "120s"
+        alignment_period   = "6300s"
         per_series_aligner = "ALIGN_SUM"
       }
     }
@@ -644,8 +685,9 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
   # The job exits non-zero only for an unclassified exception, a task timeout
   # or an out-of-memory kill. It sits in this policy, not the heartbeat one,
   # because a failed execution is a discrete event and the 7-day auto-close
-  # there would keep its incident open for a week after the job recovers. The
-  # 120s period matches the 2-minute schedule.
+  # there would keep its incident open for a week after the job recovers. It
+  # needs no duration, so the 120s window opens the incident on the first
+  # failure whatever the tick interval.
   conditions {
     display_name = "graph release Job execution failed"
 
@@ -671,11 +713,13 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
 
 # Its own policy, so its incident closes on its own timer. The conditions
 # above auto-close after an hour, which would close an absence incident
-# while the heartbeat is missing. 2100 seconds exceeds the 1800-second task
-# timeout plus one 2-minute tick, so a healthy build, which logs its own
-# heartbeat when it finishes, lands it inside the window. A build killed at the
-# timeout logs none, and the `lease_held` ticks after it are not counted, so
-# the alert opens once the window passes.
+# while the heartbeat is missing. A healthy build logs its own heartbeat when
+# it finishes, at most 1800 s (the task timeout) after its tick. The ticks
+# during that build log `lease_held`, which is not counted, so the next
+# heartbeat comes from the first tick after the build ends, at most 600 s
+# (one tick) later. The longest healthy gap is 1800 + 600 = 2400 s. The window
+# is 2700 s, which adds 300 s of margin for tick and start-up latency. A build
+# killed at the timeout logs none, so the alert opens once the window passes.
 resource "google_monitoring_alert_policy" "graph_release_heartbeat" {
   project      = var.project_id
   display_name = "Graph release job not running"
@@ -685,11 +729,11 @@ resource "google_monitoring_alert_policy" "graph_release_heartbeat" {
   depends_on = [time_sleep.graph_release_metric_propagation]
 
   conditions {
-    display_name = "no graph_release_heartbeat for 2100s"
+    display_name = "no graph_release_heartbeat for 2700s"
 
     condition_absent {
       filter   = "resource.type=\"cloud_run_job\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.graph_release_heartbeat.name}\""
-      duration = "2100s"
+      duration = "2700s"
 
       aggregations {
         alignment_period   = "120s"

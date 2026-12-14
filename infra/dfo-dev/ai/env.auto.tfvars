@@ -4,7 +4,7 @@ project_id                               = "dev-fin-observatory"
 region                                   = "northamerica-northeast1"
 namespace                                = "dfo-dev"
 cloudsql_login_role_id                   = "dfoDevAiCloudsqlLoginOnly"
-gemini_api_key_secret_id                 = "dfo-dev-gemini-api-key" # shared by every dev caller
+gemini_api_key_secret_id                 = "dfo-dev-ai-gemini-api-key" # one Gemini key per caller
 dfo_apis_url                             = "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app"
 apis_service_name                        = "dfo-dev-apis" # apis output service_name
 datasets_first_party_principal_secret_id = "dfo-dev-datasets-first-party-principal"
@@ -27,3 +27,7 @@ external_mint_concurrency = 3
 
 # Studio calls data-mcp and analysis-mcp inside the harness process.
 studio_tool_transport = "in_process"
+
+# The shared key the service mounted before. Revisions from then still mount
+# it, so the runtime SA keeps access until the rollback window passes.
+gemini_api_key_retained_secret_ids = ["dfo-dev-gemini-api-key"]
