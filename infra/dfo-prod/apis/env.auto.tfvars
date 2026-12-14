@@ -76,9 +76,11 @@ graph_release_withhold_datasets = ["IATI"]
 # heartbeat alert runs.
 search_catalogue_tick = false
 
-# The telemetry stack's email channel, built from the alerts object in
-# dfo-prod-telemetry-principals. Every apis alert policy notifies it.
-alert_notification_channel = "Telemetry pipeline alerts: team"
+# The Slack channel #one-data-platform-alerts, a Cloud Monitoring channel made
+# by hand in the console (infra/dfo-prod/apis/README.md "Alerts"). Plan fails
+# until it exists.
+# Every apis alert policy notifies it.
+alert_notification_channel = "one-data-platform-alerts"
 
 # Sets the Jev call semaphore size per apis process to 32. The image runs one
 # uvicorn worker per instance, so the ceiling is 32 x 1 x 5 instances = 160 in
