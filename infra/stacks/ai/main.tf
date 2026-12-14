@@ -76,6 +76,7 @@ module "ai_service" {
   service_name        = "${var.namespace}-ai"
   bootstrap_image     = "gcr.io/cloudrun/hello"
   container_port      = 8080
+  retained_secret_ids = var.gemini_api_key_retained_secret_ids
 
   secret_env_vars = {
     GOOGLE_API_KEY = { secret_id = data.google_secret_manager_secret.gemini.secret_id }
