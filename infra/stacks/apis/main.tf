@@ -348,6 +348,7 @@ module "apis_service" {
     # var.graph_release_coverage is true.
     var.graph_release_coverage ? { GRAPH_RELEASE_COVERAGE = "1" } : {},
     var.search_measurement ? { DFO_REQUEST_METRICS = "true", DFO_STARTUP_TIMINGS = "true" } : {},
+    var.v2_answer_memo ? { DFO_V2_ANSWER_MEMO = "true" } : {},
     var.warm_before_ready ? {
       ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED = tostring(local.document_un_enabled)
       DFO_WARM_BEFORE_READY              = "true"

@@ -3,9 +3,8 @@
 # private Data Commons service. The service is deployed by hand with `just
 # deploy-backend` from the dc-workshop repository and sits outside Terraform,
 # so this file holds only what it needs from the project: the account, its
-# three secrets, its secret grants and the repository its images push to. Its
-# `roles/run.invoker` grant on the Data Commons service sits in dcp_access.tf
-# with the other callers'. The account holds no project-level role.
+# three secrets, its grants and the repository its images push to. The
+# account holds no project-level role.
 resource "google_service_account" "dc_workshop_backend" {
   project      = var.project_id
   account_id   = "${var.namespace}-dc-workshop"
@@ -107,4 +106,12 @@ resource "google_artifact_registry_repository" "dc_workshop" {
       tag_state  = "TAGGED"
     }
   }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "dc_invoker_dc_workshop_backend" {
+  project  = var.project_id
+  location = var.region
+  name     = var.datacommons_service_name
+  role     = "roles/run.invoker"
+  member   = google_service_account.dc_workshop_backend.member
 }

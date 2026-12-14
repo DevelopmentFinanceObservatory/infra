@@ -28,8 +28,9 @@ Each consumer, in each environment, gets its own `/24` out of one `/16` per envi
 | `dfo-dev`   | `10.100.0.0/16` | `dcp` (reserved, no longer instantiated) | `10.100.2.0/24` |
 | `dfo-dev`   | `10.100.0.0/16` | `apis`                                   | `10.100.3.0/24` |
 | `dfo-dev`   | `10.100.0.0/16` | `ai`                                     | `10.100.4.0/24` |
+| `dfo-v2`    | `10.101.0.0/16` | `apis`                                   | `10.101.3.0/24` |
 
-A future environment takes the next `/16` (`10.101.0.0/16`, and so on), so no environment's ranges collide with another's either. Add a row here whenever a new consumer or environment is wired up. `10.100.2.0/24` stays reserved for `dcp` even though nothing instantiates it there anymore, so the range is never reissued to a different consumer.
+A future environment takes the next `/16` (`10.102.0.0/16`, and so on), so no environment's ranges collide with another's either. Add a row here whenever a new consumer or environment is wired up. `10.100.2.0/24` stays reserved for `dcp` even though nothing instantiates it there anymore, so the range is never reissued to a different consumer.
 
 ## No `prevent_destroy`
 
