@@ -18,10 +18,17 @@
 #                   yet record, as the datasets worker renders; run by hand
 #                   after a deploy or a graph release that moves the
 #                   rendering stamp
+#   recover         copies to the pinned bucket the files of v2 versions
+#                   whose keep stalled, and dispatches again to the worker
+#                   queue the v2 jobs whose lease lapsed or whose task was
+#                   lost; runs every five minutes once
+#                   datasets_recover_schedule_enabled is true
 #
 # The Job runs as the apis runtime identity: the tasks need exactly what the
 # service has (object create and view on the working and pinned buckets, the
-# runtime Postgres role), and a second identity would repeat those grants. The
+# runtime Postgres role, and for recover the enqueuer grant on the worker
+# queue and actAs on the worker invoker identity in datasets_worker.tf), and a
+# second identity would repeat those grants. The
 # runtime Postgres role holds SELECT, INSERT, UPDATE and DELETE on every
 # table in the `datasets` schema through dataset_store migration
 # 0001_bootstrap.sql's ALTER DEFAULT PRIVILEGES, so age-operations can update
@@ -99,6 +106,25 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
         env {
           name  = "PRESENTATION_STORE_RUNTIME_DB_USER"
           value = google_sql_user.datasets_runtime.name
+        }
+
+        # The worker queue recover dispatches v2 jobs onto, with the values
+        # the apis service reads (main.tf). The runtime identity already
+        # holds cloudtasks.enqueuer on the queue and actAs on the invoker
+        # identity (datasets_worker.tf). Every other task ignores them.
+        env {
+          name  = "DFO_TASKS_QUEUE"
+          value = google_cloud_tasks_queue.datasets_worker.id
+        }
+
+        env {
+          name  = "DFO_WORKER_URL"
+          value = local.datasets_worker_url
+        }
+
+        env {
+          name  = "DFO_WORKER_INVOKER_SERVICE_ACCOUNT"
+          value = google_service_account.datasets_worker_invoker.email
         }
 
         # The deadline age-operations judges an abandoned operation by, the
@@ -180,6 +206,8 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
   }
 
   depends_on = [
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer,
+    google_service_account_iam_member.datasets_worker_invoker_act_as,
     google_storage_bucket_iam_member.datasets_working_creator,
     google_storage_bucket_iam_member.datasets_working_viewer,
     google_storage_bucket_iam_member.datasets_pinned_creator,
@@ -240,6 +268,15 @@ resource "google_cloud_run_v2_job_iam_member" "datasets_maintenance_scheduler_ex
   member   = google_service_account.datasets_maintenance_scheduler.member
 }
 
+# recover's five-minute trigger. Off by default, so the Job exists with the
+# queue settings but nothing runs recover until an environment turns it on,
+# after its apis image carries the task.
+variable "datasets_recover_schedule_enabled" {
+  description = "Whether Cloud Scheduler runs the maintenance Job's `recover` task every five minutes. Requires an apis image whose datasets-maintenance has the task; an older image fails each run on the unknown task name."
+  type        = bool
+  default     = false
+}
+
 locals {
   # Daily, half an hour apart so the daily tasks never share the database
   # connection budget, plus the export claim sweep every five minutes. Each
@@ -247,12 +284,17 @@ locals {
   # the recently read renderings a dataset's head lacks, the ones the worker's
   # own render-ahead after a refresh missed, and renders nothing when none
   # is missing.
-  datasets_maintenance_schedules = {
-    sweep               = "0 3 * * *"
-    age-operations      = "30 3 * * *"
-    render-ahead        = "0 4 * * *"
-    sweep-export-claims = "*/5 * * * *"
-  }
+  # recover joins every five minutes once datasets_recover_schedule_enabled
+  # is set.
+  datasets_maintenance_schedules = merge(
+    {
+      sweep               = "0 3 * * *"
+      age-operations      = "30 3 * * *"
+      render-ahead        = "0 4 * * *"
+      sweep-export-claims = "*/5 * * * *"
+    },
+    var.datasets_recover_schedule_enabled ? { recover = "*/5 * * * *" } : {},
+  )
 }
 
 # Cloud Run Admin API's run call with a container args override, the same

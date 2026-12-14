@@ -12,15 +12,23 @@ locals {
 
   # The website's data API routes, which it proxies to the search, datasets
   # and graph backends. The legacy /api/<name> prefixes rewrite onto the same
-  # handlers. /mcp has no edge limit: MCP connectors such as Claude.ai and
-  # ChatGPT call it from a few shared provider egress addresses, so a per-IP
-  # limit would block every user of a connector at once.
+  # handlers. /v2 is the API's second version, its service document at /v2
+  # itself and every route below it. /mcp and /v2/mcp have no edge limit: MCP
+  # connectors such as Claude.ai and ChatGPT call them from a few shared
+  # provider egress addresses, so a per-IP limit would block every user of a
+  # connector at once.
   api_path_prefixes = [
     "/api/v1/",
     "/api/search",
     "/api/datasets",
     "/api/graph",
   ]
+
+  # /v2 joins the data API limit while var.edge_v2_rate_limit_enabled is true.
+  # The Pro plan allows two rate-limit rules, so /v2 shares the /api/v1 counter.
+  api_v2_path_prefixes = var.edge_v2_rate_limit_enabled ? ["/v2"] : []
+
+  mcp_path_prefixes = ["/v2/mcp"]
 
   # Studio's routes. Each turn runs the model harness, so they have a lower
   # limit of their own.
@@ -31,8 +39,9 @@ locals {
 
   # The path is lowercased before the prefix match because Next.js routes
   # case-insensitively, so /API/SEARCH/resolve reaches the API handler too.
-  api_path_match    = join(" or ", [for prefix in local.api_path_prefixes : "starts_with(lower(http.request.uri.path), \"${prefix}\")"])
+  api_path_match    = join(" or ", [for prefix in concat(local.api_path_prefixes, local.api_v2_path_prefixes) : "starts_with(lower(http.request.uri.path), \"${prefix}\")"])
   studio_path_match = join(" or ", [for prefix in local.studio_path_prefixes : "starts_with(lower(http.request.uri.path), \"${prefix}\")"])
+  mcp_path_match    = join(" or ", [for prefix in local.mcp_path_prefixes : "starts_with(lower(http.request.uri.path), \"${prefix}\")"])
 
   # The longest counting period the Pro plan allows, and a block well inside
   # its one-hour ceiling.
@@ -149,7 +158,7 @@ resource "cloudflare_ruleset" "rate_limit" {
     {
       ref         = "api_per_ip"
       description = "Block an IP for ${local.rate_limit_block_seconds} s after ${var.edge_api_requests_per_minute} data API requests in ${local.rate_limit_period_seconds} s."
-      expression  = "(${local.api_path_match}) and not (${local.studio_path_match})"
+      expression  = var.edge_v2_rate_limit_enabled ? "(${local.api_path_match}) and not (${local.studio_path_match}) and not (${local.mcp_path_match})" : "(${local.api_path_match}) and not (${local.studio_path_match})"
       action      = "block"
       ratelimit = {
         characteristics     = ["ip.src", "cf.colo.id"]
@@ -225,6 +234,21 @@ locals {
   edge_cache_logged_path = join(" or ", [for prefix in local.dataset_path_prefixes : "starts_with(http.request.uri.path, \"${prefix}\")"])
 }
 
+locals {
+  # The API's /v2 routes, the service document at /v2 and every path below it.
+  # starts_with and eq are case-exact, so a path in another case goes uncached
+  # to the origin.
+  edge_v2_path_match = "http.request.uri.path eq \"/v2\" or starts_with(http.request.uri.path, \"/v2/\")"
+
+  # A component read with a credential goes to the origin: an unpublished
+  # component answers its owner alone, and `owner=me` lists the caller's own.
+  # Every other /v2 route marks public only a response that is the same for
+  # every caller, so the edge serves it whatever credential a request carries.
+  # The same truncation rule as edge_cache_plain_request: a truncated header
+  # list counts as carrying a credential.
+  edge_v2_component_keyed = "starts_with(http.request.uri.path, \"/v2/components\") and (http.request.headers.truncated or any(lower(http.request.headers.names[*])[*] in {\"authorization\" \"x-api-key\"}))"
+}
+
 # Makes the website's dataset files, dataset manifests, derived frames' files
 # and heads lookups cache-eligible for reads with no Authorization or
 # X-API-Key header, from any origin.
@@ -275,7 +299,7 @@ resource "cloudflare_ruleset" "cache" {
   kind        = "zone"
   phase       = "http_request_cache_settings"
 
-  rules = [
+  rules = concat([
     {
       ref         = "datasets_plain_reads"
       description = "Cache dataset files, dataset manifests, derived frame files and heads lookups (/datasets/heads, under either prefix) for requests with no Authorization or X-API-Key header, as the origin's Cache-Control says."
@@ -294,7 +318,36 @@ resource "cloudflare_ruleset" "cache" {
         }
       }
     },
-  ]
+    ],
+    # The /v2 rule, while var.edge_v2_cache_enabled is true. The API sets the
+    # cache class per route: `public` on the short and stored classes, and
+    # `no-store` on everything else, including the 302 to a signed storage
+    # URL that file reads answer. The edge follows that Cache-Control and
+    # stores nothing when a response has none. status_code_ttl stores no 302
+    # whatever its headers say, since its Location is a credential.
+    var.edge_v2_cache_enabled ? [
+      {
+        ref         = "v2_public_reads"
+        description = "Cache /v2 GET responses as the API's Cache-Control says, except component reads with a credential and any 302."
+        expression  = "${local.edge_cache_get} and (${local.edge_v2_path_match}) and not (${local.edge_v2_component_keyed})"
+        action      = "set_cache_settings"
+        action_parameters = {
+          cache = true
+          edge_ttl = {
+            mode = "bypass_by_default"
+            status_code_ttl = [
+              {
+                status_code = 302
+                value       = -1
+              },
+            ]
+          }
+          browser_ttl = {
+            mode = "respect_origin"
+          }
+        }
+      },
+  ] : [])
 
   # last_complete is the end of the newest period the job has delivered, and
   # stays empty until its first push. last_error and error_message are set

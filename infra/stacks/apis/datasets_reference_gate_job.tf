@@ -159,6 +159,21 @@ resource "google_cloud_run_v2_job" "datasets_reference_gate" {
           }
         }
 
+        # The two artifact tiers, under the names and values the apis service
+        # reads (main.tf). The gate reads a v2 version's files at the tier
+        # dfo-apis's keeping.file_location gives, the pinned bucket for a
+        # kept version and the working bucket otherwise, through the
+        # objectViewer grants above.
+        env {
+          name  = "DATASETS_ARTIFACT_BUCKET_WORKING"
+          value = var.datasets_working_bucket_name
+        }
+
+        env {
+          name  = "DATASETS_ARTIFACT_BUCKET_PINNED"
+          value = var.datasets_pinned_bucket_name
+        }
+
         # The maintenance Job's connection settings, logging in as this
         # Job's own IAM user.
         env {

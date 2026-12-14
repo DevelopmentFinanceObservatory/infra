@@ -98,8 +98,25 @@ variable "edge_cache_enabled" {
   default     = false
 }
 
+variable "edge_v2_cache_enabled" {
+  description = "Add the /v2 rule to the cache ruleset in cloudflare_rules.tf, so the edge stores the API's /v2 GET responses that its Cache-Control marks public. Requires edge_cache_enabled, whose ruleset carries the rule."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.edge_v2_cache_enabled || var.edge_cache_enabled
+    error_message = "edge_v2_cache_enabled adds a rule to the ruleset edge_cache_enabled creates, so it requires edge_cache_enabled."
+  }
+}
+
 variable "edge_cache_logpush_check" {
   description = "Read the Logpush job for the cache rule's precondition while edge_cache_enabled is true. Every Logpush read needs Logs Write, so plan-prod.yml sets it false for pull-request plans, whose token is read-only and which apply nothing. Every apply keeps the default."
   type        = bool
   default     = true
+}
+
+variable "edge_v2_rate_limit_enabled" {
+  description = "Count /v2 requests, except /v2/mcp, against the data API per-IP limit. Off leaves the limit's expression as it is for /api/v1."
+  type        = bool
+  default     = false
 }
