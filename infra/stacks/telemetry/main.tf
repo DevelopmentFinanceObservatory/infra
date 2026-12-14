@@ -42,8 +42,8 @@ locals {
   bigquery_location = "EU"
 }
 
-# The reporting readers (reporting.tf), analytics developers (analytics.tf) and
-# alert recipients (alerts.tf), read from a hand-made secret. The module holds
+# The reporting readers (reporting.tf) and analytics developers (analytics.tf),
+# read from a hand-made secret. The module holds
 # the rules and this stack's schema, and scripts/bootstrap-principals.sh
 # writes it.
 module "principals" {

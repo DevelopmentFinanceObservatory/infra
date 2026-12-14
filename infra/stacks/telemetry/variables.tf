@@ -13,6 +13,12 @@ variable "namespace" {
   type        = string
 }
 
+variable "alert_notification_channel" {
+  description = "Display name of an existing Cloud Monitoring notification channel in this project that every alert policy in the stack notifies. Plan fails unless exactly one channel has that name. Null leaves the policies with no channel."
+  type        = string
+  default     = null
+}
+
 variable "log_retention_days" {
   description = "Days the telemetry log bucket keeps entries, and so how far back the linked dfo_logs dataset reaches."
   type        = number
