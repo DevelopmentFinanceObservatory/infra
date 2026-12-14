@@ -8,10 +8,9 @@ def base: "https://\(mixer)-zms5lj4zhq-nn.a.run.app";
 def api: base + "/core/api";
 
 def grants:
-  [("apis-run", "datasets-worker-run", "graph-release-job",
-    "origin-catalogue-job", "search-catalogue-job") as $id
+  [("apis-run", "datasets-worker-run", "search-catalogue-job") as $id
    | ("roles/run.invoker",
-      (select($id == "apis-run" or $id == "datasets-worker-run" or $id == "graph-release-job")
+      (select($id == "apis-run" or $id == "datasets-worker-run")
        | "roles/run.viewer")) as $role
    | [$role, "serviceAccount:dfo-v2-\($id)@v2-fin-observatory.iam.gserviceaccount.com"]] | sort;
 
@@ -50,6 +49,7 @@ def check_plan($memo):
     | check($apis.PRESENTATION_STORE_INSTANCE_CONNECTION_NAME == $apis.DATASET_STORE_INSTANCE_CONNECTION_NAME and
             $apis.SEARCH_CATALOGUE_URI == "gs://dfo-v2-search-catalogue-v2-fin-observatory/";
             "Incorrect presentation database or search catalogue")
+    | check(($builder.GRAPH_RELEASE_WITHHOLD_DATASETS // "") == ""; "Replay must match dev declarations")
     | check($builder.DATACOMMONS_SERVICE_NAME == generation and $builder.GRAPH_RELEASE_SPANNER_PROJECT == "v2-fin-observatory";
             "Wrong release job generation or database project")
     | check($apis.GRAPH_DCP_BASE_URL == api and

@@ -7,3 +7,5 @@ search_graph_base        = "https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn
 datasets_graph_base_url  = "https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app/core/api"
 datasets_sdmx_base_url   = "https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app/core/api"
 graph_dcp_base_url       = "https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app/core/api"
+# Match the published dev declaration set, including IATI.
+graph_release_withhold_datasets = []

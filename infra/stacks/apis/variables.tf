@@ -170,9 +170,10 @@ variable "use_dev_mixer" {
   validation {
     condition = !var.use_dev_mixer || (
       var.graph_release_origin && !var.graph_release_enabled &&
+      length(var.graph_release_withhold_datasets) == 0 &&
       !var.graph_publish_documents
     )
-    error_message = "The v2 replay serves a copied release with origin data. Disable the release builder and document publication."
+    error_message = "The v2 replay serves a copied release with origin data. Match dev declarations, disable the release builder and disable document publication."
   }
 }
 

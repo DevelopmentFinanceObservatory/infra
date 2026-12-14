@@ -149,3 +149,11 @@ run "reject_another_mixer" {
   }
   expect_failures = [var.use_dev_mixer]
 }
+
+run "reject_incompatible_declarations" {
+  command = plan
+  variables {
+    graph_release_withhold_datasets = ["IATI"]
+  }
+  expect_failures = [var.use_dev_mixer]
+}
