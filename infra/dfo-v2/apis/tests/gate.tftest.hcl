@@ -25,7 +25,18 @@ variables {
   platform_dns_name                   = "test.northamerica-northeast1.sql.goog"
 }
 
+run "placeholder" {
+  command = plan
+  assert {
+    condition     = alltrue([for job in google_cloud_scheduler_job.datasets_maintenance : job.paused])
+    error_message = "The bootstrap image cannot run datasets-maintenance."
+  }
+}
+
 run "bootstrap" {
+  variables {
+    datasets_maintenance_bootstrap_image = "example.invalid/apis:deployed"
+  }
   command = plan
   assert {
     condition     = google_cloud_scheduler_job.graph_release.paused && google_cloud_scheduler_job.origin_catalogue.paused && google_cloud_scheduler_job.search_catalogue[0].paused
@@ -46,9 +57,10 @@ run "bootstrap" {
 run "measurement" {
   command = plan
   variables {
-    graph_release_enabled = true
-    search_catalogue_tick = false
-    v2_answer_memo        = true
+    datasets_maintenance_bootstrap_image = "example.invalid/apis:deployed"
+    graph_release_enabled                = true
+    search_catalogue_tick                = false
+    v2_answer_memo                       = true
   }
   assert {
     condition     = !google_cloud_scheduler_job.graph_release.paused && !google_cloud_scheduler_job.origin_catalogue.paused && length(google_cloud_scheduler_job.search_catalogue) == 0 && alltrue([for job in google_cloud_scheduler_job.datasets_maintenance : !job.paused])

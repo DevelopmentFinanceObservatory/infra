@@ -18,7 +18,7 @@ resource "google_logging_project_sink" "memo" {
     AND resource.labels.service_name="dfo-v2-apis"
     AND resource.labels.location="northamerica-northeast1"
     AND (jsonPayload.event="graph_release_swapped" OR
-      (jsonPayload.event="request_metrics" AND (jsonPayload.search.answered:* OR jsonPayload.search.memo_result:*)))
+      (jsonPayload.event="request_metrics" AND jsonPayload.route="/api/search/resolve"))
   EOT
 }
 
