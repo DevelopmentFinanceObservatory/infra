@@ -33,8 +33,8 @@ resource "google_project_service" "backend" {
   disable_on_destroy = false
 }
 
-# Use the two upstream v1.1.7 modules directly. The ingestion workflow
-# and keys stored as plaintext in state are unnecessary for replay.
+# Use the two upstream v1.1.7 modules directly. The ingestion workflow,
+# keys stored as plaintext in state and Maps are unnecessary for replay.
 module "spanner" {
   source = "git::https://github.com/datacommonsorg/datacommons.git//infra/dcp/modules/spanner?ref=d78e300413ffe76e1fc161cbc19a68b954ba0128"
 
@@ -60,33 +60,6 @@ resource "google_secret_manager_secret" "dc_key" {
   }
 }
 
-resource "google_secret_manager_secret" "maps_key" {
-  secret_id = "dfo-v2-maps-api-key"
-  replication {
-    user_managed {
-      replicas {
-        location = var.region
-      }
-    }
-  }
-}
-
-locals {
-  # The combined image checks both variables before starting the private mixer.
-  serving_secrets = var.serving == null ? [] : [
-    {
-      name    = "DC_API_KEY"
-      secret  = google_secret_manager_secret.dc_key.secret_id
-      version = tostring(var.serving.key_version)
-    },
-    {
-      name    = "MAPS_API_KEY"
-      secret  = google_secret_manager_secret.maps_key.secret_id
-      version = tostring(var.serving.maps_key_version)
-    }
-  ]
-}
-
 module "serving" {
   source = "git::https://github.com/datacommonsorg/datacommons.git//infra/dcp/modules/datacommons_services?ref=d78e300413ffe76e1fc161cbc19a68b954ba0128"
   count  = var.serving == null ? 0 : 1
@@ -109,15 +82,22 @@ module "serving" {
     database_id = module.spanner.spanner_database_id
   }
   env_vars = [
+    # The combined entrypoint requires a nonempty Maps field. Replay uses
+    # only the private mixer and needs no working Maps key.
+    { name = "MAPS_API_KEY", value = "disabled-for-v2-replay" },
     { name = "USE_CLOUDSQL", value = "false" },
-    { name = "OUTPUT_DIR", value = "gs://${google_storage_bucket.dc_artifacts.name}/ingestion/internal" },
+    { name = "OUTPUT_DIR", value = "gs://${google_storage_bucket_iam_member.serving[0].bucket}/ingestion/internal" },
     { name = "PROJECT_ID", value = var.project_id },
     { name = "REGION", value = var.region },
     { name = "WORKFLOW_LOCATION", value = var.region },
     { name = "INGESTION_WORKFLOW_NAME", value = "" }
   ]
-  secret_env_vars = local.serving_secrets
-  depends_on      = [google_project_service.backend]
+  secret_env_vars = [{
+    name    = "DC_API_KEY"
+    secret  = google_secret_manager_secret.dc_key.secret_id
+    version = tostring(var.serving.key_version)
+  }]
+  depends_on = [google_project_service.backend]
 }
 
 resource "google_storage_bucket_iam_member" "serving" {
