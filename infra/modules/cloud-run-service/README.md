@@ -47,7 +47,7 @@ Five inputs size each instance: `cpu` (default `"1"`), `memory` (default `"512Mi
 
 ## Runtime service account
 
-The module creates a dedicated, least-privilege runtime service account (`<service_name>-run`), distinct from any CI/deployer service account. It is granted `roles/secretmanager.secretAccessor` on exactly the secrets referenced via `secret_env_vars`, never a project-level grant, and nothing else. No `run.developer`, no `artifactregistry.*`. Those belong to the deployer identity, not the runtime one.
+The module creates a dedicated, least-privilege runtime service account (`<service_name>-run`), distinct from any CI/deployer service account. It is granted `roles/secretmanager.secretAccessor` on exactly the secrets referenced via `secret_env_vars` and listed in `retained_secret_ids`, never a project-level grant, and nothing else. `retained_secret_ids` (default `[]`) holds secrets a previous revision still mounts after the stack moves a mount to a new secret, so that revision can start instances and take rollback traffic. The grant is keyed by secret id, so a secret moved from `secret_env_vars` to `retained_secret_ids` keeps its grant untouched. Empty the list once the rollback window passes. No `run.developer`, no `artifactregistry.*`. Those belong to the deployer identity, not the runtime one.
 
 ## Direct VPC egress
 

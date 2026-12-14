@@ -27,3 +27,7 @@ external_mint_concurrency = 3
 
 # Studio calls data-mcp and analysis-mcp inside the harness process.
 studio_tool_transport = "in_process"
+
+# The shared key the service mounted before. Revisions from then still mount
+# it, so the runtime SA keeps access until the rollback window passes.
+gemini_api_key_retained_secret_ids = ["dfo-dev-gemini-api-key"]

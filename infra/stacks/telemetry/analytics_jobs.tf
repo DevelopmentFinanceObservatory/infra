@@ -1059,9 +1059,16 @@ resource "google_monitoring_alert_policy" "analytics_reconcile_warned" {
       threshold_value = 0
       duration        = "0s"
 
-      # ALIGN_SUM, as for the edge metric.
+      # ALIGN_SUM, as for the edge metric. The metric writes zero samples
+      # between runs, so a window shorter than the gap between two runs'
+      # WARN lines closes the incident after each run and opens a new one on
+      # the next. Runs start every 4 hours and last at most 2700 s (the Job
+      # timeout), so a standing warning's lines are at most 17100 s apart. The
+      # 18000 s window adds 900 s for Scheduler and start-up latency, and
+      # keeps one incident open for as long as the warning stands. Cloud
+      # Monitoring caps an alert condition's alignment period at 90000 s.
       aggregations {
-        alignment_period   = "300s"
+        alignment_period   = "18000s"
         per_series_aligner = "ALIGN_SUM"
       }
     }
@@ -1069,8 +1076,9 @@ resource "google_monitoring_alert_policy" "analytics_reconcile_warned" {
 
   notification_channels = local.alert_notification_channels
 
-  # The dbt Job runs every 4 hours, so a standing warning logs again within
-  # five hours and keeps one incident open.
+  # The incident closes once the 18000 s window holds no WARN line, five hours
+  # after the last one. auto_close, also five hours, closes it if the metric
+  # stops reporting.
   alert_strategy {
     auto_close = "18000s"
   }

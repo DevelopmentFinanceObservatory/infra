@@ -15,6 +15,9 @@ region     = "northamerica-northeast1"
 # The Gemini key the DFO prototype app reads (dfo.tf).
 # One Gemini key per caller, each from dev-fin-observatory.
 search_api_gemini_api_key_secret_id = "dfo-dev-dcp-gemini-api-key"
+# The shared key the service mounted before. Revisions from then still mount
+# it, so the serving SA keeps access until the rollback window passes.
+gemini_api_key_retained_secret_ids = ["dfo-dev-gemini-api-key"]
 
 # Deletion protection for stateful resources holding persistent data. In the
 # upstream module this maps to the Spanner *database* deletion_protection and

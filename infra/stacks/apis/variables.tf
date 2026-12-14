@@ -28,6 +28,12 @@ variable "gemini_api_key_secret_id" {
   type        = string
 }
 
+variable "gemini_api_key_retained_secret_ids" {
+  description = "Secret Manager ids of Gemini key secrets a previous revision of the apis service or the search catalogue Job still mounts. The service runtime SA and the search catalogue Job SA keep secretAccessor on each, so that revision can start instances and take rollback traffic. Empty the list once the rollback window passes."
+  type        = list(string)
+  default     = []
+}
+
 variable "cloudsql_login_role_id" {
   description = "Id of this stack's project-scoped custom role for Cloud SQL IAM login without the Data API, such as dfoDevApisCloudsqlLoginOnly. See datasets_access.tf."
   type        = string

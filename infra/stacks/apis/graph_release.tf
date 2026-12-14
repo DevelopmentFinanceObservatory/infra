@@ -418,7 +418,7 @@ resource "google_cloud_scheduler_job" "graph_release" {
 # the only alert, and the catalogue stays on the previous release until the
 # next publish or deploy starts the job. The job exits non-zero for an exception it does not classify, a task
 # timeout or an out-of-memory kill, and the failed-execution condition below
-# covers those. Ticks in the 10 minutes after an unavailable result with the
+# covers those. Ticks in the 10 minutes after an unavailable build with the
 # same inputs skip without rebuilding, exit 0 and log the recorded
 # `graph_release_unavailable` line again, marked as a backoff repeat. The
 # 10-minute tick interval equals that backoff, so the next tick either repeats
@@ -474,6 +474,12 @@ resource "google_logging_metric" "graph_release_catalogue_trigger_failed" {
   }
 }
 
+# Counts executions that ended unavailable, one per execution, from the
+# terminal heartbeat. The `graph_release_unavailable` line would overcount: a
+# tick whose build and stale check both fail logs it twice, and backoff
+# repeats and lease-blocked ticks log it again without trying the dependency.
+# Those repeats end with outcome `unavailable_backoff` or `lease_held`, which
+# this filter leaves out.
 resource "google_logging_metric" "graph_release_unavailable" {
   name    = "${var.namespace}-graph-release-unavailable"
   project = var.project_id
@@ -481,7 +487,8 @@ resource "google_logging_metric" "graph_release_unavailable" {
     resource.type="cloud_run_job"
     resource.labels.job_name="${google_cloud_run_v2_job.graph_release.name}"
     resource.labels.location="${var.region}"
-    jsonPayload.event="graph_release_unavailable"
+    jsonPayload.event="graph_release_heartbeat"
+    jsonPayload.outcome="unavailable"
   EOT
 
   metric_descriptor {
@@ -678,40 +685,39 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
     }
   }
 
-  # A tick whose build ends unavailable logs the line once, at the end of the
-  # build, b seconds after the tick started. For the next 600 s, measured from
-  # that line, ticks with the same inputs skip the build and log the line
-  # again. Ticks come every 600 s, so the tick 600 s later is a repeat, not a
-  # retry: it starts 600 - b seconds after the line. The retry runs on the
-  # tick after that, 1200 s after the first tick. A one-tick outage therefore
-  # logs two lines: the failure and its repeat. A build that runs past the
-  # next tick (b over 600) shifts each step by one tick, and the spacing
-  # below still holds.
+  # Each execution logs one terminal heartbeat, and the metric counts those
+  # with outcome `unavailable`: a dependency failed during the build, before
+  # it, or in the stale check. A build that fails logs it b seconds after its
+  # tick and records its inputs. Ticks within the next 600 s skip those inputs
+  # and end `unavailable_backoff`, ticks that find a retry still holding the
+  # lease end `lease_held`, and neither counts. The retry runs on the first
+  # tick 600 s or more after the failure. Ticks come every 600 s, so it starts 600 to 1200 s after the
+  # first heartbeat, and a retry that fails b' seconds later logs the second
+  # count 600 + b' to 1200 + b' seconds after the first. A failed retry logs
+  # its heartbeat before the 1800 s task timeout, so the gap stays under
+  # 3000 s. A failure before the build records nothing, so the next tick, 600 s
+  # later, retries at once.
   #
-  # An outage that outlasts the retry logs a third line. If the retry ends
-  # unavailable within one tick, its line comes 1200 + b' seconds after the
-  # first tick (b' its build time). If it runs longer, the tick at 1800 s finds
-  # it holding the lease on the same inputs and logs the line. Either way the
-  # third line lands within 1800 - b seconds of the first, inside a 1800 s
-  # window. ALIGN_SUM over that window counts the lines, and a threshold above
-  # 2 with no duration opens the alert on the third, 20 to 30 minutes after
-  # the first failure. Counting needs no gap-free run of samples, so a slow
-  # retry cannot reset it.
-  #
-  # Two cases reach three lines without a failed retry. A tick whose stale
-  # check also cannot read logs a second line in the same tick, and a retry
-  # that succeeds but runs past the next tick lets that tick log a line.
+  # ALIGN_SUM over a 3300 s window (3000 s plus 300 s for Scheduler and
+  # start-up latency) counts the executions, and a threshold above 1 with no
+  # duration opens the alert on the second failed attempt: about 20 minutes
+  # after the first tick for a quick build failure, 10 minutes for a failure
+  # before the build. An outage that lasts keeps two counts in the window, so
+  # one incident stays open for it. Two single failures, each cleared by its
+  # retry, also open the alert when they land within 55 minutes of each other.
+  # A backoff tick whose own stale check cannot read ends `unavailable` and
+  # counts, since that read failed.
   conditions {
-    display_name = "graph_release_unavailable logged three times in 30 minutes"
+    display_name = "graph release ended unavailable twice in 55 minutes"
 
     condition_threshold {
       filter          = "resource.type=\"cloud_run_job\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.graph_release_unavailable.name}\""
       comparison      = "COMPARISON_GT"
-      threshold_value = 2
+      threshold_value = 1
       duration        = "0s"
 
       aggregations {
-        alignment_period   = "1800s"
+        alignment_period   = "3300s"
         per_series_aligner = "ALIGN_SUM"
       }
     }

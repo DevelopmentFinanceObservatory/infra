@@ -45,6 +45,12 @@ variable "secret_env_vars" {
   default = {}
 }
 
+variable "retained_secret_ids" {
+  description = "Secret Manager ids the runtime SA keeps secretAccessor on without mounting them: secrets a previous revision still mounts, kept until the rollback window passes, so that revision can start new instances and take rollback traffic. Empty (the default) grants only the secrets in secret_env_vars."
+  type        = list(string)
+  default     = []
+}
+
 variable "deployer_members" {
   description = "IAM members granted roles/iam.serviceAccountUser on the runtime service account and roles/run.developer on this Cloud Run service, so their image-only `gcloud run services update` can attach the runtime SA to each new revision and update the service itself. Typically the owning repo's CI image-deployer SA."
   type        = list(string)

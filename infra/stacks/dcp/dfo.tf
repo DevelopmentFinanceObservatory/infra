@@ -47,18 +47,33 @@ variable "search_api_gemini_api_key_secret_id" {
   type        = string
 }
 
+variable "gemini_api_key_retained_secret_ids" {
+  description = "Secret Manager ids of Gemini key secrets a previous Data Commons service revision still mounts as GEMINI_API_KEY. The serving SA keeps secretAccessor on each, so that revision can start instances and take rollback traffic. Empty the list once the rollback window passes."
+  type        = list(string)
+  default     = []
+}
+
 # Fails the plan when the secret does not exist, before the grant and the
 # script point at it.
 data "google_secret_manager_secret" "search_api_gemini" {
   secret_id = var.search_api_gemini_api_key_secret_id
 }
 
-# The serving SA reads the Gemini key secret through this per-secret grant.
+# The serving SA reads the Gemini key secret, and any secret in
+# var.gemini_api_key_retained_secret_ids, through these per-secret grants.
 # The stack module grants it the DC and Maps key secrets the same way and no
-# project-wide secretmanager.secretAccessor.
+# project-wide secretmanager.secretAccessor. Keyed by secret id, so a secret
+# that moves from the mount to the retained list keeps its grant. Each
+# environment root's gemini_key_moves.tf moved this grant from its unkeyed
+# address to its secret id.
 resource "google_secret_manager_secret_iam_member" "serving_sa_gemini_key" {
+  for_each = setunion(
+    [data.google_secret_manager_secret.search_api_gemini.secret_id],
+    var.gemini_api_key_retained_secret_ids,
+  )
+
   project   = var.project_id
-  secret_id = data.google_secret_manager_secret.search_api_gemini.secret_id
+  secret_id = each.value
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${module.stack.datacommons_service_service_account_email}"
 }
