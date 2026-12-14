@@ -100,6 +100,10 @@ datacommons_services_memory        = "8G"
 # files are uploaded for processing.
 ingestion_input_path = "ingestion/input"
 
+# Carries the fix for preprocessing 429s on imports with many files
+# (datacommonsorg/import#846). Remove when dcp_version moves past 1.1.7.
+ingestion_preprocessing_job_image = "gcr.io/datcom-ci/datacommons-data:2c9e6b3"
+
 # =============================================================================
 # Ingestion - Postprocessing
 # =============================================================================
