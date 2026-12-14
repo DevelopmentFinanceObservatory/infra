@@ -4,11 +4,12 @@
 # nothing.
 #
 #   1. A pinned dataset file and its manifest, each read twice with no Origin,
-#      twice with Origin: https://developmentfinance.org, and twice with
-#      Origin: https://preview.developmentfinance.org, answer cf-cache-status
-#      MISS and then HIT for each variant. Each response's
-#      Access-Control-Allow-Origin equals its request's Origin, and is absent
-#      when the request has none.
+#      twice with Origin: https://developmentfinance.org, twice with
+#      Origin: https://preview.developmentfinance.org, and twice with
+#      Origin: https://example.org, answer cf-cache-status MISS and then HIT
+#      for each variant, since Cloudflare's cache key includes Origin. Every
+#      response answers Access-Control-Allow-Origin: *, whatever its
+#      request's Origin and with none.
 #   2. The manifest, read with no Origin twice under /api/v1/datasets/,
 #      answers MISS and then HIT.
 #   3. The v1 manifest read with an Authorization header, and read with an
@@ -18,7 +19,8 @@
 #      refuses a key. Both the cache status and the HTTP status are printed.
 #   4. A HEAD of the v1 manifest, cached by the GETs in check 2, answers
 #      DYNAMIC, so the edge serves and stores GET only.
-#   5. The /file selector answers DYNAMIC.
+#   5. The /file selector answers DYNAMIC and HTTP 200, with the bytes served
+#      through the gateway and no redirect.
 #   6. No response shows the Cache-Tag header, which Cloudflare strips.
 #
 # With --after-purge, run after purging the version's cache tag
@@ -125,20 +127,18 @@ expect() {
 
 # read <label> <path> <origin> <want...>: GETs path, with an Origin header
 # unless origin is empty, and expects cf-cache-status to be one of want and
-# Access-Control-Allow-Origin to equal origin, or be absent for no origin.
+# Access-Control-Allow-Origin to be *, whatever the origin.
 read_variant() {
-    local label="$1" path="$2" origin="$3" got acao want_acao out
+    local label="$1" path="$2" origin="$3" got acao out
     shift 3
     if [ -n "$origin" ]; then
         out="$(status "$path" -H "Origin: $origin")" || out=$'error\nerror'
-        want_acao="$origin"
     else
         out="$(status "$path")" || out=$'error\nerror'
-        want_acao="none"
     fi
     { read -r got; read -r acao; } <<<"$out"
     expect "$label" "$got" "$@"
-    expect "$label Access-Control-Allow-Origin" "$acao" "$want_acao"
+    expect "$label Access-Control-Allow-Origin" "$acao" "*"
 }
 
 # revoked_read <label> <path> <origin>: GETs path, with an Origin header
@@ -169,7 +169,7 @@ revoked_read() {
     fi
 }
 
-origins=("" "https://developmentfinance.org" "https://preview.developmentfinance.org")
+origins=("" "https://developmentfinance.org" "https://preview.developmentfinance.org" "https://example.org")
 for path in "$file_path" "$manifest_path"; do
     for origin in "${origins[@]}"; do
         tag="${origin:-no Origin}"
@@ -210,9 +210,11 @@ else
     head="$(status --any-status "$manifest_v1_path" -I | head -n 1)" || head="error"
     expect "HEAD $manifest_v1_path" "$head" DYNAMIC
 
-    # The selector answers a 302, which curl does not follow without -L.
-    selector="$(status "$selector_path" | head -n 1)" || selector="error"
+    # The selector answers 200 with the bytes through the gateway, uncached.
+    selector_out="$(status "$selector_path")" || selector_out=$'error\nerror\nerror'
+    { read -r selector; read -r _; read -r selector_code; } <<<"$selector_out"
     expect "GET $selector_path" "$selector" DYNAMIC
+    expect "GET $selector_path HTTP status" "$selector_code" 200
 fi
 
 echo "$checks checks, $failures failed."

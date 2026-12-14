@@ -37,7 +37,7 @@ failures=0
 # on FILE and SELECTOR, with ARGS (default none) before them. An entry is
 # "FAIL" for a curl failure, "TAG:<status>" for a response carrying
 # Cache-Tag, "<status>" for a response with no Access-Control-Allow-Origin, or
-# "<status>@<origin>" for one that allows that origin, or "<code>:<status>"
+# "<status>@<value>" for one whose Access-Control-Allow-Origin is that value, or "<code>:<status>"
 # for a response with that HTTP code.
 ARGS=()
 run() {
@@ -65,16 +65,16 @@ run() {
 
 APEX=https://developmentfinance.org
 PREVIEW=https://preview.developmentfinance.org
+FOREIGN=https://example.org
 
-# variants <status...>: the six reads of one path, in order, each variant's
-# status taken from the arguments, with the Access-Control-Allow-Origin its
-# request's Origin calls for.
+# variants <status...>: the eight reads of one path, in order, each variant's
+# status taken from the arguments. Every read answers Access-Control-Allow-Origin: *.
 variants() {
-    VARIANTS=("$1" "$2" "$3@$APEX" "$4@$APEX" "$5@$PREVIEW" "$6@$PREVIEW")
+    VARIANTS=("$1@*" "$2@*" "$3@*" "$4@*" "$5@*" "$6@*" "$7@*" "$8@*")
 }
 happy() {
-    variants MISS HIT MISS HIT MISS HIT
-    HAPPY=("${VARIANTS[@]}" "${VARIANTS[@]}" MISS HIT BYPASS BYPASS DYNAMIC DYNAMIC)
+    variants MISS HIT MISS HIT MISS HIT MISS HIT
+    HAPPY=("${VARIANTS[@]}" "${VARIANTS[@]}" "MISS@*" "HIT@*" BYPASS BYPASS DYNAMIC DYNAMIC)
 }
 
 failures=0
@@ -98,16 +98,17 @@ says() { [[ "$out" == *"$1"* ]] && echo true || echo false; }
 # manifest path is the file path without /files/<digest>, the v1 manifest is
 # the same path under /api/v1/datasets, the file and manifest are each read
 # twice per Origin value, and only one request sends Authorization. The
-# script sends 18 requests, and HAPPY holds one response for each: indices
-# 0-11 are the file and manifest variants, 12-13 the v1 manifest, 14 the
-# Authorization read, 15 the X-API-Key read, 16 the HEAD and 17 the selector.
+# script sends 22 requests, and HAPPY holds one response for each: indices
+# 0-15 are the file and manifest variants, 16-17 the v1 manifest, 18 the
+# Authorization read, 19 the X-API-Key read, 20 the HEAD and 21 the selector.
 happy
 run "${HAPPY[@]}"
 check "expected statuses exit 0" "$(is "$status" 0)"
-check "all checks counted" "$(says "33 checks, 0 failed.")"
+check "all checks counted" "$(says "42 checks, 0 failed.")"
 check "manifest path derived" "$(says "first GET /api/datasets/spec_a/cv_0123, no Origin: MISS")"
 check "v1 manifest path derived" "$(says "first GET /api/v1/datasets/spec_a/cv_0123, no Origin: MISS")"
-check "each approved origin is sent on four reads" "$(is "$(grep -c -- "-H Origin: $APEX " <<<"$calls") $(grep -c -- "-H Origin: $PREVIEW " <<<"$calls")" "4 4")"
+check "each origin is sent on four reads" "$(is "$(grep -c -- "-H Origin: $APEX " <<<"$calls") $(grep -c -- "-H Origin: $PREVIEW " <<<"$calls") $(grep -c -- "-H Origin: $FOREIGN " <<<"$calls")" "4 4 4")"
+check "the selector read is a plain GET" "$(is "$(grep -c -- "$SELECTOR" <<<"$calls")" 1)"
 check "only one read sends Authorization" "$(is "$(grep -c -- '-H Authorization:' <<<"$calls")" 1)"
 check "only one read sends X-API-Key" "$(is "$(grep -c -- '-H X-API-Key:' <<<"$calls")" 1)"
 check "only one read is a HEAD" "$(is "$(grep -c -- ' -I' <<<"$calls")" 1)"
@@ -121,32 +122,41 @@ check "a first HIT is named" "$(says "got HIT, want MISS")"
 
 # 3. A cross-origin variant never stored fails its HIT.
 happy
-HAPPY[3]="BYPASS@$APEX"
+HAPPY[3]="BYPASS@*"
 run "${HAPPY[@]}"
 check "a cross-origin BYPASS exits 1" "$(is "$status" 1)"
 check "a cross-origin BYPASS is named" "$(says "second GET $FILE, $APEX: got BYPASS, want HIT")"
-
-# 4. A response with another origin's Access-Control-Allow-Origin fails, and
-# so does one that has none for a request with an Origin or one that has it
-# for a request with none.
 happy
-HAPPY[4]="MISS@$APEX"
+HAPPY[7]="MISS@*"
 run "${HAPPY[@]}"
-check "a wrong Access-Control-Allow-Origin exits 1" "$(is "$status" 1)"
-check "a wrong Access-Control-Allow-Origin is named" "$(says "$PREVIEW Access-Control-Allow-Origin: got $APEX, want $PREVIEW")"
+check "a foreign-origin variant never stored exits 1" "$(is "$status" 1)"
+check "a foreign-origin variant never stored is named" "$(says "second GET $FILE, $FOREIGN: got MISS, want HIT")"
+
+# 4. Every read answers Access-Control-Allow-Origin: *. An echoed origin fails
+# for a request with an Origin, and a missing header fails for any request,
+# including one with no Origin.
+happy
+HAPPY[4]="MISS@$PREVIEW"
+run "${HAPPY[@]}"
+check "an echoed Access-Control-Allow-Origin exits 1" "$(is "$status" 1)"
+check "an echoed Access-Control-Allow-Origin is named" "$(says "$PREVIEW Access-Control-Allow-Origin: got $PREVIEW, want *")"
 happy
 HAPPY[2]=MISS
 run "${HAPPY[@]}"
 check "a missing Access-Control-Allow-Origin exits 1" "$(is "$status" 1)"
-check "a missing Access-Control-Allow-Origin is named" "$(says "got none, want $APEX")"
+check "a missing Access-Control-Allow-Origin is named" "$(says "got none, want *")"
 happy
-HAPPY[0]="MISS@$APEX"
+HAPPY[0]=MISS
 run "${HAPPY[@]}"
-check "an Access-Control-Allow-Origin with no Origin exits 1" "$(is "$status" 1)"
+check "a missing Access-Control-Allow-Origin with no Origin exits 1" "$(is "$status" 1)"
+happy
+HAPPY[6]="MISS@$FOREIGN"
+run "${HAPPY[@]}"
+check "an echoed foreign origin exits 1" "$(is "$status" 1)"
 
 # 5. An authenticated read served from cache fails.
 happy
-HAPPY[14]=HIT
+HAPPY[18]=HIT
 run "${HAPPY[@]}"
 check "an authenticated HIT exits 1" "$(is "$status" 1)"
 check "an authenticated HIT is named" "$(says "with Authorization: got HIT, want BYPASS DYNAMIC")"
@@ -155,25 +165,25 @@ check "an authenticated HIT is named" "$(says "with Authorization: got HIT, want
 # named. A refused key (401) that bypasses the cache passes, and one answered
 # with another status fails.
 happy
-HAPPY[15]=HIT
+HAPPY[19]=HIT
 run "${HAPPY[@]}"
 check "an X-API-Key HIT exits 1" "$(is "$status" 1)"
 check "an X-API-Key HIT is named" "$(says "with X-API-Key cache status: got HIT, want BYPASS DYNAMIC")"
 happy
-HAPPY[15]=401:BYPASS
+HAPPY[19]=401:BYPASS
 run "${HAPPY[@]}"
 check "an X-API-Key 401 exits 0" "$(is "$status" 0)"
 check "an X-API-Key 401 prints both statuses" "$(says "with X-API-Key cache status: BYPASS")"
 check "an X-API-Key 401 prints its HTTP status" "$(says "with X-API-Key HTTP status: 401")"
 happy
-HAPPY[15]=500:BYPASS
+HAPPY[19]=500:BYPASS
 run "${HAPPY[@]}"
 check "an X-API-Key 500 exits 1" "$(is "$status" 1)"
 check "an X-API-Key 500 is named" "$(says "with X-API-Key HTTP status: got 500, want 200 401")"
 
 # 6. A HEAD served from cache fails.
 happy
-HAPPY[16]=HIT
+HAPPY[20]=HIT
 run "${HAPPY[@]}"
 check "a cached HEAD exits 1" "$(is "$status" 1)"
 check "a cached HEAD is named" "$(says "HEAD /api/v1/datasets/spec_a/cv_0123: got HIT, want DYNAMIC")"
@@ -182,7 +192,7 @@ check "a cached HEAD is named" "$(says "HEAD /api/v1/datasets/spec_a/cv_0123: go
 # edge's cache status whatever the origin answered. A GET that answers 405
 # still fails.
 happy
-HAPPY[16]=405:DYNAMIC
+HAPPY[20]=405:DYNAMIC
 run "${HAPPY[@]}"
 check "a refused uncached HEAD exits 0" "$(is "$status" 0)"
 check "a refused uncached HEAD passes" "$(says "ok: HEAD /api/v1/datasets/spec_a/cv_0123: DYNAMIC")"
@@ -192,6 +202,18 @@ run "${HAPPY[@]}"
 check "a refused GET exits 1" "$(is "$status" 1)"
 check "a refused GET is named" "$(says "did not answer 2xx or 3xx")"
 
+# 6c. The selector answers 200 DYNAMIC. A redirect or a cached answer fails.
+happy
+HAPPY[21]=302:DYNAMIC
+run "${HAPPY[@]}"
+check "a selector redirect exits 1" "$(is "$status" 1)"
+check "a selector redirect is named" "$(says "$SELECTOR HTTP status: got 302, want 200")"
+happy
+HAPPY[21]="HIT@*"
+run "${HAPPY[@]}"
+check "a cached selector exits 1" "$(is "$status" 1)"
+check "a cached selector is named" "$(says "got HIT, want DYNAMIC")"
+
 # 7. A response that shows Cache-Tag to the visitor fails.
 happy
 HAPPY[0]=TAG:MISS
@@ -200,39 +222,38 @@ check "a visible Cache-Tag exits 1" "$(is "$status" 1)"
 check "a visible Cache-Tag is named" "$(says "shows a Cache-Tag header")"
 
 # 8. A failed request fails its check and the later checks still run: the
-# failure is the first manifest read, and all eighteen requests are sent.
+# failure is the first manifest read, and all 22 requests are sent.
 happy
-HAPPY[6]=FAIL
+HAPPY[8]=FAIL
 run "${HAPPY[@]}"
 check "a failed request exits 1" "$(is "$status" 1)"
 check "a failed request is named" "$(says "got error, want MISS")"
-check "later checks still run" "$(is "$(grep -c '^curl' <<<"$calls")" 18)"
+check "later checks still run" "$(is "$(grep -c '^curl' <<<"$calls")" 22)"
 
-# 9. After a purge, every variant answers MISS: seven reads, three sending
-# each approved Origin value for the file and manifest only.
+# 9. After a purge, every variant answers MISS: nine reads, four sending
+# each Origin value for the file and manifest only.
 ARGS=(--after-purge)
-variants MISS MISS MISS MISS MISS MISS
-run MISS MISS@$APEX MISS@$PREVIEW MISS MISS@$APEX MISS@$PREVIEW MISS
+run "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*"
 check "after-purge MISS on every variant exits 0" "$(is "$status" 0)"
-check "after-purge sends seven reads" "$(is "$(grep -c '^curl' <<<"$calls")" 7)"
-run MISS MISS@$APEX HIT MISS MISS@$APEX MISS@$PREVIEW MISS
+check "after-purge sends nine reads" "$(is "$(grep -c '^curl' <<<"$calls")" 9)"
+run "MISS@*" "MISS@*" "HIT@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*"
 check "after-purge HIT exits 1" "$(is "$status" 1)"
 check "after-purge HIT is named" "$(says "got HIT, want MISS")"
 ARGS=()
 
 # 9b. After a revocation, every variant answers 410 and no HIT or STALE: the
-# same seven reads. A 410 that is a MISS or DYNAMIC passes, a 410 served from
+# same nine reads. A 410 that is a MISS or DYNAMIC passes, a 410 served from
 # cache fails, and a 200 fails even when it is a MISS.
 ARGS=(--revoked)
-run 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 410:DYNAMIC 410:MISS
+run 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 410:DYNAMIC 410:MISS 410:MISS 410:MISS
 check "revoked 410 MISS on every variant exits 0" "$(is "$status" 0)"
-check "revoked sends seven reads" "$(is "$(grep -c '^curl' <<<"$calls")" 7)"
-run 410:MISS 410:MISS 410:HIT 410:MISS 410:MISS 410:MISS 410:MISS
+check "revoked sends nine reads" "$(is "$(grep -c '^curl' <<<"$calls")" 9)"
+run 410:MISS 410:MISS 410:HIT 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS
 check "revoked 410 HIT exits 1" "$(is "$status" 1)"
 check "revoked 410 HIT is named" "$(says "got 410, cache HIT, want 410 and not HIT or STALE")"
-run 410:MISS 410:MISS 410:STALE 410:MISS 410:MISS 410:MISS 410:MISS
+run 410:MISS 410:MISS 410:STALE 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS
 check "revoked 410 STALE exits 1" "$(is "$status" 1)"
-run 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 200:MISS
+run 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 200:MISS
 check "revoked 200 exits 1" "$(is "$status" 1)"
 check "revoked 200 is named" "$(says "got 200, cache MISS")"
 ARGS=()
