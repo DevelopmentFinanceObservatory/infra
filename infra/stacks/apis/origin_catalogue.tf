@@ -169,7 +169,7 @@ locals {
       { name = "ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED", value = tostring(local.document_un_enabled) },
       { name = "GRAPH_DCP_BASE_URL", value = var.graph_dcp_base_url },
       { name = "GRAPH_RELEASE_URI", value = "gs://${google_storage_bucket.graph_release.name}/" },
-      { name = "DATACOMMONS_SERVICE_NAME", value = "projects/${var.project_id}/locations/${var.region}/services/${var.datacommons_service_name}" },
+      { name = "DATACOMMONS_SERVICE_NAME", value = local.datacommons_service_resource },
     ] : [])
   }
 }
@@ -515,7 +515,7 @@ resource "google_monitoring_alert_policy" "origin_catalogue_heartbeat" {
 
 resource "google_cloud_run_v2_service_iam_member" "catalogue_documents_viewer" {
   count    = var.graph_publish_documents ? 1 : 0
-  project  = var.project_id
+  project  = local.datacommons_project_id
   location = var.region
   name     = var.datacommons_service_name
   role     = "roles/run.viewer"

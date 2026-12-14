@@ -6,7 +6,7 @@
 # The grants cover the DC service only, and the accounts only read the
 # service's metadata. The datasets-maintenance Job reads no graph generation.
 resource "google_cloud_run_v2_service_iam_member" "graph_generation_dc_viewer" {
-  project  = var.project_id
+  project  = local.datacommons_project_id
   location = var.region
   name     = var.datacommons_service_name
   role     = "roles/run.viewer"
@@ -14,7 +14,7 @@ resource "google_cloud_run_v2_service_iam_member" "graph_generation_dc_viewer" {
 }
 
 resource "google_cloud_run_v2_service_iam_member" "graph_generation_dc_viewer_worker" {
-  project  = var.project_id
+  project  = local.datacommons_project_id
   location = var.region
   name     = var.datacommons_service_name
   role     = "roles/run.viewer"

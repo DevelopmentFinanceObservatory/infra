@@ -148,6 +148,39 @@ variable "dfo_public_site_url" {
   type        = string
 }
 
+variable "use_dev_mixer" {
+  description = "Let the private v2 replay read the dev Cloud Run mixer alongside a copied graph release."
+  type        = bool
+  default     = false
+  nullable    = false
+
+  validation {
+    condition = !var.use_dev_mixer || (
+      var.project_id == "v2-fin-observatory" && var.namespace == "dfo-v2" &&
+      var.region == "northamerica-northeast1" && !var.allow_unauthenticated &&
+      var.datacommons_service_name == "dfo-dev-dc-datacommons-service" &&
+      var.search_graph_base == "https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app" &&
+      var.datasets_graph_base_url == "${var.search_graph_base}/core/api" &&
+      var.datasets_sdmx_base_url == "${var.search_graph_base}/core/api" &&
+      var.graph_dcp_base_url == "${var.search_graph_base}/core/api"
+    )
+    error_message = "Only the private dfo-v2 API in v2-fin-observatory may use the dev mixer. Match its service name, region and all four endpoints."
+  }
+
+  validation {
+    condition = !var.use_dev_mixer || (
+      var.graph_release_origin && !var.graph_release_enabled &&
+      !var.graph_publish_documents
+    )
+    error_message = "The v2 replay serves a copied release with origin data. Disable the release builder and document publication."
+  }
+}
+
+locals {
+  datacommons_project_id       = var.use_dev_mixer ? "dev-fin-observatory" : var.project_id
+  datacommons_service_resource = "projects/${local.datacommons_project_id}/locations/${var.region}/services/${var.datacommons_service_name}"
+}
+
 variable "datacommons_service_name" {
   description = "Cloud Run service name of this environment's Data Commons service, as the IAM member resource and the Cloud Run Admin API resource name take it. Copied from the `dcp` stack's `datacommons_service_name` output. graph_generation_access.tf's grant and main.tf's `DFO_GRAPH_GENERATION_SERVICE` both read it."
   type        = string
@@ -389,8 +422,8 @@ variable "v2_answer_memo" {
   validation {
     condition = !var.v2_answer_memo || (
       var.project_id == "v2-fin-observatory" && !var.allow_unauthenticated &&
-      var.search_measurement && var.graph_release_enabled && var.graph_release_coverage && var.graph_release_origin
+      var.search_measurement && (var.graph_release_enabled || var.use_dev_mixer) && var.graph_release_coverage && var.graph_release_origin
     )
-    error_message = "The Step 1 memo requires a private v2 API with request metrics, an active release builder and published serving views."
+    error_message = "The Step 1 memo requires a private v2 API with request metrics, published serving views and either an active release builder or the read-only dev mixer."
   }
 }

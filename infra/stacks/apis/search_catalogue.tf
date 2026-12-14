@@ -18,8 +18,8 @@ variable "search_catalogue_tick" {
   default     = true
 
   validation {
-    condition     = var.search_catalogue_tick || var.graph_release_enabled
-    error_message = "search_catalogue_tick false leaves the graph release builder as the job's only trigger between deploys, so it requires graph_release_enabled."
+    condition     = var.use_dev_mixer ? !var.search_catalogue_tick : (var.search_catalogue_tick || var.graph_release_enabled)
+    error_message = "Disable search_catalogue_tick during the v2 replay. Other deployments require either the tick or graph_release_enabled."
   }
 }
 

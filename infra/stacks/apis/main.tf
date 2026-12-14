@@ -263,7 +263,7 @@ module "apis_service" {
     # Full Cloud Run resource name of the DC service, whose serving revision
     # dfo-apis reads as its graph-generation cache token. Built from the same
     # var.datacommons_service_name that graph_generation_access.tf grants on.
-    DFO_GRAPH_GENERATION_SERVICE = "projects/${var.project_id}/locations/${var.region}/services/${var.datacommons_service_name}"
+    DFO_GRAPH_GENERATION_SERVICE = local.datacommons_service_resource
 
     # dfo-apis mounts the Skills surface at /api/skills only when this reads
     # "1" or "true". Every other value, including unset, leaves it unmounted.

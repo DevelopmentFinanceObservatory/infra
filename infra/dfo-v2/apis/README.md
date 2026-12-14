@@ -4,7 +4,17 @@ Follow the [approval boundaries](../README.md#approval-boundaries) before granti
 
 This root uses the shared API stack in `v2-fin-observatory`. The API requires authenticated invocation. Only the internal task queue invokes the worker. The API has one to five instances with one CPU and 4 GiB each. The worker has one to four with two CPUs and 6 GiB each. Even with publication paused, applying this plan incurs charges. Obtain approval before applying any paid resources or copying data.
 
-## Prerequisites
+## Read-only replay
+
+Run `terraform validate`, `terraform test`, and `bash tests/readonly.sh` after initialising the modules. The last check inspects the rendered mock plans with the actual replay file. It exercises both memo settings and checks the private mixer grants and generation references.
+
+1. Use the v2 platform and the application stores from the DCP replay plan. Confirm the v2 SQL attachment and DNS name. Supply the approved provider versions through the two v2 Secret Manager references below before the workloads start. Keep access temporary and account for usage in dev. Keep the v2 invoker list empty unless a specific caller has approval.
+2. Plan with `-var-file=readonly.tfvars` and the real v2 platform outputs. Confirm all application data, jobs, and buckets remain in v2. The only dev IAM changes should be service-level viewer and invoker memberships on the named Data Commons service. Confirm there are no Spanner or BigQuery connection grants. Apply only the reviewed plan.
+3. Before deploying, copy the approved origin build and the graph manifest and parts into the respective v2 buckets. Verify content hashes, formats, and the graph manifest's serving revision against the private mixer at 100% traffic. Publish each pointer last. Check the deployment verifies both publications and builds its own search catalogue. Stop on a missing or incompatible release. The v2 jobs cannot rebuild from dev Spanner.
+4. Verify migrations, authenticated probes, the worker, and the deployed maintenance image. Refresh the plan with the same file to activate cleanup. Leave all publication schedules paused. Measure with the memo off, then add `-var=v2_answer_memo=true` to the same file for the enabled run. Record mixer revision and release identity before and after each run. Discard a comparison if either changed unexpectedly.
+5. Omit the memo override to drain. Keep the file in place, confirm cleanup, and remove temporary access and provider versions at shutdown. Follow the rollback checks in the [gate record](../README.md#evidence-required-before-measurement).
+
+## Dedicated backend prerequisites
 
 Plan after the v2 foundation, platform and DCP roots. Pass the platform outputs `psc_service_attachment_uri` and `dns_name` as `TF_VAR_platform_psc_service_attachment_uri` and `TF_VAR_platform_dns_name`. Check the DCP service name, connection, database, users and bucket names against `env.auto.tfvars`. Use the isolated network and sanitized inputs only.
 

@@ -140,7 +140,7 @@ resource "google_spanner_database_iam_member" "graph_release_job_spanner_reader"
 # API, as graph_generation_access.tf grants the serving identities, and
 # stamps each release with it.
 resource "google_cloud_run_v2_service_iam_member" "graph_release_job_dc_viewer" {
-  project  = var.project_id
+  project  = local.datacommons_project_id
   location = var.region
   name     = var.datacommons_service_name
   role     = "roles/run.viewer"
@@ -271,7 +271,7 @@ resource "google_cloud_run_v2_job" "graph_release" {
 
         env {
           name  = "DATACOMMONS_SERVICE_NAME"
-          value = "projects/${var.project_id}/locations/${var.region}/services/${var.datacommons_service_name}"
+          value = local.datacommons_service_resource
         }
 
         # Our mixer and its SDMX API, which the gate reads. The dev graph
