@@ -698,17 +698,22 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
   # 3000 s. A failure before the build records nothing, so the next tick, 600 s
   # later, retries at once.
   #
-  # ALIGN_SUM over a 3300 s window (3000 s plus 300 s for Scheduler and
-  # start-up latency) counts the executions, and a threshold above 1 with no
-  # duration opens the alert on the second failed attempt: about 20 minutes
-  # after the first tick for a quick build failure, 10 minutes for a failure
-  # before the build. An outage that lasts keeps two counts in the window, so
-  # one incident stays open for it. Two single failures, each cleared by its
-  # retry, also open the alert when they land within 55 minutes of each other.
+  # ALIGN_SUM over a 6300 s window counts the executions, and a threshold
+  # above 1 with no duration opens the alert on the second failed attempt:
+  # about 20 minutes after the first tick for a quick build failure, 10
+  # minutes for a failure before the build. The window spans two retry gaps
+  # (2 x 3000 s) plus 300 s for Scheduler and start-up latency, so during an
+  # outage it always holds the latest failure and the one before it, and one
+  # incident stays open until the dependency recovers. A window of one gap
+  # would drop to one count between slow failures (a build failing after 29
+  # minutes fails again 40 minutes later) and close and reopen the incident.
+  # The incident closes about 105 minutes after the last failure. Two single
+  # failures, each cleared by its retry, also open the alert when they land
+  # within 105 minutes of each other.
   # A backoff tick whose own stale check cannot read ends `unavailable` and
   # counts, since that read failed.
   conditions {
-    display_name = "graph release ended unavailable twice in 55 minutes"
+    display_name = "graph release ended unavailable twice in 105 minutes"
 
     condition_threshold {
       filter          = "resource.type=\"cloud_run_job\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.graph_release_unavailable.name}\""
@@ -717,7 +722,7 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
       duration        = "0s"
 
       aggregations {
-        alignment_period   = "3300s"
+        alignment_period   = "6300s"
         per_series_aligner = "ALIGN_SUM"
       }
     }

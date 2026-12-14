@@ -26,7 +26,7 @@ Infrastructure that more than one stack (or more than one repo's CI) depends on.
 
   Caution: WIF pools and providers soft-delete for 30 days once destroyed — don't casually destroy/recreate the pool or the `github` provider.
 
-- **Artifact Registry repo `datacommons`** — shared Docker registry: the `dcp`, `ai`, and `apis` service images all push here, so it belongs to no single stack. Owned here, not in `../dcp`. Each image keeps its ten most recent versions and drops any other tagged version older than thirty days. The `ai` and `apis` builds push an image index per tag with an untagged image and attestation manifest under it. Their packages, `dfo-apis` and `dfo-ai`, also drop untagged versions older than thirty days. Cleanup skips a manifest while an index still references it ([cleanup policy docs](https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy)), so the untagged rule reaches only manifests whose index is gone. The dcp image is pinned by digest, so its untagged versions stay.
+- **Artifact Registry repo `datacommons`** — shared Docker registry: the `dcp`, `ai`, and `apis` service images all push here, so it belongs to no single stack. Owned here, not in `../dcp`. Each image keeps its ten most recent tagged versions and drops any other tagged version older than thirty days.
 
 - **Artifact Registry repo `dfo-dcp-build-cache`** — a second, dcp-only registry for BuildKit cache manifests. AR IAM grants writer at the repository level, so a cache repo shared with `ai`/`apis` would let their deployers overwrite dcp's cache. `dfo-dcp-deployer` is the only identity granted `roles/artifactregistry.writer` on it. Keeps the two most recent cache manifests and drops any other manifest, tagged or not, older than fourteen days.
 
