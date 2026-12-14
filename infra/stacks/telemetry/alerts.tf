@@ -2,22 +2,19 @@
 # analytics dbt build reads. The Jobs belong to the website and ai stacks, and
 # this stack names them by their fixed names.
 
-# An email channel carries one address, so each recipient in the principals
-# secret's alerts object (main.tf) gets a channel, keyed and named by its
-# label.
-resource "google_monitoring_notification_channel" "alert_email" {
-  for_each = toset(nonsensitive(keys(local.principals.alerts)))
+# Every alert policy in this stack notifies the one channel
+# var.alert_notification_channel names, a Slack channel made by hand in the
+# console, so this stack holds no address. With the variable null, the
+# policies record incidents in Cloud Monitoring and notify no one.
+data "google_monitoring_notification_channel" "alerts" {
+  count = var.alert_notification_channel == null ? 0 : 1
 
   project      = var.project_id
-  display_name = "Telemetry pipeline alerts: ${each.key}"
-  type         = "email"
-  labels = {
-    email_address = local.principals.alerts[each.key]
-  }
+  display_name = var.alert_notification_channel
 }
 
 locals {
-  alert_notification_channels = [for c in google_monitoring_notification_channel.alert_email : c.id]
+  alert_notification_channels = data.google_monitoring_notification_channel.alerts[*].name
 
   # Both Jobs run hourly with max_retries = 0, so each failed run is one
   # failed execution.
