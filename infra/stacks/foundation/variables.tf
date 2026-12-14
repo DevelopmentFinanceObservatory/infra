@@ -154,7 +154,7 @@ variable "billing_account_id" {
 }
 
 variable "gemini_key_projects" {
-  description = "The projects that own this environment's Gemini API keys, keyed by caller (such as apis or ai), one budget each. project_number is the digits after `projects/` in the key name `gcloud services api-keys lookup <key string>` prints. It can belong to another project than project_id when the key came from AI Studio. budget_usd is the monthly Gemini API spend, in USD, that the budget's thresholds are percentages of. Empty disables the Gemini budgets."
+  description = "The projects that own this environment's Gemini API keys, keyed by a name for each project (such as dev-services or evals), one budget each. project_number is the digits after `projects/` in the key name `gcloud services api-keys lookup <key string>` prints. It can belong to another project than project_id when the key came from AI Studio. budget_usd is the monthly Gemini API spend, in USD, that the budget's thresholds are percentages of. Empty disables the Gemini budgets."
   type = map(object({
     project_number = string
     budget_usd     = optional(number, 500)

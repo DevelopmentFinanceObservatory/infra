@@ -13,8 +13,11 @@ namespace  = "dfo-dev"
 region     = "northamerica-northeast1"
 
 # The Gemini key the DFO prototype app reads (dfo.tf).
-# Dev shares one Gemini key across callers.
-search_api_gemini_api_key_secret_id = "dfo-dev-gemini-api-key"
+# One Gemini key per caller, each from dev-fin-observatory.
+search_api_gemini_api_key_secret_id = "dfo-dev-dcp-gemini-api-key"
+# The shared key the service mounted before. Revisions from then still mount
+# it, so the serving SA keeps access until the rollback window passes.
+gemini_api_key_retained_secret_ids = ["dfo-dev-gemini-api-key"]
 
 # Deletion protection for stateful resources holding persistent data. In the
 # upstream module this maps to the Spanner *database* deletion_protection and
@@ -103,13 +106,17 @@ ingestion_input_path = "ingestion/input"
 # =============================================================================
 # Ingestion - Postprocessing
 # =============================================================================
-# Provisions a dedicated BigQuery reservation (slot commitment) for Spanner federated
-# queries (used internally to boost performance). This ensures query capacity for
-# postprocessing / ingestion steps.
-# NOTE: Only one reservation can exist per GCP project per region. If you are deploying
-# multiple environments (e.g. dev and prod) in the same project, set this to true for
-# one deployment, and false for all others. See Data Commons documentation for more details.
-spanner_create_bigquery_reservation = true
+# No BigQuery reservation. The upstream module would create an Enterprise
+# autoscale reservation for the EXTERNAL_QUERY calls the origin-catalogue job
+# and ingestion postprocessing make to Spanner. Those queries use under 20
+# slot-hours a month, but each 15-minute origin-catalogue burst wakes the
+# autoscaler at its 50-slot, 60-second minimum, which billed about 80
+# slot-hours a day. Without a reservation the project runs them on demand.
+# Regional queries then bill on demand by bytes: prod's measured volume is
+# about 0.29 TB billed a month (origin catalogue about 178 GB, ingestion
+# postprocessing about 114 GB), a few dollars.
+# This overrides the CLI-owned value in terraform.tfvars.
+spanner_create_bigquery_reservation = false
 
 # datacommons_services_image lives in image.auto.tfvars, not here — that file
 # is machine-written by dfo-dcp's deploy workflow and carved out of

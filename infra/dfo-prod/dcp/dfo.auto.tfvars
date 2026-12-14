@@ -13,7 +13,7 @@ namespace  = "dfo-prod"
 region     = "europe-west1"
 
 # The Gemini key the DFO prototype app reads (dfo.tf).
-# One Gemini key per caller, each from its own AI Studio project.
+# One Gemini key per caller, all in AI Studio project gen-lang-client-0530528735.
 search_api_gemini_api_key_secret_id = "dfo-prod-dcp-gemini-api-key"
 
 stateful_deletion_protection  = true
@@ -50,8 +50,9 @@ datacommons_services_memory                       = "16G"
 # =============================================================================
 # Ingestion
 # =============================================================================
-ingestion_input_path                = "ingestion/input"
-spanner_create_bigquery_reservation = true
+ingestion_input_path = "ingestion/input"
+# No BigQuery reservation. infra/dfo-dev/dcp/dfo.auto.tfvars explains why.
+spanner_create_bigquery_reservation = false
 
 # datacommons_services_image lives in image.auto.tfvars, which dfo-dcp's
 # deploy workflow writes.

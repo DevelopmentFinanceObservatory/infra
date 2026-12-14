@@ -43,7 +43,7 @@ datasets_worker_min_instances = 1
 # "Caller authentication" in infra/dfo-dev/apis/README.md.
 allow_unauthenticated = false
 
-# One Gemini key per caller, each from its own AI Studio project.
+# One Gemini key per caller, all in AI Studio project gen-lang-client-0530528735.
 gemini_api_key_secret_id                  = "dfo-prod-apis-gemini-api-key"
 search_catalogue_gemini_api_key_secret_id = "dfo-prod-search-catalogue-gemini-api-key"
 

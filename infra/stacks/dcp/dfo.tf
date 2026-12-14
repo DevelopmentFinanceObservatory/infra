@@ -38,11 +38,19 @@ resource "null_resource" "dc_key_guard" {
 }
 
 # Declared here, not in variables.tf, which keeps the upstream CLI's variables.
-# Prod gives each Gemini caller its own key from its own AI Studio project, so
-# the billing export attributes spend by project. Dev shares one key.
+# Each Gemini caller reads its own key through its own secret. Prod's keys sit
+# in one AI Studio project, gen-lang-client-0530528735, and dev's in
+# dev-fin-observatory, so Monitoring's request counts by credential split
+# spend by caller. The billing export splits it only by project.
 variable "search_api_gemini_api_key_secret_id" {
   description = "Secret Manager id of the Gemini API key set on the Data Commons service as GEMINI_API_KEY for the DFO prototype app, such as dfo-prod-dcp-gemini-api-key. Created outside Terraform, and it must hold a version, or the revision the script creates cannot start."
   type        = string
+}
+
+variable "gemini_api_key_retained_secret_ids" {
+  description = "Secret Manager ids of Gemini key secrets a previous Data Commons service revision still mounts as GEMINI_API_KEY. The serving SA keeps secretAccessor on each, so that revision can start instances and take rollback traffic. Empty the list once the rollback window passes."
+  type        = list(string)
+  default     = []
 }
 
 # Fails the plan when the secret does not exist, before the grant and the
@@ -51,12 +59,21 @@ data "google_secret_manager_secret" "search_api_gemini" {
   secret_id = var.search_api_gemini_api_key_secret_id
 }
 
-# The serving SA reads the Gemini key secret through this per-secret grant.
+# The serving SA reads the Gemini key secret, and any secret in
+# var.gemini_api_key_retained_secret_ids, through these per-secret grants.
 # The stack module grants it the DC and Maps key secrets the same way and no
-# project-wide secretmanager.secretAccessor.
+# project-wide secretmanager.secretAccessor. Keyed by secret id, so a secret
+# that moves from the mount to the retained list keeps its grant. Each
+# environment root's gemini_key_moves.tf moved this grant from its unkeyed
+# address to its secret id.
 resource "google_secret_manager_secret_iam_member" "serving_sa_gemini_key" {
+  for_each = setunion(
+    [data.google_secret_manager_secret.search_api_gemini.secret_id],
+    var.gemini_api_key_retained_secret_ids,
+  )
+
   project   = var.project_id
-  secret_id = data.google_secret_manager_secret.search_api_gemini.secret_id
+  secret_id = each.value
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${module.stack.datacommons_service_service_account_email}"
 }
