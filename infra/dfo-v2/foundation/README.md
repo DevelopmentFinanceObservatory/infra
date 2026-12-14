@@ -1,5 +1,7 @@
 # Isolated v2 prerequisites
 
+Follow the [approval boundaries](../README.md#approval-boundaries) before granting any resource access. Verify that the same green v2 commit includes both APIs #809 and #810 before the first deploy.
+
 Apply only after approval. Run `terraform init -lockfile=readonly`, `terraform validate` and `terraform plan` here with v2 maintainer access. Keep the existing logging and monitoring APIs enabled. Confirm the deployer from the identity root exists. Check that the generated auth file exclusion in [APIs #809](https://github.com/DevelopmentFinanceObservatory/apis/pull/809) has reached v2 before granting registry access.
 
 The registry writer can publish images in this project. Pin the Data Commons image by digest. Cloud Run permissions belong to the API root. The unused AI deployer and planner identities satisfy shared stack lookups without trusting any external workflow.

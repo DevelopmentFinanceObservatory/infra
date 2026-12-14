@@ -1,5 +1,7 @@
 # Isolated API and worker
 
+Follow the [approval boundaries](../README.md#approval-boundaries) before granting any resource access. Verify that the same green v2 commit includes both APIs #809 and #810 before the first deploy.
+
 This root uses the shared API stack in `v2-fin-observatory`. The API requires authenticated invocation. Only the internal task queue invokes the worker. The API has one to five instances with one CPU and 4 GiB each. The worker has one to four with two CPUs and 6 GiB each. Even with schedules paused, applying this plan incurs charges. Obtain approval before applying any paid resources or copying data.
 
 ## Prerequisites
