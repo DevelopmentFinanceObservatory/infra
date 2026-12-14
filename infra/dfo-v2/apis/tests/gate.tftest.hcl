@@ -1,0 +1,91 @@
+mock_provider "google" {
+  mock_data "google_project" {
+    defaults = { number = "950587840944" }
+  }
+  mock_data "google_secret_manager_secret_version" {
+    defaults = { secret_data = "{\"invokers\":{}}" }
+  }
+}
+
+mock_provider "time" {}
+mock_provider "google" {
+  alias = "sql"
+}
+
+override_data {
+  target = data.google_service_account.apis_deployer
+  values = {
+    name  = "projects/v2-fin-observatory/serviceAccounts/dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com"
+    email = "dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com"
+  }
+}
+
+variables {
+  platform_psc_service_attachment_uri = "projects/test/regions/northamerica-northeast1/serviceAttachments/test"
+  platform_dns_name                   = "test.northamerica-northeast1.sql.goog"
+}
+
+run "placeholder" {
+  command = plan
+  assert {
+    condition     = alltrue([for job in google_cloud_scheduler_job.datasets_maintenance : job.paused])
+    error_message = "The bootstrap image cannot run datasets-maintenance."
+  }
+}
+
+run "bootstrap" {
+  variables {
+    datasets_maintenance_bootstrap_image = "example.invalid/apis:deployed"
+  }
+  command = plan
+  assert {
+    condition     = google_cloud_scheduler_job.graph_release.paused && google_cloud_scheduler_job.origin_catalogue.paused && google_cloud_scheduler_job.search_catalogue[0].paused
+    error_message = "Publication must start paused."
+  }
+  assert {
+    condition = toset([for task, job in google_cloud_scheduler_job.datasets_maintenance : task if !job.paused]) == toset([
+      "sweep", "age-operations", "sweep-export-claims"
+    ])
+    error_message = "Bootstrap and post-sample cleanup must run without render-ahead."
+  }
+  assert {
+    condition     = !var.allow_unauthenticated && var.search_measurement && !var.v2_answer_memo && var.graph_release_serving && google_cloud_run_v2_service.datasets_worker.name == "dfo-v2-datasets-worker" && module.apis_service.service_name == "dfo-v2-apis"
+    error_message = "Bootstrap needs the private API, worker and metrics with memo reads disabled."
+  }
+}
+
+run "measurement" {
+  command = plan
+  variables {
+    datasets_maintenance_bootstrap_image = "example.invalid/apis:deployed"
+    graph_release_enabled                = true
+    search_catalogue_tick                = false
+    v2_answer_memo                       = true
+  }
+  assert {
+    condition     = !google_cloud_scheduler_job.graph_release.paused && !google_cloud_scheduler_job.origin_catalogue.paused && length(google_cloud_scheduler_job.search_catalogue) == 0 && alltrue([for job in google_cloud_scheduler_job.datasets_maintenance : !job.paused])
+    error_message = "Only the graph builder runs the search catalogue during the weekly sample."
+  }
+  assert {
+    condition     = google_cloud_run_v2_service_iam_member.apis_deployer_invoker.role == "roles/run.invoker" && google_service_account_iam_member.apis_deployer_self_id_token.role == "roles/iam.serviceAccountOpenIdTokenCreator"
+    error_message = "The deployer needs to probe the private API."
+  }
+}
+
+run "reject_early_enablement" {
+  command = plan
+  variables {
+    v2_answer_memo = true
+  }
+  expect_failures = [var.v2_answer_memo]
+}
+
+run "reject_outside_isolated_project" {
+  command = plan
+  variables {
+    project_id            = "another-project"
+    graph_release_enabled = true
+    v2_answer_memo        = true
+  }
+  expect_failures = [var.v2_answer_memo]
+}

@@ -372,3 +372,17 @@ variable "search_stream_accepted" {
   type        = bool
   default     = false
 }
+
+variable "v2_answer_memo" {
+  description = "Enable shared Search readings and answers for the isolated v2 measurement."
+  type        = bool
+  default     = false
+
+  validation {
+    condition = !var.v2_answer_memo || (
+      var.project_id == "v2-fin-observatory" && !var.allow_unauthenticated &&
+      var.search_measurement && var.graph_release_enabled && var.graph_release_coverage && var.graph_release_origin
+    )
+    error_message = "The Step 1 memo requires a private v2 API with request metrics, an active release builder and published serving views."
+  }
+}
