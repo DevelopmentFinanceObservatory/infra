@@ -28,8 +28,14 @@ variables {
 run "bootstrap" {
   command = plan
   assert {
-    condition     = google_cloud_scheduler_job.graph_release.paused && google_cloud_scheduler_job.origin_catalogue.paused && google_cloud_scheduler_job.search_catalogue[0].paused && alltrue([for job in google_cloud_scheduler_job.datasets_maintenance : job.paused])
-    error_message = "All scheduled work must start paused."
+    condition     = google_cloud_scheduler_job.graph_release.paused && google_cloud_scheduler_job.origin_catalogue.paused && google_cloud_scheduler_job.search_catalogue[0].paused
+    error_message = "Publication must start paused."
+  }
+  assert {
+    condition = toset([for task, job in google_cloud_scheduler_job.datasets_maintenance : task if !job.paused]) == toset([
+      "sweep", "age-operations", "sweep-export-claims"
+    ])
+    error_message = "Bootstrap and post-sample cleanup must run without render-ahead."
   }
   assert {
     condition     = !var.allow_unauthenticated && var.search_measurement && !var.v2_answer_memo && var.graph_release_serving && google_cloud_run_v2_service.datasets_worker.name == "dfo-v2-datasets-worker" && module.apis_service.service_name == "dfo-v2-apis"
