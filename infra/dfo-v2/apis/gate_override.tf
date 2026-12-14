@@ -7,6 +7,7 @@ resource "google_cloud_scheduler_job" "datasets_maintenance" {
   # A fresh stack has no maintenance executable. Refresh the job after the
   # first deploy so cleanup starts independently of the measurement window.
   paused = (
+    var.replay_drained ||
     startswith(google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].image, "gcr.io/cloudrun/hello") ||
     (each.key == "render-ahead" && !var.graph_release_enabled)
   )

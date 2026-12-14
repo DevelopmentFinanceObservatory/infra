@@ -32,3 +32,28 @@ resource "google_cloud_run_v2_service_iam_member" "dc_invoker_graph_release_job"
 resource "google_cloud_run_v2_service_iam_member" "graph_release_job_dc_viewer" {
   count = var.use_dev_mixer ? 0 : 1
 }
+
+# Keep the replay configuration at shutdown without retaining service access.
+module "apis_service" {
+  min_instances = var.replay_drained ? 0 : 1
+}
+
+resource "google_cloud_run_v2_service_iam_member" "graph_generation_dc_viewer" {
+  count = var.replay_drained ? 0 : 1
+}
+
+resource "google_cloud_run_v2_service_iam_member" "graph_generation_dc_viewer_worker" {
+  count = var.replay_drained ? 0 : 1
+}
+
+resource "google_cloud_run_v2_service_iam_member" "dc_invoker_apis" {
+  count = var.replay_drained ? 0 : 1
+}
+
+resource "google_cloud_run_v2_service_iam_member" "dc_invoker_datasets_worker" {
+  count = var.replay_drained ? 0 : 1
+}
+
+resource "google_cloud_run_v2_service_iam_member" "dc_invoker_search_catalogue_job" {
+  count = var.replay_drained ? 0 : 1
+}

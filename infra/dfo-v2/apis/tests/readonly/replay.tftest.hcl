@@ -157,3 +157,13 @@ run "reject_incompatible_declarations" {
   }
   expect_failures = [var.use_dev_mixer]
 }
+
+run "reject_drain_with_memo" {
+  command = plan
+  variables {
+    replay_drained                = true
+    datasets_worker_min_instances = 0
+    v2_answer_memo                = true
+  }
+  expect_failures = [var.replay_drained]
+}
