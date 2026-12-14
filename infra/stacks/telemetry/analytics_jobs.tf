@@ -4,10 +4,10 @@
 # repository (analytics.tf), and each Job's args pick the command, since the
 # image has no entrypoint:
 #
-#   dfo-prod-analytics-dbt        dbt build --target prod, hourly at minute 25
+#   dfo-prod-analytics-dbt        dbt build --target prod, every 4 hours at minute 25
 #   dfo-prod-analytics-edge       python -m dfo_analytics.extract.edge, hourly at minute 5
 #   dfo-prod-analytics-grade      python -m dfo_analytics.grade, daily at 04:30 UTC
-#   dfo-prod-analytics-freshness  dbt source freshness --target prod, hourly at minute 50
+#   dfo-prod-analytics-freshness  dbt source freshness --target prod, every 4 hours at minute 50
 #   dfo-prod-analytics-repos      python -m dfo_analytics.repos, Mondays at 04:00 UTC
 #   dfo-prod-analytics-lighthouse python -m dfo_analytics.lighthouse, Mondays at 05:00 UTC
 #   dfo-prod-analytics-replay     python -m dfo_analytics.replay, Mondays at 06:00 UTC
@@ -47,11 +47,11 @@ variable "analytics_jobs_image" {
   }
 }
 
-# The scheduled dbt build: the dbt Job's hourly trigger, and the freshness
+# The scheduled dbt build: the dbt Job's 4-hourly trigger, and the freshness
 # Job, which checks the sources that build reads and so runs only beside it.
 # The dbt Job itself exists with analytics_jobs_enabled alone.
 variable "analytics_dbt_schedule_enabled" {
-  description = "Creates the dbt Job's hourly trigger and its alert, and the source freshness Job with its trigger and alert. Needs analytics_jobs_enabled."
+  description = "Creates the dbt Job's 4-hourly trigger and its alert, and the source freshness Job with its trigger and alert. Needs analytics_jobs_enabled."
   type        = bool
   default     = false
 
@@ -195,7 +195,7 @@ locals {
       # analytics repository's dbt/profiles.yml).
       timeout  = "2700s"
       memory   = "1Gi"
-      schedule = "25 * * * *"
+      schedule = "25 */4 * * *"
       env      = {}
       secrets  = {}
     }
@@ -205,7 +205,7 @@ locals {
       timeout = "2700s"
       # An object at the extract's 256 MiB decompressed cap peaks near 1.3 GiB.
       memory = "2Gi"
-      # Before dbt's minute 25, so the hourly build reads this hour's load.
+      # Before dbt's minute 25, so the build reads that hour's load.
       schedule = "5 * * * *"
       env = {
         EDGE_LOGS_BUCKET    = local.analytics_edge_logs_bucket
@@ -245,7 +245,7 @@ locals {
       args     = ["dbt", "source", "freshness", "--target", "prod", "--project-dir", "dbt", "--profiles-dir", "dbt"]
       timeout  = "900s"
       memory   = "1Gi"
-      schedule = "50 * * * *"
+      schedule = "50 */4 * * *"
       env      = {}
       secrets  = {}
     }
@@ -416,8 +416,9 @@ locals {
   # Reads the Langfuse observations langfuse_export holds for the same
   # environment as the grader and writes their specs to langfuse_specs, which
   # the Job creates. Hourly at minute 35, after the export (minute 0, 1,800 s
-  # timeout) has finished, so the dbt build at minute 25 reads the next hour's
-  # run. Observations loaded later are registered on the next run. The Job
+  # timeout) has finished, so the next dbt build, at minute 25 of the next
+  # 4-hourly mark, reads the run. Observations loaded later are registered on
+  # the next run. The Job
   # shares the Langfuse key with the export and the grader, and its times keep
   # them apart: a run's 20-minute deadline ends it by minute 55, clear of the
   # export at minute 0, and the hours 04:00 to 06:59 are skipped, clear of the
@@ -709,20 +710,22 @@ resource "google_cloud_scheduler_job" "analytics" {
 # the Jobs that have one.
 locals {
   analytics_job_not_succeeding_hours = {
-    dbt               = 3
+    dbt               = 9
     edge              = 3
-    freshness         = 3
+    freshness         = 9
     "call-specs"      = 5
     "ga4-user-ranges" = 26
   }
 }
 
-# The hourly Jobs alert when no execution has succeeded for three hours, as
-# export_job_not_succeeding (alerts.tf) does for the export Jobs. That covers
-# a failing run, a paused trigger and a deleted Job alike. A single failed
-# hourly run raises nothing, since the next one retries it: the dbt build
+# The edge Job alerts when no execution has succeeded for three hours, as
+# export_job_not_succeeding (alerts.tf) does for the export Jobs. The 4-hourly
+# dbt and freshness Jobs use nine hours. Two successes are four hours apart, a
+# single failed run stretches that to eight, and the ninth hour is slack. That
+# covers a failing run, a paused trigger and a deleted Job alike. A single failed
+# run raises nothing, since the next one retries it. The dbt build
 # replaces the last three days, and the edge extract reads objects for three
-# days after they land. The freshness Job is hourly too, and
+# days after they land. The freshness Job runs every 4 hours, and
 # analytics_job_failed below also alerts on each failed freshness run. The
 # call-specs Job skips three runs a night, 04:35 to 06:35, so its last
 # success and the next can be four hours apart; its window is five hours,
@@ -1011,7 +1014,7 @@ resource "google_monitoring_alert_policy" "analytics_call_specs_lost" {
 # cutover: assert_backfill_deliveries_counts_are_frozen and
 # assert_delivery_line_cutover_vars_match_the_data. The metric counts their
 # WARN result lines, as analytics_edge_objects_lost does for the edge extract.
-# The dbt Job runs hourly, so a standing warning logs again each run.
+# The dbt Job runs every 4 hours, so a standing warning logs again each run.
 resource "google_logging_metric" "analytics_reconcile_warned" {
   count = local.analytics_jobs_count
 
@@ -1066,9 +1069,9 @@ resource "google_monitoring_alert_policy" "analytics_reconcile_warned" {
 
   notification_channels = local.alert_notification_channels
 
-  # The dbt Job runs hourly, so a standing warning logs again within the hour
-  # and keeps one incident open.
+  # The dbt Job runs every 4 hours, so a standing warning logs again within
+  # five hours and keeps one incident open.
   alert_strategy {
-    auto_close = "7200s"
+    auto_close = "18000s"
   }
 }

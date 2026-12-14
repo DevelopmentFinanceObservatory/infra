@@ -81,6 +81,18 @@ resource "google_artifact_registry_repository" "datacommons" {
   # version still survives if no delete rule matches it. keep_count is
   # what a Cloud Run rollback depends on. A rollback to a revision whose
   # image this policy has already deleted fails.
+  #
+  # The ai and apis builds push an OCI image index per tag, holding an
+  # untagged image manifest and an untagged attestation manifest. Cleanup
+  # skips an image that a parent manifest references, per
+  # https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy,
+  # so delete-untagged reaches only the children that delete-stale orphaned
+  # by deleting their index, and any index whose tag a later push moved.
+  # Without it those orphans stay forever. The rule covers the dfo-apis and
+  # dfo-ai packages, which hold the whole untagged backlog. dcp's
+  # dfo-services-image stays out of it because the dcp tfvars pin it by
+  # digest, and a pinned digest whose tag a same-tag rebuild moved would
+  # become UNTAGGED and fall to this rule after 30 days.
   cleanup_policy_dry_run = false
 
   cleanup_policies {
@@ -97,6 +109,16 @@ resource "google_artifact_registry_repository" "datacommons" {
     condition {
       older_than = "2592000s"
       tag_state  = "TAGGED"
+    }
+  }
+
+  cleanup_policies {
+    id     = "delete-untagged"
+    action = "DELETE"
+    condition {
+      older_than            = "2592000s"
+      tag_state             = "UNTAGGED"
+      package_name_prefixes = ["dfo-apis", "dfo-ai"]
     }
   }
 

@@ -13,14 +13,16 @@ variable "namespace" {
   type        = string
 }
 
-# Prod gives each Gemini caller its own key from its own AI Studio project, so
-# the billing export attributes spend by project. Dev shares one key.
 variable "alert_notification_channel" {
   description = "Display name of an existing Cloud Monitoring notification channel in this project that every alert policy in the stack notifies. Plan fails unless exactly one channel has that name. Null leaves the policies with no channel."
   type        = string
   default     = null
 }
 
+# Each Gemini caller reads its own key through its own secret. Prod's keys sit
+# in one AI Studio project, gen-lang-client-0530528735, and dev's in
+# dev-fin-observatory, so Monitoring's request counts by credential split
+# spend by caller. The billing export splits it only by project.
 variable "gemini_api_key_secret_id" {
   description = "Secret Manager id of the Gemini API key the apis service mounts as GEMINI_API_KEY, such as dfo-prod-apis-gemini-api-key. The secret is created outside Terraform and must hold a version before apply."
   type        = string

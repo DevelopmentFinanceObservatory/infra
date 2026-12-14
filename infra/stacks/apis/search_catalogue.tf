@@ -75,10 +75,11 @@ resource "google_storage_bucket_iam_member" "search_catalogue_job_origin_catalog
   member = google_service_account.search_catalogue_job.member
 }
 
-# The job's own Gemini key, so its spend bills to its own AI Studio project in
-# prod. Created outside Terraform, like the service's key in main.tf.
+# The job's own Gemini key, separate from the service's, so Monitoring can
+# split their spend. Created outside Terraform, like the service's key in
+# main.tf.
 variable "search_catalogue_gemini_api_key_secret_id" {
-  description = "Secret Manager id of the Gemini API key the search catalogue Job mounts as GEMINI_API_KEY, such as dfo-prod-search-catalogue-gemini-api-key. Dev names the service's shared key. The secret must hold a version before apply."
+  description = "Secret Manager id of the Gemini API key the search catalogue Job mounts as GEMINI_API_KEY, such as dfo-prod-search-catalogue-gemini-api-key. The secret must hold a version before apply."
   type        = string
 }
 

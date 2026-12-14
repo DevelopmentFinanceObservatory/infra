@@ -10,7 +10,7 @@ Ai applies after `foundation`, `platform`, `dcp`, and `apis`, and before `websit
 
 Four secrets, each with at least one version:
 
-- `dfo-prod-ai-gemini-api-key`, the service's Gemini API key, from its own AI Studio project on the DFO billing account. `data.google_secret_manager_secret.gemini` fails plan until it exists.
+- `dfo-prod-ai-gemini-api-key`, the service's own Gemini API key, from `gen-lang-client-0530528735`, the AI Studio project on the DFO billing account that holds every prod Gemini key. The keys share that project's rate limits. `data.google_secret_manager_secret.gemini` fails plan until it exists.
 - `dfo-prod-langfuse-public-key` and `dfo-prod-langfuse-secret-key`, a Langfuse Cloud EU key pair.
 - `dfo-prod-ai-principals`, the studio and MCP token readers, which "Writing the secret" in `infra/modules/principals-secret/README.md` describes creating with `scripts/bootstrap-principals.sh prod-fin-observatory dfo-prod-ai-principals FILE`. Change its members with `scripts/bootstrap-principals.sh edit prod-fin-observatory dfo-prod-ai-principals`. Then dispatch the apply with `--ref main` and `stack=ai`. Both objects are empty until someone needs a token. Plan fails while the secret does not exist.
 

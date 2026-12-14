@@ -38,8 +38,10 @@ resource "null_resource" "dc_key_guard" {
 }
 
 # Declared here, not in variables.tf, which keeps the upstream CLI's variables.
-# Prod gives each Gemini caller its own key from its own AI Studio project, so
-# the billing export attributes spend by project. Dev shares one key.
+# Each Gemini caller reads its own key through its own secret. Prod's keys sit
+# in one AI Studio project, gen-lang-client-0530528735, and dev's in
+# dev-fin-observatory, so Monitoring's request counts by credential split
+# spend by caller. The billing export splits it only by project.
 variable "search_api_gemini_api_key_secret_id" {
   description = "Secret Manager id of the Gemini API key set on the Data Commons service as GEMINI_API_KEY for the DFO prototype app, such as dfo-prod-dcp-gemini-api-key. Created outside Terraform, and it must hold a version, or the revision the script creates cannot start."
   type        = string

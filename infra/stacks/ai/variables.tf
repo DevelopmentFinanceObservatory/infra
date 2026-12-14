@@ -13,8 +13,10 @@ variable "namespace" {
   type        = string
 }
 
-# Prod gives each Gemini caller its own key from its own AI Studio project, so
-# the billing export attributes spend by project. Dev shares one key.
+# Each Gemini caller reads its own key through its own secret. Prod's keys sit
+# in one AI Studio project, gen-lang-client-0530528735, and dev's in
+# dev-fin-observatory, so Monitoring's request counts by credential split
+# spend by caller. The billing export splits it only by project.
 variable "gemini_api_key_secret_id" {
   description = "Secret Manager id of the Gemini API key the ai service mounts as GOOGLE_API_KEY, which serves the harness and its direct genai calls, such as dfo-prod-ai-gemini-api-key. The secret is created outside Terraform and must hold a version before apply."
   type        = string

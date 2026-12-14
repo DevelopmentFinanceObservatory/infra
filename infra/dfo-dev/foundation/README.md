@@ -26,7 +26,7 @@ Infrastructure that more than one stack (or more than one repo's CI) depends on.
 
   Caution: WIF pools and providers soft-delete for 30 days once destroyed — don't casually destroy/recreate the pool or the `github` provider.
 
-- **Artifact Registry repo `datacommons`** — shared Docker registry: the `dcp`, `ai`, and `apis` service images all push here, so it belongs to no single stack. Owned here, not in `../dcp`. Each image keeps its ten most recent tagged versions and drops any other tagged version older than thirty days.
+- **Artifact Registry repo `datacommons`** — shared Docker registry: the `dcp`, `ai`, and `apis` service images all push here, so it belongs to no single stack. Owned here, not in `../dcp`. Each image keeps its ten most recent versions and drops any other tagged version older than thirty days. The `ai` and `apis` builds push an image index per tag with an untagged image and attestation manifest under it. Their packages, `dfo-apis` and `dfo-ai`, also drop untagged versions older than thirty days. Cleanup skips a manifest while an index still references it ([cleanup policy docs](https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy)), so the untagged rule reaches only manifests whose index is gone. The dcp image is pinned by digest, so its untagged versions stay.
 
 - **Artifact Registry repo `dfo-dcp-build-cache`** — a second, dcp-only registry for BuildKit cache manifests. AR IAM grants writer at the repository level, so a cache repo shared with `ai`/`apis` would let their deployers overwrite dcp's cache. `dfo-dcp-deployer` is the only identity granted `roles/artifactregistry.writer` on it. Keeps the two most recent cache manifests and drops any other manifest, tagged or not, older than fourteen days.
 
@@ -52,14 +52,16 @@ To create the secret, follow "Writing the secret" in [`infra/modules/principals-
 
 ## Gemini spend budget
 
-`budget.tf` creates one Cloud Billing budget on the Gemini API (billing catalog service "Gemini API", `generativelanguage.googleapis.com`) for each project in `var.gemini_key_projects`, the projects that own this environment's Gemini keys, keyed by caller. Each budget emails when its project's spend reaches 50%, 90% and 100% of the entry's `budget_usd` (default 500 USD a month), and when the forecast for the month reaches 100%. Billing account admins get the default emails. Each address in the principals secret's `budget_alerts` object gets a Cloud Monitoring email channel, named by its label, and every budget's alerts.
+`budget.tf` creates one Cloud Billing budget on the Gemini API (billing catalog service "Gemini API", `generativelanguage.googleapis.com`) for each project in `var.gemini_key_projects`, the projects that own this environment's Gemini keys, keyed by a name for each project. Each budget emails when its project's spend reaches 50%, 90% and 100% of the entry's `budget_usd` (default 500 USD a month), and when the forecast for the month reaches 100%. Billing account admins get the default emails. Each address in the principals secret's `budget_alerts` object gets a Cloud Monitoring email channel, named by its label, and every budget's alerts.
+
+`gemini_keys.tf` enables `generativelanguage.googleapis.com` in this environment's own project when `gemini_key_projects` lists its project number, as dev does for the service keys in `dev-fin-observatory`. Key projects outside this environment enable the API themselves.
 
 The budgets alert and cap nothing. Google reports billing data with a delay of hours, so the first email can arrive well after the spend it describes, and requests keep succeeding past 100%. A hard stop needs a quota on the key's project, which this stack does not set.
 
-The budgets stay off, and the stack plans as a no-op, until `budget.auto.tfvars` holds the two values below. The extra recipients live in the principals secret's `budget_alerts` object, and an empty object leaves billing admins as the only recipients.
+Dev sets both values below in `budget.auto.tfvars`. An empty value switches the budgets off, and the stack then plans them as a no-op. The extra recipients live in the principals secret's `budget_alerts` object, and an empty object leaves billing admins as the only recipients.
 
 - `billing_account_id`: the billing account id. `gcloud billing projects describe <project_number>` prints it.
-- `gemini_key_projects`: one entry per caller, such as `apis = { project_number = "123456789012" }`. The number is the digits after `projects/` in the key name `gcloud services api-keys lookup <key string>` prints. That project can differ from `project_id` when the key came from AI Studio. The budget filter takes the number, so neither the planner nor the applier needs access to that project. An entry's `budget_usd` overrides the 500 USD default.
+- `gemini_key_projects`: one entry per key project, keyed by a name for it, such as `dev-services = { project_number = "123456789012" }`. The number is the digits after `projects/` in the key name `gcloud services api-keys lookup <key string>` prints. That project can differ from `project_id` when the key came from AI Studio. The budget filter takes the number, so neither the planner nor the applier needs access to that project. An entry's `budget_usd` overrides the 500 USD default.
 
 One manual step before the first apply with those values set. `dfo-infra-applier` needs Billing Account Costs Manager on the billing account, and this repo does not manage billing account IAM, so a billing account admin grants it once:
 
