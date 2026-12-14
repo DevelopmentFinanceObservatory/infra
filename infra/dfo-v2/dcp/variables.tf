@@ -1,16 +1,18 @@
 variable "serving" {
-  description = "Set only after the sanitized snapshot, matching artifact metadata, isolated key version and DFO mixer image are available."
+  description = "Set only after the sanitized snapshot, matching artifact metadata, isolated key versions and DFO mixer image are available."
   type = object({
-    image       = string
-    key_version = number
+    image            = string
+    key_version      = number
+    maps_key_version = number
   })
   default = null
   validation {
     condition = var.serving == null ? true : (
       can(regex("^northamerica-northeast1-docker[.]pkg[.]dev/v2-fin-observatory/datacommons/dfo-services-image@sha256:[0-9a-f]{64}$", var.serving.image)) &&
-      can(regex("^[1-9][0-9]*$", tostring(var.serving.key_version)))
+      can(regex("^[1-9][0-9]*$", tostring(var.serving.key_version))) &&
+      can(regex("^[1-9][0-9]*$", tostring(var.serving.maps_key_version)))
     )
-    error_message = "Use an isolated DCP image pinned by digest and a positive numeric v2-only key version."
+    error_message = "Use an isolated DCP image pinned by digest and positive numeric versions for both v2-only keys."
   }
 }
 

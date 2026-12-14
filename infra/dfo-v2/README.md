@@ -9,8 +9,8 @@ Use only project `v2-fin-observatory` (950587840944) in `northamerica-northeast1
 | [Deployment identity](deploy-identity/) | Live apply and repeat plan | 4 created, no drift                                                   | Complete. No project roles                        |
 | [Foundation](foundation/)               | Live plan                  | 15 additions                                                          | Pending approval                                  |
 | [Platform](platform/)                   | Live plan                  | 5 additions                                                           | Pending approval. SQL account lookup during apply |
-| [Empty stores](dcp/)                    | Live plan                  | 27 additions                                                          | Pending approval. Includes Spanner and BigQuery   |
-| [Data Commons serving](dcp/)            | Mock provider plan         | 34 total including stores                                             | Needs sanitized inputs, digest and v2 key         |
+| [Empty stores](dcp/)                    | Mock provider plan         | 28 additions                                                          | Pending approval. Includes Spanner and BigQuery   |
+| [Data Commons serving](dcp/)            | Mock provider plan         | 36 total including stores                                             | Needs sanitized inputs, digest and v2 keys        |
 | [API and worker](apis/)                 | Mock provider plan         | 181 bootstrap or 176 with measurement settings, each from empty state | Needs actual private endpoint and secrets         |
 
 The live plans proposed no changes or deletions. The mock counts describe separate configurations. Do not add them together or infer a transition plan from the difference. Review a new saved plan at each stage using actual predecessor outputs. Keep plan binaries out of Git. A plan against empty state cannot verify a quota, an IAM grant, an image or a database connection.
