@@ -33,8 +33,8 @@ resource "google_project_service" "backend" {
   disable_on_destroy = false
 }
 
-# Use the two upstream v1.1.7 modules directly. The ingestion workflow,
-# keys stored as plaintext in state and Maps are unnecessary for replay.
+# Use the two upstream v1.1.7 modules directly. The ingestion workflow
+# and keys stored as plaintext in state are unnecessary for replay.
 module "spanner" {
   source = "git::https://github.com/datacommonsorg/datacommons.git//infra/dcp/modules/spanner?ref=d78e300413ffe76e1fc161cbc19a68b954ba0128"
 
@@ -58,6 +58,33 @@ resource "google_secret_manager_secret" "dc_key" {
   replication {
     auto {}
   }
+}
+
+resource "google_secret_manager_secret" "maps_key" {
+  secret_id = "dfo-v2-maps-api-key"
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+}
+
+locals {
+  # The combined image checks both variables before starting the private mixer.
+  serving_secrets = var.serving == null ? [] : [
+    {
+      name    = "DC_API_KEY"
+      secret  = google_secret_manager_secret.dc_key.secret_id
+      version = tostring(var.serving.key_version)
+    },
+    {
+      name    = "MAPS_API_KEY"
+      secret  = google_secret_manager_secret.maps_key.secret_id
+      version = tostring(var.serving.maps_key_version)
+    }
+  ]
 }
 
 module "serving" {
@@ -89,12 +116,8 @@ module "serving" {
     { name = "WORKFLOW_LOCATION", value = var.region },
     { name = "INGESTION_WORKFLOW_NAME", value = "" }
   ]
-  secret_env_vars = [{
-    name    = "DC_API_KEY"
-    secret  = google_secret_manager_secret.dc_key.secret_id
-    version = tostring(var.serving.key_version)
-  }]
-  depends_on = [google_project_service.backend]
+  secret_env_vars = local.serving_secrets
+  depends_on      = [google_project_service.backend]
 }
 
 resource "google_storage_bucket_iam_member" "serving" {
