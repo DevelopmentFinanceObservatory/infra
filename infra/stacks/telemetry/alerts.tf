@@ -13,22 +13,6 @@ data "google_monitoring_notification_channel" "alerts" {
   display_name = var.alert_notification_channel
 }
 
-# The email channel the policies used before they moved to Slack. No policy
-# names it, but it stays in this stack for one release: removing it in the
-# same apply that moves the policies made Terraform delete it first, and
-# Cloud Monitoring refuses to delete a channel a policy still names. The next
-# release removes it.
-resource "google_monitoring_notification_channel" "alert_email" {
-  for_each = toset(nonsensitive(keys(local.principals.alerts)))
-
-  project      = var.project_id
-  display_name = "Telemetry pipeline alerts: ${each.key}"
-  type         = "email"
-  labels = {
-    email_address = local.principals.alerts[each.key]
-  }
-}
-
 locals {
   alert_notification_channels = data.google_monitoring_notification_channel.alerts[*].name
 
