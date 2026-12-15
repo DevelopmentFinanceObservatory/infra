@@ -32,9 +32,9 @@
 #
 # The Job runs as the apis runtime identity: the tasks need exactly what the
 # service has (object create and view on the working and pinned buckets, the
-# runtime Postgres role, and for recover the enqueuer grant on the worker
-# queue and actAs on the worker invoker identity in datasets_worker.tf), and a
-# second identity would repeat those grants. The
+# runtime Postgres role, and for recover the enqueuer and viewer grants on
+# both worker queues and actAs on the worker invoker identity in
+# datasets_worker.tf), and a second identity would repeat those grants. The
 # runtime Postgres role holds SELECT, INSERT, UPDATE and DELETE on every
 # table in the `datasets` schema through dataset_store migration
 # 0001_bootstrap.sql's ALTER DEFAULT PRIVILEGES, so age-operations can update
@@ -220,6 +220,8 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
   depends_on = [
     google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer,
     google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_enqueuer,
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_viewer,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_viewer,
     google_service_account_iam_member.datasets_worker_invoker_act_as,
     google_storage_bucket_iam_member.datasets_working_creator,
     google_storage_bucket_iam_member.datasets_working_viewer,

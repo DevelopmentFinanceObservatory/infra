@@ -724,6 +724,26 @@ resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue
   member   = "serviceAccount:${google_service_account.datasets_worker.email}"
 }
 
+# With DATASETS_JOB_QUEUE_LOOKUP on, the maintenance Job's recover task asks
+# each queue whether a v2 job's task still exists (cloudtasks.tasks.get)
+# before it dispatches the job again. The Job runs as the apis runtime
+# identity. The service and the worker never look a task up.
+resource "google_cloud_tasks_queue_iam_member" "datasets_worker_queue_viewer" {
+  project  = google_cloud_tasks_queue.datasets_worker.project
+  location = google_cloud_tasks_queue.datasets_worker.location
+  name     = google_cloud_tasks_queue.datasets_worker.name
+  role     = "roles/cloudtasks.viewer"
+  member   = "serviceAccount:${module.apis_service.runtime_service_account_email}"
+}
+
+resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue_viewer" {
+  project  = google_cloud_tasks_queue.datasets_worker_background.project
+  location = google_cloud_tasks_queue.datasets_worker_background.location
+  name     = google_cloud_tasks_queue.datasets_worker_background.name
+  role     = "roles/cloudtasks.viewer"
+  member   = "serviceAccount:${module.apis_service.runtime_service_account_email}"
+}
+
 output "datasets_worker_background_queue_name" {
   description = "Full resource name of the background Cloud Tasks queue. dfo-apis's DFO_TASKS_BACKGROUND_QUEUE (main.tf) reads this."
   value       = google_cloud_tasks_queue.datasets_worker_background.id
