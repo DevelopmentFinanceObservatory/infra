@@ -117,6 +117,12 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
           value = google_cloud_tasks_queue.datasets_worker.id
         }
 
+        # recover re-dispatches a background build on its own queue.
+        env {
+          name  = "DFO_TASKS_BACKGROUND_QUEUE"
+          value = google_cloud_tasks_queue.datasets_worker_background.id
+        }
+
         env {
           name  = "DFO_WORKER_URL"
           value = local.datasets_worker_url
@@ -207,6 +213,7 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
 
   depends_on = [
     google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_enqueuer,
     google_service_account_iam_member.datasets_worker_invoker_act_as,
     google_storage_bucket_iam_member.datasets_working_creator,
     google_storage_bucket_iam_member.datasets_working_viewer,

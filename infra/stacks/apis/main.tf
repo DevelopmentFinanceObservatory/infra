@@ -322,6 +322,9 @@ module "apis_service" {
     DFO_WORKER_URL                     = local.datasets_worker_url
     DFO_WORKER_INVOKER_SERVICE_ACCOUNT = google_service_account.datasets_worker_invoker.email
     DFO_TASKS_QUEUE                    = google_cloud_tasks_queue.datasets_worker.id
+    # The queue v2 builds asked at priority=background go to, one at a time
+    # (datasets_worker.tf).
+    DFO_TASKS_BACKGROUND_QUEUE = google_cloud_tasks_queue.datasets_worker_background.id
 
     # dfo-apis's deadline for one submission of an operation
     # (datasets_worker.tf), built from the locals the queue's retry_config

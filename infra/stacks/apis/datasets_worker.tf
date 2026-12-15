@@ -451,6 +451,13 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = google_cloud_tasks_queue.datasets_worker.id
       }
 
+      # The queue the worker's dispatch of a v2 build asked at
+      # priority=background goes to (datasets_worker_background below).
+      env {
+        name  = "DFO_TASKS_BACKGROUND_QUEUE"
+        value = google_cloud_tasks_queue.datasets_worker_background.id
+      }
+
       # dfo-apis's deadline for one submission of an operation, the same value
       # the apis service reads.
       env {
@@ -650,6 +657,57 @@ resource "google_cloud_tasks_queue_iam_member" "datasets_worker_queue_enqueuer_w
   name     = google_cloud_tasks_queue.datasets_worker.name
   role     = "roles/cloudtasks.enqueuer"
   member   = "serviceAccount:${google_service_account.datasets_worker.email}"
+}
+
+# The background queue takes the tasks of v2 builds asked at
+# priority=background, one at a time, so the Studio harness's early builds
+# never hold more than one worker instance. File jobs, foreground builds and a
+# background build a foreground request joins go to the queue above. The retry
+# settings are the queue above's, since the same worker lease bounds a retry
+# here. A worker that hangs holds this queue for the 1,800 s dispatch deadline.
+resource "google_cloud_tasks_queue" "datasets_worker_background" {
+  name     = "${var.namespace}-datasets-worker-background"
+  project  = var.project_id
+  location = var.region
+
+  rate_limits {
+    max_concurrent_dispatches = 1
+    max_dispatches_per_second = 1
+  }
+
+  retry_config {
+    max_attempts       = local.datasets_retry_max_attempts
+    max_retry_duration = "${(local.datasets_retry_max_attempts - 1) * local.datasets_retry_backoff_seconds}s"
+    min_backoff        = "${local.datasets_retry_backoff_seconds}s"
+    max_backoff        = "${local.datasets_retry_backoff_seconds}s"
+    max_doublings      = 16
+  }
+
+  depends_on = [google_project_service.cloudtasks]
+}
+
+# The apis runtime identity, which the maintenance job also runs as, enqueues
+# background builds and recover re-dispatches them.
+resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue_enqueuer" {
+  project  = google_cloud_tasks_queue.datasets_worker_background.project
+  location = google_cloud_tasks_queue.datasets_worker_background.location
+  name     = google_cloud_tasks_queue.datasets_worker_background.name
+  role     = "roles/cloudtasks.enqueuer"
+  member   = "serviceAccount:${module.apis_service.runtime_service_account_email}"
+}
+
+# The worker dispatches through the same rule as the apis service.
+resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue_enqueuer_worker" {
+  project  = google_cloud_tasks_queue.datasets_worker_background.project
+  location = google_cloud_tasks_queue.datasets_worker_background.location
+  name     = google_cloud_tasks_queue.datasets_worker_background.name
+  role     = "roles/cloudtasks.enqueuer"
+  member   = "serviceAccount:${google_service_account.datasets_worker.email}"
+}
+
+output "datasets_worker_background_queue_name" {
+  description = "Full resource name of the background Cloud Tasks queue. dfo-apis's DFO_TASKS_BACKGROUND_QUEUE (main.tf) reads this."
+  value       = google_cloud_tasks_queue.datasets_worker_background.id
 }
 
 output "datasets_worker_queue_name" {
