@@ -521,7 +521,8 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
   # without an ordering edge into them, Terraform's DAG could create the
   # revision before the bucket/Cloud SQL/self-signBlob grants existed. A revision
   # started with a real (non-placeholder) image and a missing grant fails
-  # its startup probe the same way a missing worker surface does.
+  # its startup probe the same way a missing worker surface does. The queue
+  # and actAs grants let the worker enqueue a retry and a v2 job's next task.
   depends_on = [
     google_storage_bucket_iam_member.datasets_worker_working_creator,
     google_storage_bucket_iam_member.datasets_worker_working_viewer,
@@ -532,6 +533,9 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
     google_sql_user.datasets_worker_runtime,
     google_service_account_iam_member.datasets_worker_token_creator,
     google_cloud_run_v2_service_iam_member.graph_generation_dc_viewer_worker,
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer_worker,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_enqueuer_worker,
+    google_service_account_iam_member.datasets_worker_invoker_act_as_worker,
   ]
 }
 

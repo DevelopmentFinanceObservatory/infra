@@ -412,6 +412,17 @@ module "apis_service" {
     network    = module.psc_network.network_id
     subnetwork = module.psc_network.subnetwork_id
   }
+
+  # The service enqueues on both worker queues and names the invoker identity
+  # as each task's OIDC principal (datasets_worker.tf), so a revision waits
+  # for those grants. A module-level depends_on would close a cycle through
+  # runtime_service_account_email. See the module README's "Ordering a
+  # revision on out-of-module resources" section.
+  readiness_dependencies = [
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer.id,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_enqueuer.id,
+    google_service_account_iam_member.datasets_worker_invoker_act_as.id,
+  ]
 }
 
 # Each member in the principals secret's invokers object, keyed by label, gets
