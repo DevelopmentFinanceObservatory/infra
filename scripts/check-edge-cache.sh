@@ -19,8 +19,11 @@
 #      refuses a key. Both the cache status and the HTTP status are printed.
 #   4. A HEAD of the v1 manifest, cached by the GETs in check 2, answers
 #      DYNAMIC, so the edge serves and stores GET only.
-#   5. The /file selector answers DYNAMIC and HTTP 200, with the bytes served
-#      through the gateway and no redirect.
+#   5. The /file selector, read with Origin: https://example.org, answers
+#      DYNAMIC, HTTP 200 and Access-Control-Allow-Origin: *, with the bytes
+#      served through the gateway and no redirect. The website follows the
+#      storage redirect only for a keyless read that carries an Origin, as a
+#      page's does; with no Origin it answers dfo-apis' 302 to storage.
 #   6. No response shows the Cache-Tag header, which Cloudflare strips.
 #
 # With --after-purge, run after purging the version's cache tag
@@ -210,11 +213,13 @@ else
     head="$(status --any-status "$manifest_v1_path" -I | head -n 1)" || head="error"
     expect "HEAD $manifest_v1_path" "$head" DYNAMIC
 
-    # The selector answers 200 with the bytes through the gateway, uncached.
-    selector_out="$(status "$selector_path")" || selector_out=$'error\nerror\nerror'
-    { read -r selector; read -r _; read -r selector_code; } <<<"$selector_out"
-    expect "GET $selector_path" "$selector" DYNAMIC
-    expect "GET $selector_path HTTP status" "$selector_code" 200
+    # A page's keyless selector read answers 200 with the bytes through the
+    # gateway, uncached.
+    selector_out="$(status "$selector_path" -H "Origin: https://example.org")" || selector_out=$'error\nerror\nerror'
+    { read -r selector; read -r selector_acao; read -r selector_code; } <<<"$selector_out"
+    expect "GET $selector_path, https://example.org" "$selector" DYNAMIC
+    expect "GET $selector_path, https://example.org HTTP status" "$selector_code" 200
+    expect "GET $selector_path, https://example.org Access-Control-Allow-Origin" "$selector_acao" "*"
 fi
 
 echo "$checks checks, $failures failed."

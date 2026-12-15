@@ -15,12 +15,21 @@ export STUB_LOG="$WORK/calls.log" STUB_QUEUE="$WORK/queue" STUB_COUNT="$WORK/cou
 # curl: prints $STUB_QUEUE/N with CRLF line ends on its Nth call, and exits
 # 22, as --fail-with-body does on an error status, when that file says FAIL
 # or, with --fail-with-body among its arguments, holds a 4xx or 5xx status.
+# A file that says SELECTOR answers as the website's /file selector does: 200
+# with Access-Control-Allow-Origin: * when the call sends an Origin header,
+# and dfo-apis' 302 to storage when it sends none.
 cat >"$WORK/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 echo "curl $*" >>"$STUB_LOG"
 n=$(($(cat "$STUB_COUNT") + 1))
 echo "$n" >"$STUB_COUNT"
 [ "$(cat "$STUB_QUEUE/$n")" = "FAIL" ] && exit 22
+if [ "$(cat "$STUB_QUEUE/$n")" = "SELECTOR" ]; then
+    case " $* " in
+    *" -H Origin: "*) printf 'HTTP/2 200\nCF-Cache-Status: DYNAMIC\nAccess-Control-Allow-Origin: *\n\n' ;;
+    *) printf 'HTTP/2 302\nCF-Cache-Status: DYNAMIC\nLocation: https://storage.googleapis.com/b/o\n\n' ;;
+    esac >"$STUB_QUEUE/$n"
+fi
 sed 's/$/\r/' "$STUB_QUEUE/$n"
 case " $* " in *" --fail-with-body "*) head -n 1 "$STUB_QUEUE/$n" | grep -qE '^HTTP/[0-9.]+ [45]' && exit 22 ;; esac
 exit 0
@@ -35,7 +44,8 @@ failures=0
 
 # run <queue entries...>: queues one response per entry, then runs the script
 # on FILE and SELECTOR, with ARGS (default none) before them. An entry is
-# "FAIL" for a curl failure, "TAG:<status>" for a response carrying
+# "FAIL" for a curl failure, "SELECTOR" for the selector's answer to the
+# headers sent (see the stub), "TAG:<status>" for a response carrying
 # Cache-Tag, "<status>" for a response with no Access-Control-Allow-Origin, or
 # "<status>@<value>" for one whose Access-Control-Allow-Origin is that value, or "<code>:<status>"
 # for a response with that HTTP code.
@@ -49,7 +59,7 @@ run() {
     for s in "$@"; do
         n=$((n + 1))
         case "$s" in
-        FAIL) echo FAIL >"$STUB_QUEUE/$n" ;;
+        FAIL | SELECTOR) echo "$s" >"$STUB_QUEUE/$n" ;;
         TAG:*) printf 'HTTP/2 200\ncache-tag: cv_0123\ncf-cache-status: %s\n\n' "${s#TAG:}" >"$STUB_QUEUE/$n" ;;
         [0-9][0-9][0-9]:*) printf 'HTTP/2 %s\nCF-Cache-Status: %s\n\n' "${s%%:*}" "${s#*:}" >"$STUB_QUEUE/$n" ;;
         *@*) printf 'HTTP/2 200\nCF-Cache-Status: %s\nAccess-Control-Allow-Origin: %s\n\n' "${s%%@*}" "${s#*@}" >"$STUB_QUEUE/$n" ;;
@@ -74,7 +84,7 @@ variants() {
 }
 happy() {
     variants MISS HIT MISS HIT MISS HIT MISS HIT
-    HAPPY=("${VARIANTS[@]}" "${VARIANTS[@]}" "MISS@*" "HIT@*" BYPASS BYPASS DYNAMIC DYNAMIC)
+    HAPPY=("${VARIANTS[@]}" "${VARIANTS[@]}" "MISS@*" "HIT@*" BYPASS BYPASS DYNAMIC SELECTOR)
 }
 
 failures=0
@@ -104,11 +114,11 @@ says() { [[ "$out" == *"$1"* ]] && echo true || echo false; }
 happy
 run "${HAPPY[@]}"
 check "expected statuses exit 0" "$(is "$status" 0)"
-check "all checks counted" "$(says "42 checks, 0 failed.")"
+check "all checks counted" "$(says "43 checks, 0 failed.")"
 check "manifest path derived" "$(says "first GET /api/datasets/spec_a/cv_0123, no Origin: MISS")"
 check "v1 manifest path derived" "$(says "first GET /api/v1/datasets/spec_a/cv_0123, no Origin: MISS")"
-check "each origin is sent on four reads" "$(is "$(grep -c -- "-H Origin: $APEX " <<<"$calls") $(grep -c -- "-H Origin: $PREVIEW " <<<"$calls") $(grep -c -- "-H Origin: $FOREIGN " <<<"$calls")" "4 4 4")"
-check "the selector read is a plain GET" "$(is "$(grep -c -- "$SELECTOR" <<<"$calls")" 1)"
+check "each origin is sent on four file and manifest reads" "$(is "$(grep -c -- "-H Origin: $APEX " <<<"$calls") $(grep -c -- "-H Origin: $PREVIEW " <<<"$calls") $(grep -v -- "$SELECTOR" <<<"$calls" | grep -c -- "-H Origin: $FOREIGN ")" "4 4 4")"
+check "the selector is read once, with Origin: $FOREIGN" "$(is "$(grep -c -- "$SELECTOR" <<<"$calls") $(grep -- "$SELECTOR" <<<"$calls" | grep -c -- "-H Origin: $FOREIGN ")" "1 1")"
 check "only one read sends Authorization" "$(is "$(grep -c -- '-H Authorization:' <<<"$calls")" 1)"
 check "only one read sends X-API-Key" "$(is "$(grep -c -- '-H X-API-Key:' <<<"$calls")" 1)"
 check "only one read is a HEAD" "$(is "$(grep -c -- ' -I' <<<"$calls")" 1)"
@@ -202,17 +212,23 @@ run "${HAPPY[@]}"
 check "a refused GET exits 1" "$(is "$status" 1)"
 check "a refused GET is named" "$(says "did not answer 2xx or 3xx")"
 
-# 6c. The selector answers 200 DYNAMIC. A redirect or a cached answer fails.
+# 6c. The selector answers 200 DYNAMIC with Access-Control-Allow-Origin: *.
+# A redirect, a cached answer or a missing CORS header fails.
 happy
 HAPPY[21]=302:DYNAMIC
 run "${HAPPY[@]}"
 check "a selector redirect exits 1" "$(is "$status" 1)"
-check "a selector redirect is named" "$(says "$SELECTOR HTTP status: got 302, want 200")"
+check "a selector redirect is named" "$(says "$SELECTOR, $FOREIGN HTTP status: got 302, want 200")"
 happy
 HAPPY[21]="HIT@*"
 run "${HAPPY[@]}"
 check "a cached selector exits 1" "$(is "$status" 1)"
 check "a cached selector is named" "$(says "got HIT, want DYNAMIC")"
+happy
+HAPPY[21]=DYNAMIC
+run "${HAPPY[@]}"
+check "a selector with no Access-Control-Allow-Origin exits 1" "$(is "$status" 1)"
+check "a selector with no Access-Control-Allow-Origin is named" "$(says "$SELECTOR, $FOREIGN Access-Control-Allow-Origin: got none, want *")"
 
 # 7. A response that shows Cache-Tag to the visitor fails.
 happy

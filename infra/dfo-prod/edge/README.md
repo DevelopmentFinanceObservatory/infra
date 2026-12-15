@@ -127,17 +127,23 @@ scripts/check-edge-cache.sh --after-purge \
 
 ### Purging for public reads
 
-The website answers a keyless dataset read with `Access-Control-Allow-Origin: *` for every `Origin` and with none, and sets no `Vary: Origin`. Copies cached before that release hold the echoed origin, or no header. Once production traffic has fully shifted to the release that serves `*`, purge by prefix, once:
+The website answers a keyless dataset read with `Access-Control-Allow-Origin: *` for every `Origin` and with none, and sets no `Vary: Origin`. Copies cached before that release hold the echoed origin, or no header. The purge runs once production traffic has fully shifted to the release that serves `*`, and is checked against a version the edge cached before it:
+
+1. Before the release, pick a version no one has read since its last purge and run `scripts/check-edge-cache.sh` on its file and selector. The run leaves the file and the manifest cached in all four `Origin` variants, with the old release's headers.
+2. Once the release serves all traffic, purge both prefixes. `--fail-with-body` fails the command on an HTTP error, and `jq -e` fails it on an answer whose `success` is not `true`:
 
 ```bash
 CLOUDFLARE_PURGE_API_TOKEN="$(security find-generic-password -s dfo-cloudflare-edge-purge -w)"
-curl -sS https://api.cloudflare.com/client/v4/zones/e837f8819d4b16dce14e17cbe6ba3716/purge_cache \
+curl -sS --fail-with-body https://api.cloudflare.com/client/v4/zones/e837f8819d4b16dce14e17cbe6ba3716/purge_cache \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer $CLOUDFLARE_PURGE_API_TOKEN" \
-  -d '{"prefixes": ["developmentfinance.org/api/v1/datasets/", "developmentfinance.org/api/datasets/"]}'
+  -d '{"prefixes": ["developmentfinance.org/api/v1/datasets/", "developmentfinance.org/api/datasets/"]}' |
+  jq -e '.success == true'
 ```
 
-Run `scripts/check-edge-cache.sh` on a version no one has read since the purge. Purge by the same two prefixes again if the release is rolled back, since the older release echoes the origin and the cache would otherwise serve `*` to it.
+3. Run `scripts/check-edge-cache.sh --after-purge` on the version from step 1. Every variant must answer `MISS` with `Access-Control-Allow-Origin: *`; a `HIT`, or an echoed or missing header, means the purge did not reach the copies cached before it.
+
+Purge by the same two prefixes again, with the same checks, if the release is rolled back, since the older release echoes the origin and the cache would otherwise serve `*` to it.
 
 ### Confirming that a miss and a hit both reach BigQuery
 
@@ -163,7 +169,7 @@ bq query --project_id=prod-fin-observatory --location=EU --use_legacy_sql=false 
      AND JSON_VALUE(json_payload, '\$.content_version') = '<content_version>'"
 ```
 
-Expected, for the file reads of one `check-edge-cache.sh` run (three variants, each read twice): an `edge` row with `kind` `miss` and `has_origin_status` true, `n` 3; an `edge` row with `kind` `hit` and `has_origin_status` false, `n` 3; and a `dfo_apis_delivery` row with `n` 3, one `files` delivery line for each miss and none for the hits. A missing `miss` or `hit` row means the Logpush row did not reach BigQuery, so check the extract job's latest run. A delivery count below the miss count means a miss did not reach dfo-apis' log. A count above it means a hit did reach the origin. Any of these fails the check.
+Expected, for the file reads of one `check-edge-cache.sh` run (four variants, each read twice): an `edge` row with `kind` `miss` and `has_origin_status` true, `n` 4; an `edge` row with `kind` `hit` and `has_origin_status` false, `n` 4; and a `dfo_apis_delivery` row with `n` 4, one `files` delivery line for each miss and none for the hits. A missing `miss` or `hit` row means the Logpush row did not reach BigQuery, so check the extract job's latest run. A delivery count below the miss count means a miss did not reach dfo-apis' log. A count above it means a hit did reach the origin. Any of these fails the check.
 
 ## Counting dataset reads
 
