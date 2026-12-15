@@ -352,6 +352,9 @@ module "apis_service" {
     var.graph_release_coverage ? { GRAPH_RELEASE_COVERAGE = "1" } : {},
     var.search_measurement ? { DFO_REQUEST_METRICS = "true", DFO_STARTUP_TIMINGS = "true" } : {},
     var.v2_answer_memo ? { DFO_V2_ANSWER_MEMO = "true" } : {},
+    # DFO_V2_LIVE_SLOT_PASS stays unset here, on the datasets worker and on
+    # the maintenance Job, so the live share slot pass is off: every live slot
+    # runs its read-time check, and share writes place no `hold` row.
     var.warm_before_ready ? {
       ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED = tostring(local.document_un_enabled)
       DFO_WARM_BEFORE_READY              = "true"

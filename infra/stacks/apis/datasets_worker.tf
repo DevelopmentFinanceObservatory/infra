@@ -382,6 +382,25 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = google_sql_user.datasets_worker_runtime.name
       }
 
+      # A v2 `pass` job moves live share slots to a dataset's new head
+      # (dfo-apis presentation/shares/slot_pass.py): it reads shares and card
+      # revisions and writes presentation.share_slot_check and
+      # presentation.served_frame. The worker logs in as its own user. That
+      # user's membership in the runtime role (dataset_store migration
+      # 0012_worker_role.sql; roles span the instance) carries CONNECT on the
+      # Presentation database (datasets_access.tf's runtime_connect) and the
+      # DML presentation_store migration 0001 grants the runtime role on every
+      # Presentation table, so no further grant.
+      env {
+        name  = "PRESENTATION_STORE_INSTANCE_CONNECTION_NAME"
+        value = var.platform_postgres_connection_name
+      }
+
+      env {
+        name  = "PRESENTATION_STORE_RUNTIME_DB_USER"
+        value = google_sql_user.datasets_worker_runtime.name
+      }
+
       env {
         name  = "ORIGIN_CATALOGUE_URI"
         value = "gs://${google_storage_bucket.origin_catalogue.name}/"

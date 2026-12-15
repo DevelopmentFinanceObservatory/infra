@@ -21,8 +21,14 @@
 #   recover         copies to the pinned bucket the files of v2 versions
 #                   whose keep stalled, and dispatches again to the worker
 #                   queue the v2 jobs whose lease lapsed or whose task was
-#                   lost; runs every five minutes once
-#                   datasets_recover_schedule_enabled is true
+#                   lost, and repairs the live share slots a stopped slot
+#                   switch left with two hold rows; runs every five minutes
+#                   once datasets_recover_schedule_enabled is true
+#   reconcile-slot-holds
+#                   brings every live share slot's hold rows in line with
+#                   its share, and queues a background build of each stale
+#                   dataset that only live shares read; runs daily once
+#                   datasets_reconcile_slot_holds_schedule_enabled is true
 #
 # The Job runs as the apis runtime identity: the tasks need exactly what the
 # service has (object create and view on the working and pinned buckets, the
@@ -284,6 +290,14 @@ variable "datasets_recover_schedule_enabled" {
   default     = false
 }
 
+# reconcile-slot-holds's daily trigger. Off by default for the same reason
+# as recover's.
+variable "datasets_reconcile_slot_holds_schedule_enabled" {
+  description = "Whether Cloud Scheduler runs the maintenance Job's `reconcile-slot-holds` task daily. Requires an apis image whose datasets-maintenance has the task; an older image fails each run on the unknown task name."
+  type        = bool
+  default     = false
+}
+
 locals {
   # Daily, half an hour apart so the daily tasks never share the database
   # connection budget, plus the export claim sweep every five minutes. Each
@@ -292,7 +306,8 @@ locals {
   # own render-ahead after a refresh missed, and renders nothing when none
   # is missing.
   # recover joins every five minutes once datasets_recover_schedule_enabled
-  # is set.
+  # is set, and reconcile-slot-holds daily once
+  # datasets_reconcile_slot_holds_schedule_enabled is.
   datasets_maintenance_schedules = merge(
     {
       sweep               = "0 3 * * *"
@@ -301,6 +316,7 @@ locals {
       sweep-export-claims = "*/5 * * * *"
     },
     var.datasets_recover_schedule_enabled ? { recover = "*/5 * * * *" } : {},
+    var.datasets_reconcile_slot_holds_schedule_enabled ? { reconcile-slot-holds = "30 4 * * *" } : {},
   )
 }
 
