@@ -107,7 +107,7 @@ Do not use `--after-purge` here: it expects the 200 a live version answers and f
 
 ## Checking the cache after an apply
 
-`scripts/check-edge-cache.sh` sends GETs and one HEAD. For a dataset file and for its manifest under `/api/datasets/`, it reads three variants twice each, with no `Origin`, with `Origin: https://developmentfinance.org`, and with `Origin: https://preview.developmentfinance.org`, and expects `MISS` then `HIT` for each variant, with an `Access-Control-Allow-Origin` equal to the request's `Origin` (absent when there is none). It reads the manifest under `/api/v1/datasets/` twice with no `Origin` and expects `MISS` then `HIT`, reads it with an `Authorization` header and expects `BYPASS` or `DYNAMIC`, reads it with an `X-API-Key` header and expects `BYPASS` or `DYNAMIC` with HTTP status 200 or 401 (the placeholder value does not start with `dfo_`, so the website reads it as no key and answers 200, and a refused key answers 401), sends it a HEAD and expects `DYNAMIC`, reads the `/file` selector and expects `DYNAMIC`, and fails if any response shows `Cache-Tag`. It exits 2 on a usage error. Take the file path from a manifest's artifact `url`, for a version no one has read through the edge since its last purge:
+`scripts/check-edge-cache.sh` sends GETs and one HEAD. For a dataset file and for its manifest under `/api/datasets/`, it reads four variants twice each, with no `Origin`, with `Origin: https://developmentfinance.org`, with `Origin: https://preview.developmentfinance.org`, and with `Origin: https://example.org`, and expects `MISS` then `HIT` for each variant, with `Access-Control-Allow-Origin: *` on every response, whatever its `Origin` and with none. The variants stay separate cache entries because the cache key includes `Origin`. It reads the manifest under `/api/v1/datasets/` twice with no `Origin` and expects `MISS` then `HIT`, reads it with an `Authorization` header and expects `BYPASS` or `DYNAMIC`, reads it with an `X-API-Key` header and expects `BYPASS` or `DYNAMIC` with HTTP status 200 or 401 (the placeholder value does not start with `dfo_`, so the website reads it as no key and answers 200, and a refused key answers 401), sends it a HEAD and expects `DYNAMIC`, reads the `/file` selector and expects `DYNAMIC` with HTTP status 200, since the website serves the bytes through the gateway with no redirect, and fails if any response shows `Cache-Tag`. It exits 2 on a usage error. Take the file path from a manifest's artifact `url`, for a version no one has read through the edge since its last purge:
 
 ```bash
 scripts/check-edge-cache.sh \
@@ -124,6 +124,26 @@ scripts/check-edge-cache.sh --after-purge \
 ```
 
 `scripts/check-edge-cache.test.sh` tests the script against a stub `curl`.
+
+### Purging for public reads
+
+The website answers a keyless dataset read with `Access-Control-Allow-Origin: *` for every `Origin` and with none, and sets no `Vary: Origin`. Copies cached before that release hold the echoed origin, or no header. The purge runs once production traffic has fully shifted to the release that serves `*`, and is checked against a version the edge cached before it:
+
+1. Before the release, pick a version no one has read since its last purge and run `scripts/check-edge-cache.sh` on its file and selector. The run leaves the file and the manifest cached in all four `Origin` variants, with the old release's headers.
+2. Once the release serves all traffic, purge both prefixes. `--fail-with-body` fails the command on an HTTP error, and `jq -e` fails it on an answer whose `success` is not `true`:
+
+```bash
+CLOUDFLARE_PURGE_API_TOKEN="$(security find-generic-password -s dfo-cloudflare-edge-purge -w)"
+curl -sS --fail-with-body https://api.cloudflare.com/client/v4/zones/e837f8819d4b16dce14e17cbe6ba3716/purge_cache \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $CLOUDFLARE_PURGE_API_TOKEN" \
+  -d '{"prefixes": ["developmentfinance.org/api/v1/datasets/", "developmentfinance.org/api/datasets/"]}' |
+  jq -e '.success == true'
+```
+
+3. Run `scripts/check-edge-cache.sh --after-purge` on the version from step 1. Every variant must answer `MISS` with `Access-Control-Allow-Origin: *`; a `HIT`, or an echoed or missing header, means the purge did not reach the copies cached before it.
+
+Purge by the same two prefixes again, with the same checks, if the release is rolled back, since the older release echoes the origin and the cache would otherwise serve `*` to it.
 
 ### Confirming that a miss and a hit both reach BigQuery
 
@@ -149,7 +169,7 @@ bq query --project_id=prod-fin-observatory --location=EU --use_legacy_sql=false 
      AND JSON_VALUE(json_payload, '\$.content_version') = '<content_version>'"
 ```
 
-Expected, for the file reads of one `check-edge-cache.sh` run (three variants, each read twice): an `edge` row with `kind` `miss` and `has_origin_status` true, `n` 3; an `edge` row with `kind` `hit` and `has_origin_status` false, `n` 3; and a `dfo_apis_delivery` row with `n` 3, one `files` delivery line for each miss and none for the hits. A missing `miss` or `hit` row means the Logpush row did not reach BigQuery, so check the extract job's latest run. A delivery count below the miss count means a miss did not reach dfo-apis' log. A count above it means a hit did reach the origin. Any of these fails the check.
+Expected, for the file reads of one `check-edge-cache.sh` run (four variants, each read twice): an `edge` row with `kind` `miss` and `has_origin_status` true, `n` 4; an `edge` row with `kind` `hit` and `has_origin_status` false, `n` 4; and a `dfo_apis_delivery` row with `n` 4, one `files` delivery line for each miss and none for the hits. A missing `miss` or `hit` row means the Logpush row did not reach BigQuery, so check the extract job's latest run. A delivery count below the miss count means a miss did not reach dfo-apis' log. A count above it means a hit did reach the origin. Any of these fails the check.
 
 ## Counting dataset reads
 
