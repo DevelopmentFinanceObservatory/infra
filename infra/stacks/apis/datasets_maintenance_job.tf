@@ -355,3 +355,19 @@ resource "google_cloud_scheduler_job" "datasets_maintenance" {
     google_cloud_run_v2_job_iam_member.datasets_maintenance_scheduler_executor,
   ]
 }
+
+# admin backfill-cited-frames reads ai's frame objects to keep a cited frame
+# that the pinned bucket has lost. The maintenance Job runs as the apis
+# runtime account, so the grant is off except while that run is due.
+variable "datasets_backfill_reads_ai_frames" {
+  description = "Whether the apis runtime account may read ai's materialisation store, for the maintenance Job's one-off `admin backfill-cited-frames` run."
+  type        = bool
+  default     = false
+}
+
+resource "google_storage_bucket_iam_member" "datasets_backfill_ai_frames_viewer" {
+  count  = var.datasets_backfill_reads_ai_frames ? 1 : 0
+  bucket = "${var.project_id}-ai-materialisation-store"
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${module.apis_service.runtime_service_account_email}"
+}
