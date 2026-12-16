@@ -728,9 +728,9 @@ resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue
   member   = "serviceAccount:${google_service_account.datasets_worker.email}"
 }
 
-# With DATASETS_JOB_QUEUE_LOOKUP on, the maintenance Job's recover task asks
-# each queue whether a v2 job's task still exists (cloudtasks.tasks.get)
-# before it dispatches the job again. The Job runs as the apis runtime
+# The maintenance Job's recover task asks each queue whether a v2 job's task
+# still exists (cloudtasks.tasks.get) before it dispatches the job again, and a
+# denied lookup fails the run. The Job runs as the apis runtime
 # identity. The service and the worker never look a task up.
 resource "google_cloud_tasks_queue_iam_member" "datasets_worker_queue_viewer" {
   project  = google_cloud_tasks_queue.datasets_worker.project
