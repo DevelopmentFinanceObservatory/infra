@@ -80,3 +80,11 @@ datasets_analysis_refuse_unmigrated_recipes = true
 # The reference gate's accepted exceptions, a pinned-bucket object at one
 # generation.
 datasets_reference_gate_accepts_uri = "gs://dev-fin-observatory-datasets-pinned/reference-gate/accepts-20261202T074303Z.txt#1796197553736488"
+
+# The search query parser service (parser_service.tf). The image is built from
+# search-ft's deploy/serve/Dockerfile and must be pushed before apply. model is
+# the id that image's /health reports.
+parser_service = {
+  image = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve:exp8-D-all-Q8_0"
+  model = "exp8-D-all-Q8_0+exp8-D-all-65k-Q8_0"
+}

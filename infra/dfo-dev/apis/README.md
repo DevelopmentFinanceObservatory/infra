@@ -366,6 +366,14 @@ The deployer holds `roles/run.developer` on the Job, so the deploy pipeline can 
 
 The pool id and the apis repository's id reach this stack as `github_wif_pool_id` and `dfo_apis_repository_id` defaults copied from the `foundation` stack. The apis repo needs two repository secrets for the eval workflows, because they run on pull requests and cannot read the `dev` environment's `WIF_PROVIDER` and `WIF_SA`. `EVAL_WIF_SA` takes the `eval_reader_service_account_email` output. `EVAL_WIF_PROVIDER` takes the `foundation` stack's `workload_identity_provider` output, `projects/41292283861/locations/global/workloadIdentityPools/github-pool/providers/github`.
 
+## Search query parser
+
+`parser_service.tf` declares `dfo-dev-search-parser`, a Cloud Run service that reads raw_text search queries with a fine-tuned FunctionGemma pair: the full model and a slice of it with a 65,536-token vocabulary, each in its own llama-server behind one HTTP app. The image is built from search-ft's `deploy/serve/Dockerfile`, and `parser_service.image` in `env.auto.tfvars` names it. Terraform owns the image, so a new image rolls the service on apply, and the image must be in Artifact Registry before that apply.
+
+The service runs gen2 with 4 vCPU, 4 GiB, concurrency 8, one to two instances, request-based CPU and startup CPU boost, and an HTTP startup probe on `/health`, which answers 200 once both llama-servers do. Its runtime account, `dfo-dev-search-parser-run`, holds no roles. The apis runtime account holds `roles/run.invoker` on the service and sends an ID token minted from the metadata server with each call.
+
+`main.tf` sets `SEARCH_PARSER_SERVICE_URL` on the apis service from the parser service's URL, with `SEARCH_PARSER_SERVICE_MODEL` and `SEARCH_PARSER_SERVICE_TIMEOUT_S` from the same variable. dfo-apis falls back to Gemini on any failed or slow parse, and a run of failures opens its breaker. With `parser_service` null the stack declares none of this and leaves the URL unset, which sends every raw_text query to the Gemini fallback.
+
 ## Deploy order
 
 The apis service's readiness depends on the origin catalogue existing. The deploy workflow points `dfo-dev-origin-catalogue-candidate` at the new image (`gcloud run jobs update --image`) and runs a verify, a build and a verify execution on it (`gcloud run jobs execute --wait`, the same calls it runs against the migrate Jobs) before the datasets worker and the apis service move to the new image, since both raise at startup when no catalogue loads. Right after traffic moves, it moves the scheduled `dfo-dev-origin-catalogue` to the new image. In the reverse order a service revision that raises at startup races a Job that has not yet produced an artifact.
