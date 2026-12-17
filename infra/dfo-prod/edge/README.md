@@ -85,6 +85,8 @@ The edge-logs README has the detail of each step. To turn the cache off, set `ed
 
 A revoked version answers 410 at the API, but Cloudflare keeps serving the copies it holds until they expire, up to a year for a pinned file. The website sets `Cache-Tag: <content_version>` on each cacheable dataset response, under both prefixes and every id that serves the version, so one purge by tag removes them all. Cloudflare's [purge by tag](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-tags/) removes "all content containing that cache-tag" but does not name `Origin` variants, so the post-purge check below confirms that each variant answers `MISS` again. Cloudflare strips `Cache-Tag` before the response reaches the visitor.
 
+After the component takedown rollout, execute `admin takedown` on `dfo-prod-datasets-takedown`. The Job withdraws versions and components and purges the dataset tags with its zone-scoped credential. Check the execution result and rerun there if purge fails. See [the API takedown Job runbook](../apis/README.md#component-and-dataset-takedown-job). The manual purge below remains available for earlier revocations.
+
 After the revocation is written in the Datasets database, list its content version and the content version of every version derived from it, since revoking a base version withdraws them too. A frame DFO computed from a revoked version, under `/datasets/derived/`, has no list yet (DevelopmentFinanceObservatory/apis#379), so its file stays at the edge until its 300 s expire. Purge the dataset versions, at most 100 tags per call:
 
 ```bash

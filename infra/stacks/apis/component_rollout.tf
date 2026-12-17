@@ -40,8 +40,13 @@ variable "takedown_components" {
   default     = false
 
   validation {
-    condition     = !var.takedown_components || !var.use_dev_mixer
-    error_message = "Component takedown cannot run while the isolated environment reads the dev mixer."
+    condition = !var.takedown_components || (
+      !var.use_dev_mixer &&
+      var.datasets_takedown_image != null &&
+      length(var.datasets_takedown_operators) > 0 &&
+      (var.namespace != "dfo-prod" || (var.datasets_edge_purge_token_version != null && var.datasets_edge_purge_zone_id != null))
+    )
+    error_message = "Takedown requires native data, a dedicated Job image and operators, and in production a Cloudflare token version and zone."
   }
 }
 
@@ -54,7 +59,10 @@ locals {
   v2_component_maintenance_env = merge(
     var.v2_mount_components ? { DFO_V2_MOUNT_COMPONENTS = "true" } : {},
     var.takedown_components ? { DFO_TAKEDOWN_COMPONENTS = "true" } : {},
+    # Production invocations of the general Job must fail purge preflight.
+    # Only the dedicated Job can read the zone credential.
     var.namespace == "dfo-v2" ? { DFO_EDGE_PURGE_DATASET_FILES = "false" } : {},
+    var.namespace == "dfo-prod" && var.takedown_components ? { DFO_EDGE_PURGE_DATASET_FILES = "true" } : {},
     local.v2_component_write_env,
   )
 }
