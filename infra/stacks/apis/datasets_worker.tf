@@ -333,7 +333,7 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
       # runs under the unknown generation.
       env {
         name  = "DFO_GRAPH_GENERATION_SERVICE"
-        value = "projects/${var.project_id}/locations/${var.region}/services/${var.datacommons_service_name}"
+        value = local.datacommons_service_resource
       }
 
       # The same datasets env the service reads (main.tf), so a mint that

@@ -1,3 +1,15 @@
+variable "application_stores_only" {
+  description = "Provision only the v2 application stores for replay against an approved external mixer."
+  type        = bool
+  default     = false
+  nullable    = false
+
+  validation {
+    condition     = !var.application_stores_only || var.serving == null
+    error_message = "Leave serving unset when provisioning application stores only."
+  }
+}
+
 variable "serving" {
   description = "Set only after the sanitized snapshot, matching artifact metadata, isolated key version and DFO mixer image are available."
   type = object({
