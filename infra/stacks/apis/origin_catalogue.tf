@@ -66,7 +66,9 @@ resource "google_bigquery_connection_iam_member" "origin_catalogue_job_connectio
 }
 
 resource "google_spanner_database_iam_member" "origin_catalogue_job_spanner_reader" {
-  project  = local.datacommons_project_id
+  # Unset outside use_dev_mixer: the provider default matches, and dev and
+  # prod state records no project, so setting one would replace the grant.
+  project  = var.use_dev_mixer ? local.datacommons_project_id : null
   instance = var.dc_spanner_instance_id
   database = var.dc_spanner_database_id
   role     = "roles/spanner.databaseReader"
@@ -74,7 +76,9 @@ resource "google_spanner_database_iam_member" "origin_catalogue_job_spanner_read
 }
 
 resource "google_spanner_instance_iam_member" "origin_catalogue_job_spanner_instance_viewer" {
-  project  = local.datacommons_project_id
+  # Unset outside use_dev_mixer: the provider default matches, and dev and
+  # prod state records no project, so setting one would replace the grant.
+  project  = var.use_dev_mixer ? local.datacommons_project_id : null
   instance = var.dc_spanner_instance_id
   role     = "roles/spanner.viewer"
   member   = google_service_account.origin_catalogue_job.member

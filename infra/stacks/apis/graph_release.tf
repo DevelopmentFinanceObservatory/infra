@@ -130,7 +130,9 @@ resource "google_service_account" "graph_release_job" {
 # connection, so it holds no BigQuery role, no instance-level Spanner role
 # and no Data Boost role.
 resource "google_spanner_database_iam_member" "graph_release_job_spanner_reader" {
-  project  = local.datacommons_project_id
+  # Unset outside use_dev_mixer: the provider default matches, and dev and
+  # prod state records no project, so setting one would replace the grant.
+  project  = var.use_dev_mixer ? local.datacommons_project_id : null
   instance = var.dc_spanner_instance_id
   database = var.dc_spanner_database_id
   role     = "roles/spanner.databaseReader"
