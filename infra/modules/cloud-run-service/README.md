@@ -60,3 +60,7 @@ Egress is hardcoded to `PRIVATE_RANGES_ONLY` inside the module, not exposed as p
 ## Why a module
 
 Written as a module (not inlined in a stack) so multiple stacks and future environments (e.g. `dfo-prod`) can instantiate the same Cloud Run service shape unchanged, varying only the input variables.
+
+### Secret files
+
+Set `secret_file_mounts` to a map keyed by volume name. Each entry names a Secret Manager secret and version, an absolute `mount_path` directory, and a relative `file_name`. The module grants its runtime account access to the named secret and mounts the version at that path. Use a directory reserved for the mount because Cloud Run overlays its contents.

@@ -10,6 +10,7 @@ locals {
   # for_each key, so its grant stays in place through the swap.
   secret_ids = setunion(
     [for e in var.secret_env_vars : e.secret_id],
+    [for mount in var.secret_file_mounts : mount.secret_id],
     var.retained_secret_ids,
   )
 }
@@ -82,6 +83,20 @@ resource "google_cloud_run_v2_service" "this" {
     # stays a plain number so its validation block can bound it.
     timeout = "${var.timeout_seconds}s"
 
+    dynamic "volumes" {
+      for_each = var.secret_file_mounts
+      content {
+        name = volumes.key
+        secret {
+          secret = volumes.value.secret_id
+          items {
+            path    = volumes.value.file_name
+            version = volumes.value.version
+          }
+        }
+      }
+    }
+
     containers {
       image = var.bootstrap_image
 
@@ -107,6 +122,14 @@ resource "google_cloud_run_v2_service" "this" {
               version = env.value.version
             }
           }
+        }
+      }
+
+      dynamic "volume_mounts" {
+        for_each = var.secret_file_mounts
+        content {
+          name       = volume_mounts.key
+          mount_path = volume_mounts.value.mount_path
         }
       }
 

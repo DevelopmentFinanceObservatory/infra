@@ -342,3 +342,7 @@ Then deploy the website, check that `/docs`, a page and its `.md` twin answer 20
 ```bash
 uv run dfo-docs-publish mark-good --bucket gs://dfo-dev-docs-corpus-dev-fin-observatory
 ```
+
+## Visitor token signing
+
+Publish the private P-256 JWK with its `kid` out of band to `dfo-dev-token-signing-key`. Set `token_signing_key_version` to its numeric version only after the API accepts the matching public key. Only the website runtime gets the signing key. The issuer is `https://dfo-dev.tokens.developmentfinance.org` and the audience is `api.developmentfinance.org`. Keep the versions needed by revisions within the rollback window. Setting a signing version supplies the signer configuration without opening visitor token routes.
