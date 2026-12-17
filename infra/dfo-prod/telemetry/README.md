@@ -16,7 +16,7 @@ The dataset `logs_daily_archive` (`logs.tf`) is a copy of the retired `logs_dail
 
 ## Alerts
 
-Each address in the principals secret's `alerts` object gets its own Cloud Monitoring email channel, named by its label, and every alert in this stack notifies all of them. Four policies watch the export Jobs whose datasets the analytics build reads:
+Every alert in this stack notifies `one-data-platform-alerts`, a Cloud Monitoring Slack channel that posts to the private Slack channel #one-data-platform-alerts, named in `alert_notification_channel` in `env.auto.tfvars` and looked up in `alerts.tf`. The `apis` and `website` stacks notify the same channel. It is made by hand in the console, as "Alerts" in `infra/dfo-prod/apis/README.md` describes, and plan fails until it exists. Four policies watch the export Jobs whose datasets the analytics build reads:
 
 - `dfo-prod-website-export Job execution failed` fires when an execution of the website's hourly event export Job fails.
 - `dfo-prod-langfuse-export Job execution failed` fires when an execution of the ai stack's hourly Langfuse export Job fails. Langfuse Cloud keeps observations for a limited time, so a long run of failures loses data.
@@ -323,7 +323,7 @@ Readers and analytics developers share one `roles/bigquery.jobUser` grant per la
 
 ## Principals secret
 
-The readers, analytics developers and alert recipients live in the Secret Manager secret `dfo-prod-telemetry-principals`. Prod plans run in public GitHub Actions logs, and every value from the secret prints there as `(sensitive value)`. `readers` and `analytics_developers` hold people (`group:` or `user:` followed by an address), and `alerts` at least one bare address. A service account gets its own Terraform resource in the stack that owns it, as [`infra/modules/principals-secret/README.md`](../../modules/principals-secret/README.md) states:
+The readers and analytics developers live in the Secret Manager secret `dfo-prod-telemetry-principals`. Prod plans run in public GitHub Actions logs, and every value from the secret prints there as `(sensitive value)`. `readers` and `analytics_developers` hold people (`group:` or `user:` followed by an address). The stack no longer reads the `alerts` object, which named the recipients of the email channel `Telemetry pipeline alerts: team`. The schema still requires it with at least one bare address, so the secret keeps it. A service account gets its own Terraform resource in the stack that owns it, as [`infra/modules/principals-secret/README.md`](../../modules/principals-secret/README.md) states:
 
 ```json
 {
@@ -345,7 +345,8 @@ Telemetry applies after `foundation`, which lets the applier write this stack's 
 
 - A local backend init, `just ENV=dfo-prod STACK=telemetry bootstrap`, once `foundation` has applied.
 - The principals secret `dfo-prod-telemetry-principals`, written with `scripts/bootstrap-principals.sh` as "Principals secret" describes. Plan fails while it does not exist.
-- The Google groups the secret names. The reader grants fail while a reader group does not exist, and an alert group must accept mail from outside its domain, since Cloud Monitoring sends from a google.com address.
+- The Google groups the secret names. The reader grants fail while a reader group does not exist.
+- The Cloud Monitoring Slack channel `one-data-platform-alerts`, as "Alerts" in `infra/dfo-prod/apis/README.md` describes. Plan fails while it does not exist.
 
 ## After the first apply
 

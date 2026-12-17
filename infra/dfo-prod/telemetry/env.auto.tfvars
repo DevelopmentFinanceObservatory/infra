@@ -9,6 +9,12 @@ namespace  = "dfo-prod"
 # from the sink's start, and bounds how long raw IPs and user agents are held.
 log_retention_days = 365
 
+# The Slack channel #one-data-platform-alerts, a Cloud Monitoring channel made
+# by hand in the console (infra/dfo-prod/apis/README.md "Alerts"). Plan fails
+# until it exists.
+# Every telemetry alert policy notifies it.
+alert_notification_channel = "one-data-platform-alerts"
+
 # Numeric GitHub id of DevelopmentFinanceObservatory/analytics. It enables the
 # repository's CI and deploy Workload Identity bindings.
 analytics_repository_id = "1464310463"
