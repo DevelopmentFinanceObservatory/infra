@@ -1,0 +1,34 @@
+mock_provider "google" {
+  mock_data "google_project" {
+    defaults = { number = "950587840944" }
+  }
+  mock_data "google_secret_manager_secret_version" {
+    defaults = { secret_data = "{\"invokers\":{}}" }
+  }
+}
+
+mock_provider "time" {}
+mock_provider "google" {
+  alias = "sql"
+}
+
+override_data {
+  target = data.google_service_account.apis_deployer
+  values = {
+    name  = "projects/v2-fin-observatory/serviceAccounts/dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com"
+    email = "dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com"
+  }
+}
+
+variables {
+  platform_psc_service_attachment_uri = "projects/test/regions/northamerica-northeast1/serviceAttachments/test"
+  platform_dns_name                   = "test.northamerica-northeast1.sql.goog"
+}
+
+run "drain" {
+  command = plan
+  assert {
+    condition     = var.replay_drained && var.use_dev_mixer && !var.v2_answer_memo
+    error_message = "Drain must leave the memo off and preserve the replay endpoints."
+  }
+}

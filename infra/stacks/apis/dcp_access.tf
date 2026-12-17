@@ -5,7 +5,7 @@
 # `var.datacommons_service_name` and each account by reference. The dev eval
 # reader's grant sits in `dfo-dev/apis/eval_reader.tf`, beside the account.
 resource "google_cloud_run_v2_service_iam_member" "dc_invoker_apis" {
-  project  = var.project_id
+  project  = local.datacommons_project_id
   location = var.region
   name     = var.datacommons_service_name
   role     = "roles/run.invoker"
@@ -13,7 +13,7 @@ resource "google_cloud_run_v2_service_iam_member" "dc_invoker_apis" {
 }
 
 resource "google_cloud_run_v2_service_iam_member" "dc_invoker_datasets_worker" {
-  project  = var.project_id
+  project  = local.datacommons_project_id
   location = var.region
   name     = var.datacommons_service_name
   role     = "roles/run.invoker"
@@ -21,7 +21,7 @@ resource "google_cloud_run_v2_service_iam_member" "dc_invoker_datasets_worker" {
 }
 
 resource "google_cloud_run_v2_service_iam_member" "dc_invoker_origin_catalogue_job" {
-  project  = var.project_id
+  project  = local.datacommons_project_id
   location = var.region
   name     = var.datacommons_service_name
   role     = "roles/run.invoker"
@@ -29,7 +29,7 @@ resource "google_cloud_run_v2_service_iam_member" "dc_invoker_origin_catalogue_j
 }
 
 resource "google_cloud_run_v2_service_iam_member" "dc_invoker_graph_release_job" {
-  project  = var.project_id
+  project  = local.datacommons_project_id
   location = var.region
   name     = var.datacommons_service_name
   role     = "roles/run.invoker"
@@ -37,7 +37,7 @@ resource "google_cloud_run_v2_service_iam_member" "dc_invoker_graph_release_job"
 }
 
 resource "google_cloud_run_v2_service_iam_member" "dc_invoker_search_catalogue_job" {
-  project  = var.project_id
+  project  = local.datacommons_project_id
   location = var.region
   name     = var.datacommons_service_name
   role     = "roles/run.invoker"

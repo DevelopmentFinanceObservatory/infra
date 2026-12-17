@@ -21,7 +21,7 @@ provider "google" {
 }
 
 resource "google_project_service" "backend" {
-  for_each = toset([
+  for_each = var.application_stores_only ? toset([]) : toset([
     "spanner.googleapis.com",
     "bigquery.googleapis.com",
     "bigqueryconnection.googleapis.com",
@@ -36,6 +36,7 @@ resource "google_project_service" "backend" {
 # Use the two upstream v1.1.7 modules directly. The ingestion workflow,
 # keys stored as plaintext in state and Maps are unnecessary for replay.
 module "spanner" {
+  count  = var.application_stores_only ? 0 : 1
   source = "git::https://github.com/datacommonsorg/datacommons.git//infra/dcp/modules/spanner?ref=d78e300413ffe76e1fc161cbc19a68b954ba0128"
 
   project_id                         = var.project_id
@@ -54,6 +55,7 @@ module "spanner" {
 }
 
 resource "google_secret_manager_secret" "dc_key" {
+  count     = var.application_stores_only ? 0 : 1
   secret_id = "dfo-v2-dc-api-key"
   replication {
     auto {}
@@ -62,7 +64,7 @@ resource "google_secret_manager_secret" "dc_key" {
 
 module "serving" {
   source = "git::https://github.com/datacommonsorg/datacommons.git//infra/dcp/modules/datacommons_services?ref=d78e300413ffe76e1fc161cbc19a68b954ba0128"
-  count  = var.serving == null ? 0 : 1
+  count  = var.application_stores_only || var.serving == null ? 0 : 1
 
   project_id                    = var.project_id
   instance_name                 = var.namespace
@@ -76,14 +78,14 @@ module "serving" {
   make_public                   = false
   mcp_search_scope              = "base_and_custom"
   website_search_scope          = "base_and_custom"
-  artifacts_bucket_name         = google_storage_bucket.dc_artifacts.name
+  artifacts_bucket_name         = google_storage_bucket.dc_artifacts[0].name
   spanner_config = {
-    instance_id = module.spanner.spanner_instance_id
-    database_id = module.spanner.spanner_database_id
+    instance_id = module.spanner[0].spanner_instance_id
+    database_id = module.spanner[0].spanner_database_id
   }
   env_vars = [
     { name = "USE_CLOUDSQL", value = "false" },
-    { name = "OUTPUT_DIR", value = "gs://${google_storage_bucket.dc_artifacts.name}/ingestion/internal" },
+    { name = "OUTPUT_DIR", value = "gs://${google_storage_bucket.dc_artifacts[0].name}/ingestion/internal" },
     { name = "PROJECT_ID", value = var.project_id },
     { name = "REGION", value = var.region },
     { name = "WORKFLOW_LOCATION", value = var.region },
@@ -91,15 +93,15 @@ module "serving" {
   ]
   secret_env_vars = [{
     name    = "DC_API_KEY"
-    secret  = google_secret_manager_secret.dc_key.secret_id
+    secret  = google_secret_manager_secret.dc_key[0].secret_id
     version = tostring(var.serving.key_version)
   }]
   depends_on = [google_project_service.backend]
 }
 
 resource "google_storage_bucket_iam_member" "serving" {
-  count  = var.serving == null ? 0 : 1
-  bucket = google_storage_bucket.dc_artifacts.name
+  count  = var.application_stores_only || var.serving == null ? 0 : 1
+  bucket = google_storage_bucket.dc_artifacts[0].name
   role   = "roles/storage.objectViewer"
   member = "serviceAccount:${module.serving[0].service_account_email}"
 }
@@ -109,9 +111,24 @@ output "datacommons_service_name" {
 }
 
 output "spanner_instance_id" {
-  value = module.spanner.spanner_instance_id
+  value = one(module.spanner[*].spanner_instance_id)
 }
 
 output "spanner_database_id" {
-  value = module.spanner.spanner_database_id
+  value = one(module.spanner[*].spanner_database_id)
+}
+
+moved {
+  from = module.spanner
+  to   = module.spanner[0]
+}
+
+moved {
+  from = google_secret_manager_secret.dc_key
+  to   = google_secret_manager_secret.dc_key[0]
+}
+
+moved {
+  from = google_storage_bucket.dc_artifacts
+  to   = google_storage_bucket.dc_artifacts[0]
 }

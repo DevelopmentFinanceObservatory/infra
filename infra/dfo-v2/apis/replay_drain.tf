@@ -1,0 +1,10 @@
+variable "replay_drained" {
+  description = "Remove dev mixer access after the private sample, worker drain and final cleanup."
+  type        = bool
+  default     = false
+  nullable    = false
+  validation {
+    condition     = !var.replay_drained || (var.use_dev_mixer && !var.v2_answer_memo && var.datasets_worker_min_instances == 0)
+    error_message = "Drain with the read-only configuration, memo disabled and worker minimum zero."
+  }
+}
