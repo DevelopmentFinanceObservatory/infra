@@ -353,3 +353,5 @@ Telemetry applies after `foundation`, which lets the applier write this stack's 
 - The analytics repository's id in both stacks and its two repository variables, as "Analytics repo" shows. The repository's `dbt-build` job is skipped until then.
 - The analytics Jobs, switched on in the order "Switching the Jobs on" gives.
 - In Search Console, under Settings, Bulk data export, a property owner of developmentfinance.org enters the project `prod-fin-observatory`, the dataset `searchconsole`, and the location EU. The first export arrives within 48 hours.
+
+The `permanent dataset bytes over budget` warning notifies the on-call channel when the API service or Datasets maintenance Job emits `permanent_bytes_over_budget`. The condition includes the stored bytes of the cited versions and their inputs. Repeated notifications are limited to one an hour.
