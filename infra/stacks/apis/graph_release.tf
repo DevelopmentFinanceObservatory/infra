@@ -130,6 +130,7 @@ resource "google_service_account" "graph_release_job" {
 # connection, so it holds no BigQuery role, no instance-level Spanner role
 # and no Data Boost role.
 resource "google_spanner_database_iam_member" "graph_release_job_spanner_reader" {
+  project  = local.datacommons_project_id
   instance = var.dc_spanner_instance_id
   database = var.dc_spanner_database_id
   role     = "roles/spanner.databaseReader"
@@ -256,7 +257,7 @@ resource "google_cloud_run_v2_job" "graph_release" {
 
         env {
           name  = "GRAPH_RELEASE_SPANNER_PROJECT"
-          value = var.project_id
+          value = local.datacommons_project_id
         }
 
         env {

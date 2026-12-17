@@ -4,11 +4,11 @@ Use only project `v2-fin-observatory` (950587840944) in `northamerica-northeast1
 
 ## Read-only replay for Step 1
 
-Use the approved private dev mixer with sanitised place lookups. Keep the application, databases, and published copies in v2. This mode avoids creating Spanner, a BigQuery reservation, or a second mixer. Only the API root grants cross-project access, limited to invocation and revision reads on the named private Cloud Run service. Use the dev Gemini and Jev providers only for the approved sample. Keep credentials out of Terraform inputs, state, and logs.
+Use the approved private dev mixer with sanitised place lookups. Keep the application, databases, and published copies in v2. This mode avoids creating Spanner, a BigQuery reservation, or a second mixer. Only the API root grants cross-project access, and every grant is read-only. The API, worker, search catalogue job, and both builders invoke the named private Cloud Run mixer. The graph release and origin catalogue jobs read dev's Data Commons Spanner database, the origin job through dev's BigQuery connection, so v2 builds its own release and catalogue from the data the mixer serves. Use the dev Gemini and Jev providers only for the approved sample. Keep credentials out of Terraform inputs, state, and logs.
 
 After the foundation and platform, use [DCP replay mode](dcp/README.md#replay-with-an-approved-read-only-dev-mixer) with `-var-file=replay.tfvars` on every DCP plan. Use [API read-only mode](apis/README.md#read-only-replay) with `-var-file=readonly.tfvars` on every API plan. Start from empty DCP and API state. Stop on any unexpected change, replacement, or deletion. Keep these files paired. The dedicated deployment sequence below applies to a separate backend.
 
-Use the same budget, shutdown, data disposal, and rollback checks in both modes. Keep the graph and origin builders paused during replay. Never change dev to simulate a release flip. Use approved immutable snapshots in v2 for controlled publication tests. A static snapshot alone cannot close the gate.
+Use the same budget, shutdown, data disposal, and rollback checks in both modes. Keep the graph and origin schedules paused during replay. Never change dev to simulate a release flip. Use approved immutable snapshots in v2 for controlled publication tests. A static snapshot alone cannot close the gate.
 
 ## Plan record, 14 December 2026
 

@@ -7,25 +7,42 @@ def generation: "projects/\(dev)/locations/northamerica-northeast1/services/\(mi
 def base: "https://\(mixer)-zms5lj4zhq-nn.a.run.app";
 def api: base + "/core/api";
 
+def sa($id): "serviceAccount:dfo-v2-\($id)@v2-fin-observatory.iam.gserviceaccount.com";
+
+# Each dev resource as [role, member, scope]. The scope names the mixer, the
+# Data Commons database, its instance, its BigQuery connection or the project.
+def scope:
+  if .type == "google_cloud_run_v2_service_iam_member" then "\(.location)/\(.name)"
+  elif .type == "google_spanner_database_iam_member" then "\(.instance)/\(.database)"
+  elif .type == "google_spanner_instance_iam_member" then .instance
+  elif .type == "google_bigquery_connection_iam_member" then "\(.location)/\(.connection_id)"
+  elif .type == "google_project_iam_member" then "project"
+  else error("Unexpected dev resource \(.address)") end;
+
+def service: "northamerica-northeast1/\(mixer)";
+def database: "dfo-dev-dc-instance/dfo-dev-dc-db";
+def connection: "northamerica-northeast1/dfo_dev_dc_spanner_connection";
+
+# Every reader invokes the mixer. The serving identities and the graph builder
+# read its revision. Only the two builders read Spanner and BigQuery.
 def grants:
-  [("apis-run", "datasets-worker-run", "search-catalogue-job") as $id
-   | ("roles/run.invoker",
-      (select($id == "apis-run" or $id == "datasets-worker-run")
-       | "roles/run.viewer")) as $role
-   | [$role, "serviceAccount:dfo-v2-\($id)@v2-fin-observatory.iam.gserviceaccount.com"]] | sort;
+  [(("apis-run", "datasets-worker-run", "search-catalogue-job", "graph-release-job",
+     "origin-catalogue-job") | ["roles/run.invoker", sa(.), service]),
+   (("apis-run", "datasets-worker-run", "graph-release-job") | ["roles/run.viewer", sa(.), service]),
+   (("graph-release-job", "origin-catalogue-job") | ["roles/spanner.databaseReader", sa(.), database]),
+   ["roles/spanner.viewer", sa("origin-catalogue-job"), "dfo-dev-dc-instance"],
+   ["roles/bigquery.connectionUser", sa("origin-catalogue-job"), connection],
+   ["roles/bigquery.jobUser", sa("origin-catalogue-job"), "project"]] | sort;
 
 def check_plan($memo):
   map(select(.mode == "managed") | {type, address} + .change.after)
-  | check(all(.[]; (.type | startswith("google_spanner") or startswith("google_bigquery") | not)
-                    and .role != "roles/bigquery.jobUser"); "Unexpected publisher access")
+  | check(all(.[] | select((.type | startswith("google_spanner") or startswith("google_bigquery"))
+                           or .role == "roles/bigquery.jobUser"); .project == dev);
+          "Unexpected publisher access outside dev")
   | check(all(.[]; .project == null or .project == "v2-fin-observatory" or .project == dev);
           "Unexpected application project")
-  | check(all(.[] | select(.project == dev);
-              .type == "google_cloud_run_v2_service_iam_member" and
-              .location == "northamerica-northeast1" and .name == mixer);
-          "Unexpected dev resource or IAM scope")
-  | check(([.[] | select(.project == dev) | [.role, .member]] | sort) == grants;
-          "Unexpected mixer IAM principals or roles")
+  | check(([.[] | select(.project == dev) | [.role, .member, scope]] | sort) == grants;
+          "Unexpected dev IAM principals, roles or scopes")
   | check(([.[] | select(.type == "google_cloud_scheduler_job" and
                          (.name | test("graph-release|origin-catalogue|search-catalogue")))
             | [.name, .paused]] | sort) ==
@@ -37,6 +54,7 @@ def check_plan($memo):
     | $env["dfo-v2-apis"] as $apis
     | $env["dfo-v2-datasets-worker"] as $worker
     | $env["dfo-v2-graph-release"] as $builder
+    | [$env["dfo-v2-origin-catalogue"], $env["dfo-v2-origin-catalogue-candidate"]] as $catalogues
     | check($apis.DFO_V2_ANSWER_MEMO == (if $memo then "true" else null end); "Wrong memo mode")
     | check(all($apis, $worker; .DFO_GRAPH_GENERATION_SERVICE == generation and
                 .GOOGLE_CLOUD_PROJECT == "v2-fin-observatory" and
@@ -50,16 +68,25 @@ def check_plan($memo):
             $apis.SEARCH_CATALOGUE_URI == "gs://dfo-v2-search-catalogue-v2-fin-observatory/";
             "Incorrect presentation database or search catalogue")
     | check(($builder.GRAPH_RELEASE_WITHHOLD_DATASETS // "") == ""; "Replay must match dev declarations")
-    | check($builder.DATACOMMONS_SERVICE_NAME == generation and $builder.GRAPH_RELEASE_SPANNER_PROJECT == "v2-fin-observatory";
-            "Wrong release job generation or database project")
+    | check($builder.DATACOMMONS_SERVICE_NAME == generation and $builder.GRAPH_RELEASE_SPANNER_PROJECT == dev and
+            $builder.GRAPH_RELEASE_SPANNER_INSTANCE == "dfo-dev-dc-instance" and
+            $builder.GRAPH_RELEASE_SPANNER_DATABASE == "dfo-dev-dc-db";
+            "Wrong release job generation or database")
+    | check(all($catalogues[]; .ORIGIN_CATALOGUE_BQ_CONNECTION == "\(dev).northamerica-northeast1.dfo_dev_dc_spanner_connection");
+            "Wrong origin catalogue connection")
     | check($apis.GRAPH_DCP_BASE_URL == api and
             all($apis, $worker, $env["dfo-v2-search-catalogue"]; .SEARCH_GRAPH_BASE == base) and
             all($apis, $worker, $builder, $env["dfo-v2-datasets-maintenance"];
                 .DATASETS_GRAPH_BASE_URL == api and .DATASETS_SDMX_BASE_URL == api) and
             all($env["dfo-v2-origin-catalogue"], $env["dfo-v2-origin-catalogue-candidate"];
                 .DATASETS_GRAPH_BASE_URL == api); "Incorrect mixer endpoint")
-    | check(all($env[][] | strings | select(test("dev-fin-observatory|dfo-dev-|dc-datacommons-service"));
-                . == base or . == api or . == generation); "Unexpected dev data or mixer reference")
+    | check(all($env | to_entries[] | .key as $job | .value | to_entries[]
+                | select(.value | strings | test("dev-fin-observatory|dfo-dev-|dc-datacommons-service"))
+                | [$job, .key, .value];
+                .[2] == base or .[2] == api or .[2] == generation or
+                (.[0] == "dfo-v2-graph-release" and (.[1] | test("^GRAPH_RELEASE_SPANNER_"))) or
+                ((.[0] | test("^dfo-v2-origin-catalogue(-candidate)?$")) and .[1] == "ORIGIN_CATALOGUE_BQ_CONNECTION"));
+            "Unexpected dev data or mixer reference")
     | true;
 
 [inputs | if .type == "test_plan" and (."@testrun" == "readonly" or ."@testrun" == "readonly_memo")

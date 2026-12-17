@@ -45,19 +45,20 @@ resource "google_service_account" "origin_catalogue_job" {
 # The job reads DFO's provenances, variables and observation fingerprint with
 # EXTERNAL_QUERY against Spanner, which runs as the caller. The connection
 # carries no delegate identity, so the Spanner grants are as necessary as the
-# two BigQuery ones (bigquery.jobUser at the project, which has no narrower
-# scope, and bigquery.connectionUser on the connection). It holds no
+# two BigQuery ones (bigquery.jobUser at the connection's project, where the
+# job runs its queries and which has no narrower scope, and
+# bigquery.connectionUser on the connection). It holds no
 # roles/bigquery.readSessionUser, because the job pages query results through
 # jobs.getQueryResults, opens no BigQuery Storage read session, and its image
 # does not install the storage client.
 resource "google_project_iam_member" "origin_catalogue_job_bigquery_job_user" {
-  project = var.project_id
+  project = local.datacommons_project_id
   role    = "roles/bigquery.jobUser"
   member  = google_service_account.origin_catalogue_job.member
 }
 
 resource "google_bigquery_connection_iam_member" "origin_catalogue_job_connection_user" {
-  project       = var.project_id
+  project       = local.datacommons_project_id
   location      = var.region
   connection_id = var.dc_spanner_connection_id
   role          = "roles/bigquery.connectionUser"
@@ -65,6 +66,7 @@ resource "google_bigquery_connection_iam_member" "origin_catalogue_job_connectio
 }
 
 resource "google_spanner_database_iam_member" "origin_catalogue_job_spanner_reader" {
+  project  = local.datacommons_project_id
   instance = var.dc_spanner_instance_id
   database = var.dc_spanner_database_id
   role     = "roles/spanner.databaseReader"
@@ -72,6 +74,7 @@ resource "google_spanner_database_iam_member" "origin_catalogue_job_spanner_read
 }
 
 resource "google_spanner_instance_iam_member" "origin_catalogue_job_spanner_instance_viewer" {
+  project  = local.datacommons_project_id
   instance = var.dc_spanner_instance_id
   role     = "roles/spanner.viewer"
   member   = google_service_account.origin_catalogue_job.member
@@ -157,7 +160,7 @@ locals {
     # Reordering it plans an in-place update.
     env = concat([
       { name = "ORIGIN_CATALOGUE_URI", value = "gs://${google_storage_bucket.origin_catalogue.name}/" },
-      { name = "ORIGIN_CATALOGUE_BQ_CONNECTION", value = "${var.project_id}.${var.region}.${var.dc_spanner_connection_id}" },
+      { name = "ORIGIN_CATALOGUE_BQ_CONNECTION", value = "${local.datacommons_project_id}.${var.region}.${var.dc_spanner_connection_id}" },
       # Our mixer, which the job reads base provenances, variables and
       # topics through. The dev graph serves reads anonymously, so
       # DATASETS_GRAPH_TOKEN stays unset, as on the apis service.

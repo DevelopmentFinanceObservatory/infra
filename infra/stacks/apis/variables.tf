@@ -159,12 +159,15 @@ variable "use_dev_mixer" {
       var.project_id == "v2-fin-observatory" && var.namespace == "dfo-v2" &&
       var.region == "northamerica-northeast1" && !var.allow_unauthenticated &&
       var.datacommons_service_name == "dfo-dev-dc-datacommons-service" &&
+      var.dc_spanner_instance_id == "dfo-dev-dc-instance" &&
+      var.dc_spanner_database_id == "dfo-dev-dc-db" &&
+      var.dc_spanner_connection_id == "dfo_dev_dc_spanner_connection" &&
       var.search_graph_base == "https://dfo-dev-dc-datacommons-service-zms5lj4zhq-nn.a.run.app" &&
       var.datasets_graph_base_url == "${var.search_graph_base}/core/api" &&
       var.datasets_sdmx_base_url == "${var.search_graph_base}/core/api" &&
       var.graph_dcp_base_url == "${var.search_graph_base}/core/api"
     )
-    error_message = "Only the private dfo-v2 API in v2-fin-observatory may use the dev mixer. Match its service name, region and all four endpoints."
+    error_message = "Only the private dfo-v2 API in v2-fin-observatory may use the dev mixer. Match its service name, region, all four endpoints and the dev Spanner instance, database and BigQuery connection."
   }
 
   validation {
@@ -177,6 +180,9 @@ variable "use_dev_mixer" {
   }
 }
 
+# The project holding the Data Commons deployment: its mixer, Spanner
+# database and BigQuery connection. With use_dev_mixer, v2's two builders read
+# dev's Spanner through it, and every grant that names it is read-only.
 locals {
   datacommons_project_id       = var.use_dev_mixer ? "dev-fin-observatory" : var.project_id
   datacommons_service_resource = "projects/${local.datacommons_project_id}/locations/${var.region}/services/${var.datacommons_service_name}"

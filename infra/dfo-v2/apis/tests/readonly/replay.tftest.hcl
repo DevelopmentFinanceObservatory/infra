@@ -150,6 +150,23 @@ run "reject_another_mixer" {
   expect_failures = [var.use_dev_mixer]
 }
 
+run "reject_v2_spanner_database" {
+  command = plan
+  variables {
+    dc_spanner_instance_id = "dfo-v2-dc-instance"
+    dc_spanner_database_id = "dfo-v2-dc-db"
+  }
+  expect_failures = [var.use_dev_mixer]
+}
+
+run "reject_another_bigquery_connection" {
+  command = plan
+  variables {
+    dc_spanner_connection_id = "dfo_v2_dc_spanner_connection"
+  }
+  expect_failures = [var.use_dev_mixer]
+}
+
 run "reject_incompatible_declarations" {
   command = plan
   variables {
