@@ -98,3 +98,8 @@ datasets_analysis_refuse_unmigrated_recipes = true
 # The reference gate's accepted exceptions, a pinned-bucket object at one
 # generation.
 datasets_reference_gate_accepts_uri = "gs://prod-fin-observatory-datasets-pinned/reference-gate/accepts-20261204T130834Z.txt#1796389717747232"
+
+# Two concurrent analysis renders need more than 4 GiB, and Cloud Run allows
+# at most 4 GiB of memory on one vCPU.
+apis_cpu    = "2"
+apis_memory = "8Gi"
