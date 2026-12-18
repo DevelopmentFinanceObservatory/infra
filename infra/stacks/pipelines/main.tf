@@ -87,6 +87,7 @@ resource "google_bigquery_dataset" "pipelines" {
 resource "google_service_account" "runtime" {
   account_id   = "dfo-pipelines"
   display_name = "DFO pipelines runtime"
+  description  = "Runs the DFO pipelines: Dagster+ in prod with a key, developers in dev by impersonation."
 }
 
 # The dcp artifacts bucket is where ingestion stages each import bundle.
@@ -102,14 +103,12 @@ resource "google_storage_bucket_iam_member" "runtime_object_user" {
   member = google_service_account.runtime.member
 }
 
-# metadataViewer lists and reads every dataset, which dbt's list_schemas does
-# before any model. readSessionUser is for the Storage Read API. The
-# workflows roles start the dcp ingestion workflow and read its definition
-# first, and the provider has no per-workflow IAM resource.
+# readSessionUser is for the Storage Read API. The workflows roles start the
+# dcp ingestion workflow and read its definition first, and the provider has
+# no per-workflow IAM resource.
 resource "google_project_iam_member" "runtime" {
   for_each = toset([
     "roles/bigquery.jobUser",
-    "roles/bigquery.metadataViewer",
     "roles/bigquery.readSessionUser",
     "roles/workflows.invoker",
     "roles/workflows.viewer",
@@ -120,6 +119,8 @@ resource "google_project_iam_member" "runtime" {
   member  = google_service_account.runtime.member
 }
 
+# dataEditor carries bigquery.datasets.get, so dbt's list_schemas, which lists
+# only the datasets the caller can get, finds these.
 resource "google_bigquery_dataset_iam_member" "runtime_data_editor" {
   for_each = google_bigquery_dataset.pipelines
 

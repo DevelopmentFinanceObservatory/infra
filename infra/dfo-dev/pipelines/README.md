@@ -16,9 +16,9 @@ One dataset per upstream source in format `<source>_<dataset>` e.g. `oecd_dac_cr
 
 ## Runtime service account
 
-`dfo-pipelines` (output `runtime_service_account_email`) is the identity the pipelines run as. It reads and writes both buckets, every dataset and the dcp artifacts bucket, lists every dataset in the project, runs BigQuery jobs and read sessions, and starts the dcp ingestion workflow.
+`dfo-pipelines` (output `runtime_service_account_email`) is the identity the pipelines run as. It reads and writes both buckets, every dataset and the dcp artifacts bucket, runs BigQuery jobs and read sessions, and starts the dcp ingestion workflow.
 
-Developers run the pipelines against dev by impersonating it. Terraform sets no IAM policy on the account, so give each developer `roles/iam.serviceAccountTokenCreator` on it by hand. The binding stays until `remove-iam-policy-binding` with the same flags removes it.
+Developers run the pipelines against dev by impersonating it. Terraform sets no IAM policy on the account, so give each developer `roles/iam.serviceAccountTokenCreator` on it by hand. Remove a binding with `remove-iam-policy-binding` and the same flags.
 
 ```sh
 gcloud iam service-accounts add-iam-policy-binding \

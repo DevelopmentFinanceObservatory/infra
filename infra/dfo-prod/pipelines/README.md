@@ -6,12 +6,13 @@ Prod runs in `europe-west1`, with the other prod stacks. Dev's pipelines stack i
 
 ## Dagster+ key
 
-Dagster+ Serverless runs outside Google Cloud, so it authenticates as the runtime service account with a key. Mint the key by hand after the first apply, so it never reaches Terraform state:
+Dagster+ Serverless runs outside Google Cloud, so it authenticates as the runtime service account with a key. Mint the key by hand after the first apply, so it never reaches Terraform state, and write it outside the checkout:
 
 ```sh
-gcloud iam service-accounts keys create key.json \
+key="$(mktemp -d)/key.json"
+gcloud iam service-accounts keys create "$key" \
   --iam-account="$(terraform -chdir=infra/dfo-prod/pipelines output -raw runtime_service_account_email)" \
   --project=prod-fin-observatory
 ```
 
-Store the output of `base64 < key.json` as a secret environment variable in Dagster+, then delete `key.json`. To rotate, mint a new key, update the variable, and delete the old key with `gcloud iam service-accounts keys delete`.
+Store the output of `base64 < "$key"` as a secret environment variable in Dagster+, then `rm "$key"`. To rotate, mint a new key, update the variable, and delete the old key with `gcloud iam service-accounts keys delete`.
