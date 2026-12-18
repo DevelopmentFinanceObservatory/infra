@@ -378,6 +378,26 @@ resource "google_logging_metric" "origin_catalogue_stale" {
   }
 }
 
+# A build whose UN read fails reuses the published build's UN tables, logs one
+# of these two events at WARNING and exits 0. It also publishes, so the stale
+# line never covers UN data that stops refreshing.
+resource "google_logging_metric" "origin_catalogue_un_carried" {
+  name    = "${var.namespace}-origin-catalogue-un-carried"
+  project = var.project_id
+  filter  = <<-EOT
+    resource.type="cloud_run_job"
+    resource.labels.job_name="${google_cloud_run_v2_job.origin_catalogue.name}"
+    resource.labels.location="${var.region}"
+    jsonPayload.event=("origin_catalogue_job_un_carried_forward" OR "origin_catalogue_job_un_retry_failed")
+  EOT
+
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    unit        = "1"
+  }
+}
+
 # Every run that exits 0 logs `origin_catalogue_job_heartbeat` last, naming
 # the published build and its age. A Scheduler that stops starting the job
 # produces no stale line and no failed execution. Only the heartbeat's
@@ -402,16 +422,20 @@ resource "google_logging_metric" "origin_catalogue_heartbeat" {
 # Waits out the log-based metrics' propagation to Cloud Monitoring before
 # the alert policy names them; graph_release.tf explains the failure this avoids.
 resource "time_sleep" "origin_catalogue_metric_propagation" {
-  depends_on = [
-    google_logging_metric.origin_catalogue_stale,
-    google_logging_metric.origin_catalogue_heartbeat,
-  ]
+  # Keyed on the names, so a metric added to a stack that already applied waits too.
+  triggers = {
+    metrics = join(",", [
+      google_logging_metric.origin_catalogue_stale.name,
+      google_logging_metric.origin_catalogue_heartbeat.name,
+      google_logging_metric.origin_catalogue_un_carried.name,
+    ])
+  }
   create_duration = "120s"
 }
 
 resource "google_monitoring_alert_policy" "origin_catalogue_stale" {
   project      = var.project_id
-  display_name = "Origin catalogue build failed or publish stale"
+  display_name = "Origin catalogue build failed, publish stale or UN tables not refreshing"
   combiner     = "OR"
 
   depends_on = [time_sleep.origin_catalogue_metric_propagation]
@@ -450,10 +474,38 @@ resource "google_monitoring_alert_policy" "origin_catalogue_stale" {
     }
   }
 
+  # The job retries the UN read on every run while the published build carries
+  # old UN tables, and a run lasts at most 7200 s, so a lasting failure puts at
+  # least two lines in any 6 hours. One failure that its retry clears stays quiet.
+  conditions {
+    display_name = "origin catalogue UN read failed twice in 6 hours"
+
+    condition_threshold {
+      filter          = "resource.type=\"cloud_run_job\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.origin_catalogue_un_carried.name}\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 1
+      duration        = "0s"
+
+      aggregations {
+        alignment_period   = "21600s"
+        per_series_aligner = "ALIGN_SUM"
+      }
+    }
+  }
+
   notification_channels = local.alert_notification_channels
 
   alert_strategy {
     auto_close = "3600s"
+
+    dynamic "notification_channel_strategy" {
+      for_each = local.alert_notification_channels
+
+      content {
+        notification_channel_names = [notification_channel_strategy.value]
+        renotify_interval          = local.alert_renotify_interval
+      }
+    }
   }
 }
 
@@ -489,5 +541,14 @@ resource "google_monitoring_alert_policy" "origin_catalogue_heartbeat" {
 
   alert_strategy {
     auto_close = "604800s"
+
+    dynamic "notification_channel_strategy" {
+      for_each = local.alert_notification_channels
+
+      content {
+        notification_channel_names = [notification_channel_strategy.value]
+        renotify_interval          = local.alert_renotify_interval
+      }
+    }
   }
 }

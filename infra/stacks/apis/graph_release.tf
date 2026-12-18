@@ -349,8 +349,8 @@ resource "google_cloud_scheduler_job" "graph_release" {
 # when the gate finds a deterministic fault and keeps the previous release
 # serving, and `graph_release_unavailable` when a dependency (the mixer,
 # SDMX, the bucket or the Admin API) could not answer. A gate finding and an
-# unavailable dependency both exit 0, so these log metrics are their only
-# alert. `graph_release_catalogue_trigger_failed` is logged at WARNING when
+# unavailable dependency both exit 0, so these log metrics are their
+# alert, with the no-progress policy behind them after 6 hours. `graph_release_catalogue_trigger_failed` is logged at WARNING when
 # the call that starts the search catalogue job after a publish fails. The
 # job still reports the release as published and exits 0, so this metric is
 # the only alert, and the catalogue stays on the previous release until the
@@ -378,6 +378,11 @@ resource "google_logging_metric" "graph_release_stale" {
   }
 }
 
+# Counts ticks blocked by a gate finding, from the terminal heartbeat. The tick
+# that finds the fault ends `gate_failed`, and every later tick with the same
+# inputs skips the build and ends `inputs_failed`. The stale line does not
+# cover that state when the serving release already holds the newest import, as
+# after a Data Commons revision or image change alone.
 resource "google_logging_metric" "graph_release_gate_failed" {
   name    = "${var.namespace}-graph-release-gate-failed"
   project = var.project_id
@@ -385,7 +390,29 @@ resource "google_logging_metric" "graph_release_gate_failed" {
     resource.type="cloud_run_job"
     resource.labels.job_name="${google_cloud_run_v2_job.graph_release.name}"
     resource.labels.location="${var.region}"
-    jsonPayload.event="graph_release_gate_failed"
+    jsonPayload.event="graph_release_heartbeat"
+    jsonPayload.outcome=("gate_failed" OR "inputs_failed")
+  EOT
+
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    unit        = "1"
+  }
+}
+
+# Counts ticks that left the pointer on a release built from the newest inputs.
+# Its absence catches every state that exits 0 without progress, including a
+# held pointer and an import row that never completes, which log no stale line.
+resource "google_logging_metric" "graph_release_healthy" {
+  name    = "${var.namespace}-graph-release-healthy"
+  project = var.project_id
+  filter  = <<-EOT
+    resource.type="cloud_run_job"
+    resource.labels.job_name="${google_cloud_run_v2_job.graph_release.name}"
+    resource.labels.location="${var.region}"
+    jsonPayload.event="graph_release_heartbeat"
+    jsonPayload.outcome=("inputs_built" OR "published" OR "release_unchanged")
   EOT
 
   metric_descriptor {
@@ -569,6 +596,7 @@ resource "time_sleep" "graph_release_metric_propagation" {
       google_logging_metric.graph_release_unavailable.name,
       google_logging_metric.graph_release_catalogue_trigger_failed.name,
       google_logging_metric.graph_release_heartbeat.name,
+      google_logging_metric.graph_release_healthy.name,
       google_logging_metric.graph_release_refused.name,
       google_logging_metric.graph_release_recheck_failed.name,
       google_logging_metric.graph_release_blind_spots.name,
@@ -607,8 +635,14 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
     }
   }
 
+  # A blocked tick counts every 600 s, except while an ingestion holds its lock
+  # or a rebuild holds the lease. A new import that fails the gate again runs
+  # both in turn, and 35 minutes has passed between counted ticks that way. A
+  # 3600 s window adds two ticks and 5 minutes to that, so a fault that outlasts
+  # a rebuild keeps one incident open. The incident closes an hour after the
+  # last blocked tick.
   conditions {
-    display_name = "graph_release_gate_failed logged"
+    display_name = "graph release blocked by a gate finding"
 
     condition_threshold {
       filter          = "resource.type=\"cloud_run_job\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.graph_release_gate_failed.name}\""
@@ -617,7 +651,7 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
       duration        = "0s"
 
       aggregations {
-        alignment_period   = "120s"
+        alignment_period   = "3600s"
         per_series_aligner = "ALIGN_SUM"
       }
     }
@@ -708,6 +742,15 @@ resource "google_monitoring_alert_policy" "graph_release_stale" {
 
   alert_strategy {
     auto_close = "3600s"
+
+    dynamic "notification_channel_strategy" {
+      for_each = local.alert_notification_channels
+
+      content {
+        notification_channel_names = [notification_channel_strategy.value]
+        renotify_interval          = local.alert_renotify_interval
+      }
+    }
   }
 }
 
@@ -746,6 +789,63 @@ resource "google_monitoring_alert_policy" "graph_release_heartbeat" {
 
   alert_strategy {
     auto_close = "604800s"
+
+    dynamic "notification_channel_strategy" {
+      for_each = local.alert_notification_channels
+
+      content {
+        notification_channel_names = [notification_channel_strategy.value]
+        renotify_interval          = local.alert_renotify_interval
+      }
+    }
+  }
+}
+
+# The backstop for a job that ticks without progress, whatever the reason. A
+# slow build, an import or one retry clears well inside 6 hours. A gate
+# finding or an outage that lasts past 6 hours opens this incident beside its
+# own. A hold on a release older than the newest inputs opens it too. The
+# incident repeats daily until auto-close ends it at 7 days, the API maximum.
+resource "google_monitoring_alert_policy" "graph_release_no_progress" {
+  project      = var.project_id
+  display_name = "Graph release not up to date for 6 hours"
+  combiner     = "OR"
+  enabled      = var.graph_release_enabled
+
+  depends_on = [time_sleep.graph_release_metric_propagation]
+
+  conditions {
+    display_name = "no healthy graph_release_heartbeat for 21600s"
+
+    condition_absent {
+      filter   = "resource.type=\"cloud_run_job\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.graph_release_healthy.name}\""
+      duration = "21600s"
+
+      aggregations {
+        alignment_period   = "120s"
+        per_series_aligner = "ALIGN_SUM"
+      }
+    }
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = "No tick of the graph release job has ended `inputs_built`, `published` or `release_unchanged` for 6 hours, so serving may be on an older release. Read `outcome` on the job's latest `graph_release_heartbeat` lines. `held`: an operator's hold. `gate_failed` or `inputs_failed`: a gate finding, detailed on the `graph_release_gate_failed` line. `unavailable` or `unavailable_backoff`: a dependency could not answer. `import_not_successful` or `ingestion_lock_held`: a Data Commons import that failed, never finished or still holds its lock. `serving_revision_before_import`: the Data Commons service has no revision newer than the import. `lease_held` or no line: builds that never finish. `deploy/graph-release.md` in dfo-apis describes the gate and the hold commands."
+  }
+
+  notification_channels = local.alert_notification_channels
+
+  alert_strategy {
+    auto_close = "604800s"
+
+    dynamic "notification_channel_strategy" {
+      for_each = local.alert_notification_channels
+
+      content {
+        notification_channel_names = [notification_channel_strategy.value]
+        renotify_interval          = local.alert_renotify_interval
+      }
+    }
   }
 }
 
@@ -800,6 +900,15 @@ resource "google_monitoring_alert_policy" "graph_release_serving" {
 
   alert_strategy {
     auto_close = "3600s"
+
+    dynamic "notification_channel_strategy" {
+      for_each = local.alert_notification_channels
+
+      content {
+        notification_channel_names = [notification_channel_strategy.value]
+        renotify_interval          = local.alert_renotify_interval
+      }
+    }
   }
 }
 
