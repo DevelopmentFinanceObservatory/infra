@@ -110,6 +110,7 @@ run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/step6 -var-file=step6.tfvars
 run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
+run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings -var-file=readonly.tfvars -var-file=consumers.tfvars
 
 # dfo-prod/apis/v2-on.tfvars holds placeholders for the values only the owner
 # supplies. Planned as committed, each one must fail its own validation.
