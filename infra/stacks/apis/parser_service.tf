@@ -33,6 +33,17 @@ variable "parser_service" {
   }
 }
 
+variable "parser_min_instances" {
+  description = "Instances of the parser service kept warm. Zero lets it stop when idle: the first query after that waits on a 5 to 8 s cold start, so the apis client times out and reads it with Gemini."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = contains([0, 1, 2], var.parser_min_instances)
+    error_message = "parser_min_instances must be 0, 1 or 2, the service's maximum."
+  }
+}
+
 locals {
   parser_repository_enabled = var.parser_service != null
   parser_service_enabled    = local.parser_repository_enabled ? var.parser_service.image != null : false
@@ -108,11 +119,11 @@ resource "google_cloud_run_v2_service" "parser" {
     execution_environment            = "EXECUTION_ENVIRONMENT_GEN2"
     max_instance_request_concurrency = 8
 
-    # One warm instance keeps a cold start (5 to 8 s to ready) off the first
+    # One warm instance, the default, keeps a cold start (5 to 8 s to ready) off the first
     # query. Two instances kept up with 8.3 requests per second on average,
     # and the second took 4 to 10 s to start under a burst.
     scaling {
-      min_instance_count = 1
+      min_instance_count = var.parser_min_instances
       max_instance_count = 2
     }
 
