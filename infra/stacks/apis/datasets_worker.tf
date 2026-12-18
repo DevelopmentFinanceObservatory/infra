@@ -437,6 +437,14 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
       # origin. The map's keys iterate in lexical order, the order these two
       # variables have always had on the worker.
       dynamic "env" {
+        for_each = local.v2_component_write_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
         for_each = local.datasets_site_env
         content {
           name  = env.key

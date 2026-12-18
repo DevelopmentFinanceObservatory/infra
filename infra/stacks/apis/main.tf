@@ -345,6 +345,8 @@ module "apis_service" {
     local.datasets_site_env,
     local.token_verify_env,
     local.datasets_service_token_env,
+    local.v2_api_mount_env,
+    local.v2_component_write_env,
     # graph_release.tf's bucket, once var.graph_release_serving is true. The
     # service loads the release the pointer names at startup and refuses to
     # start when none is published, so it stays unset until the builder has

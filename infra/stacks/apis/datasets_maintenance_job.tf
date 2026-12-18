@@ -190,6 +190,14 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
         # token, so a render under other values would land under keys no
         # reader asks for.
         dynamic "env" {
+          for_each = local.v2_component_maintenance_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
           for_each = local.datasets_site_env
           content {
             name  = env.key
