@@ -46,8 +46,8 @@ run "mount_component_readers" {
       local.token_verify_mount["token-verify-keys"].version == "7" &&
       local.token_verify_env.DFO_TOKEN_KEYS_FILE == "/var/run/dfo-tokens/verify-keys.json" &&
       local.token_verify_env.DFO_TOKEN_ISSUER == "https://dfo-v2.tokens.developmentfinance.org" &&
-      var.v2_settings.DFO_V2_MOUNT_COMPONENTS == "true" &&
-      var.v2_settings.DFO_V2_MOUNT_GRAPH == "true"
+      local.v2_container_env.DFO_V2_MOUNT_COMPONENTS == "true" &&
+      local.v2_container_env.DFO_V2_MOUNT_GRAPH == "true"
     )
     error_message = "The API must mount the numbered verifier and both reader groups."
   }

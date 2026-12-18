@@ -103,7 +103,7 @@ datasets_analysis_refuse_unmigrated_recipes = true
 datasets_reference_gate_accepts_uri = "gs://prod-fin-observatory-datasets-pinned/reference-gate/accepts-20261204T130834Z.txt#1796389717747232"
 
 
-# Every v2 setting the API reads, all off. Step 6 starts with legacy readers
+# Every v2 setting this stack renders for the API, all off. Step 6 starts with legacy readers
 # and module admission. Compare the workload audience in secret mode before
 # any authority change.
 v2_settings = {
@@ -128,8 +128,9 @@ v2_settings = {
 }
 
 # What the v2 mounts, components, visitor tokens, account authority and
-# takedown read, all off. The owner supplies each value before the setting
-# that needs it goes on; v2-on.tfvars lists them with the settings.
+# takedown read, all off. Turning v2 on replaces these values and the map
+# above with those in v2-on.tfvars, with the owner's value for each
+# placeholder there.
 token_verify_keys_version                      = null
 datasets_service_token_audience                = null
 datasets_takedown_image                        = null

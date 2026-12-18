@@ -16,7 +16,7 @@ Run `terraform validate`, `terraform test`, and `bash tests/readonly.sh` after i
 
 ## Consumer mounts
 
-`consumers.tfvars` mounts the `/v2` service, datasets, jobs and search routes that the four consumers call. It also turns on identity version 2, which declares `POST /v2/datasets`, keeping, which lets a share write dispatch its pass job, and the five-minute `recover` tick. Every other setting stays off. Layer it after `readonly.tfvars` and apply it with the ai and website roots. Each overlay restates the whole `v2_settings` map, so the last file layered sets every key, and `consumers.tfvars` and `memo.tfvars` do not combine.
+`consumers.tfvars` mounts the `/v2` service, datasets, jobs and search routes for a run of the consumers against one v2 deployment. It also turns on identity version 2, which declares `POST /v2/datasets`, keeping, which lets a share write dispatch its pass job, and the five-minute `recover` tick. Every other setting stays off. Layer it after `readonly.tfvars`. Each overlay restates the whole `v2_settings` map, so the last file layered sets every key, and `consumers.tfvars` and `memo.tfvars` do not combine.
 
 ## Dedicated backend prerequisites
 

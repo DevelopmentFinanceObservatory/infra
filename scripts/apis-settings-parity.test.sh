@@ -8,16 +8,18 @@
 #
 # Off values, with no terraform needed: each environment's env.auto.tfvars
 # sets every key to its value in OFF below, the value the application reads
-# when the variable is unset. dfo-apis holds those defaults, and its
-# scripts/v1_wire_gate.py pins them: it dumps every settings model with all v2
-# variables unset and fails when the head's dump differs from the base tree's.
+# when the variable is unset, or, in a root with a v2-on.tfvars, every key to
+# that file's value. OFF is this repository's record of those defaults, and
+# the container check below makes each tfvars value the one every container
+# renders.
 #
 # Container parity, with terraform: every Cloud Run container in the apis
-# stack that runs the application image carries the stack's v2_container_env
-# output (the whole v2_settings map and the principal group) whole: each key
-# present, each value equal to the output's. In a plan whose principal source
-# is account, every container must also carry a non-empty
-# DATASETS_SERVICE_TOKEN_AUDIENCE. It plans each apis root with mocked providers
+# stack that runs the application image carries every entry of the plan's
+# v2_settings input, read from the stack's v2_settings output, and of the
+# principal group in its v2_container_env output: each key present, each value
+# equal to the input's. No container may set a DFO_V2_* variable the map does
+# not name. In a plan whose principal source is account, every container must
+# also carry a non-empty DATASETS_SERVICE_TOKEN_AUDIENCE. It plans each apis root with mocked providers
 # (tests/settings in dfo-dev, dfo-prod and dfo-v2, where dfo-v2 adds an
 # account-mode run) and reads every
 # google_cloud_run_v2_service and google_cloud_run_v2_job from the plan, so a
@@ -97,17 +99,26 @@ off_values() {
     awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 }
         inside { gsub(/"/, "", $3); print $1 "=" $3 }' "$1" | sort
 }
+# A root with a v2-on.tfvars turns v2 on by copying that file's map into its
+# env.auto.tfvars, so there the map may also equal v2-on.tfvars's whole. The
+# plans below hold the on values to every validation.
 roots=0
+on_roots=0
 off_failed=0
 for f in "$ROOT"/infra/dfo-*/apis/env.auto.tfvars; do
     roots=$((roots + 1))
-    if [ "$(off_values "$f")" != "$(echo "$OFF" | sort)" ]; then
-        echo "FAIL: ${f#"$ROOT"/} sets a v2 setting to other than its off value:"
-        diff <(echo "$OFF" | sort) <(off_values "$f") || true
-        off_failed=1
+    values="$(off_values "$f")"
+    [ "$values" = "$(echo "$OFF" | sort)" ] && continue
+    on="$(dirname "$f")/v2-on.tfvars"
+    if [ -f "$on" ] && [ "$values" = "$(off_values "$on")" ]; then
+        on_roots=$((on_roots + 1))
+        continue
     fi
+    echo "FAIL: ${f#"$ROOT"/} sets v2_settings to neither the complete off map nor a complete v2-on.tfvars map:"
+    diff <(echo "$OFF" | sort) <(echo "$values") || true
+    off_failed=1
 done
-echo "off values: checked $roots roots against $(echo "$OFF" | wc -l | tr -d ' ') keys"
+echo "off values: checked $roots roots against $(echo "$OFF" | wc -l | tr -d ' ') keys, $on_roots of them on"
 [ "$roots" -gt 0 ] || { echo "FAIL: no apis env.auto.tfvars found"; exit 1; }
 [ "$off_failed" -eq 0 ] || exit 1
 
@@ -121,7 +132,8 @@ fi
 check='
   [inputs | select(.type == "test_plan") | .test_plan
    | select(.output_changes.v2_container_env != null)
-   | .output_changes.v2_container_env.after as $want
+   | .output_changes.v2_settings.after as $settings
+   | (.output_changes.v2_container_env.after + $settings) as $want
    | [.resource_changes[]
       | select(.mode == "managed" and .change.after != null)
       | select(.type == "google_cloud_run_v2_service" or .type == "google_cloud_run_v2_job")
@@ -132,6 +144,9 @@ check='
          env: ([.env[]? | {key: .name, value: .value}] | from_entries)}
       | .env as $env
       | .wrong = [($want | keys[] | select($env[.] != $want[.])),
+                  ($env | keys[] | . as $name
+                   | select(startswith("DFO_V2_") and ($settings | has($name) | not))
+                   | "\(.) set outside v2_settings"),
                   (if $want.DATASETS_PRINCIPAL_SOURCE == "account"
                       and (($env.DATASETS_SERVICE_TOKEN_AUDIENCE // "") == "")
                    then "DATASETS_SERVICE_TOKEN_AUDIENCE empty in account mode" else empty end)]
@@ -143,6 +158,7 @@ check='
      then error("v2 settings differ between apis containers, or a plan covered no containers")
      else empty end)
 '
+
 
 failed=0
 run() {

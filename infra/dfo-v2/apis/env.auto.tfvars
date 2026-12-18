@@ -42,7 +42,7 @@ graph_release_withhold_datasets             = ["IATI"]
 datasets_recipe_write_fence                 = true
 datasets_analysis_refuse_unmigrated_recipes = true
 
-# Every v2 setting the API reads, all off. The step overlays restate the
+# Every v2 setting this stack renders for the API, all off. The step overlays restate the
 # whole map with their settings on.
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "false"

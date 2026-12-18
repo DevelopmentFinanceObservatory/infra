@@ -456,7 +456,7 @@ Get release approval before the first operation that can close this rollback win
 
 The v2 Graph and component groups, component writes and the component takedown walk are independently disabled by default. Mount the readers after the Step 6 migrations. Keep recovery and the daily hold reconciliation running when pausing writes. Drain pending and running `component_pass` operations before rolling worker code back past the component pass runner.
 
-`env.auto.tfvars` lists every v2 setting the API reads in `v2_settings`, each with its value, and the API service carries the map as its environment. Set `DFO_EMIT_V2_PATHS` to `true` after the equivalent destination readers serve those links. That setting reaches the API service, worker and maintenance Job together so the same version's artifacts agree on their links. `DFO_ADMISSION` stays `modules` until the admission comparison passes, then `classes`.
+`env.auto.tfvars` lists every v2 setting this stack renders for the API in `v2_settings`, each with its value, and the API service carries the map as its environment. Set `DFO_EMIT_V2_PATHS` to `true` after the equivalent destination readers serve those links. That setting reaches the API service, worker and maintenance Job together so the same version's artifacts agree on their links. `DFO_ADMISSION` stays `modules` until the admission comparison passes, then `classes`.
 
 ## Component and dataset takedown Job
 

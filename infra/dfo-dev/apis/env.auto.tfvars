@@ -90,7 +90,7 @@ parser_service = {
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }
 
-# Every v2 setting the API reads, all off.
+# Every v2 setting this stack renders for the API, all off.
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "false"
   DFO_V2_MOUNT_DATASETS     = "false"

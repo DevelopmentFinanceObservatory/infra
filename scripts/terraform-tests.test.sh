@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Runs every `terraform test` directory under infra/, each with mocked
+# providers and no backend, so the stacks' own tests run on every pull request.
+#
+# A directory is any one holding a *.tftest.hcl file. Its root is the
+# infra/<environment>/<stack> or infra/modules/<module> directory above it.
+# Most run with no arguments; VAR_FILES below names the overlay a directory
+# plans with, and the dfo-v2 apis readonly and drain directories run through
+# that root's tests/readonly.sh, which also inspects their plans. A new
+# directory runs without being named here.
+#
+# It prints each directory with terraform's summary line and fails when any
+# run fails or no directory is found. Init downloads providers, so set
+# TF_PLUGIN_CACHE_DIR to reuse them.
+#
+# checks.yml runs it on every pull request through scripts/run-tests.sh, with
+# terraform installed. Without terraform on PATH it is skipped. To run it by
+# hand:
+#   scripts/terraform-tests.test.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if ! command -v terraform >/dev/null; then
+    echo "skip terraform tests: terraform not on PATH"
+    exit 0
+fi
+
+# <root>:<test directory> and the -var-file it plans with.
+VAR_FILES='dfo-prod/apis:tests/v2on v2-on.tfvars
+dfo-v2/apis:tests/step6 step6.tfvars'
+# Run by tests/readonly.sh in their root.
+READONLY='dfo-v2/apis:tests/readonly
+dfo-v2/apis:tests/drain'
+
+# An environment root initialises against its committed lock file. A module
+# commits none, so its init writes one, which is removed again after the run.
+init() {
+    if [ -f .terraform.lock.hcl ]; then
+        [ -d .terraform ] || terraform init -backend=false -lockfile=readonly -input=false -no-color >/dev/null
+    else
+        trap 'rm -f .terraform.lock.hcl' EXIT
+        terraform init -backend=false -input=false -no-color >/dev/null
+    fi
+}
+
+dirs="$(find "$ROOT/infra" -name .terraform -prune -o -name '*.tftest.hcl' -exec dirname {} + | sort -u)"
+[ -n "$dirs" ] || { echo "FAIL: no terraform test directory under infra/"; exit 1; }
+
+ran=0
+failed=0
+readonly_roots=""
+while IFS= read -r dir; do
+    rel="${dir#"$ROOT"/infra/}"
+    root="$(echo "$rel" | cut -d/ -f1-2)"
+    tests="${rel#"$root"/}"
+    key="$root:$tests"
+    if grep -qx "$key" <<<"$READONLY"; then
+        grep -qx "$root" <<<"$readonly_roots" || readonly_roots="$readonly_roots$root"$'\n'
+        continue
+    fi
+    args=()
+    var_file="$(awk -v k="$key" '$1 == k { print $2 }' <<<"$VAR_FILES")"
+    [ -z "$var_file" ] || args=("-var-file=$var_file")
+    ran=$((ran + 1))
+    (
+        cd "$ROOT/infra/$root"
+        init
+        out="$(terraform test -test-directory="$tests" "${args[@]+"${args[@]}"}" -no-color 2>&1)" || {
+            echo "$out"
+            echo "FAIL: $key"
+            exit 1
+        }
+        echo "$key ${args[*]+"${args[*]}"}: $(tail -n1 <<<"$out")"
+    ) || failed=1
+done <<<"$dirs"
+
+while IFS= read -r root; do
+    [ -n "$root" ] || continue
+    ran=$((ran + 1))
+    (
+        cd "$ROOT/infra/$root"
+        init
+        bash tests/readonly.sh >/dev/null && echo "$root: tests/readonly.sh passed (readonly and drain)"
+    ) || { echo "FAIL: $root tests/readonly.sh"; failed=1; }
+done <<<"$readonly_roots"
+
+echo "ran $ran terraform test runs"
+[ "$ran" -gt 0 ] || { echo "FAIL: no terraform test ran"; exit 1; }
+exit "$failed"

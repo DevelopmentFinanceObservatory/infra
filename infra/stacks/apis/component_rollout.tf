@@ -1,6 +1,6 @@
 locals {
-  # Every setting the API reads that turns a v2 behaviour on or changes a
-  # Step 6 authority. var.v2_settings must name each one, so every
+  # Every setting this stack renders for the API that turns a v2 behaviour on
+  # or changes a Step 6 authority. var.v2_settings must name each one, so every
   # environment's tfvars shows the whole list with its value.
   v2_flag_settings = [
     "DFO_V2_MOUNT_SERVICE",
@@ -93,9 +93,10 @@ variable "v2_settings" {
   validation {
     condition = (
       lookup(var.v2_settings, "DFO_V2_MOUNT_DATASETS", "false") != "true" &&
-      lookup(var.v2_settings, "DFO_V2_MOUNT_JOBS", "false") != "true"
+      lookup(var.v2_settings, "DFO_V2_MOUNT_JOBS", "false") != "true" &&
+      lookup(var.v2_settings, "DFO_V2_KEEPING", "false") != "true"
     ) || var.datasets_recover_schedule_enabled
-    error_message = "DFO_V2_MOUNT_DATASETS and DFO_V2_MOUNT_JOBS require datasets_recover_schedule_enabled, so recover re-dispatches a job whose instance died."
+    error_message = "DFO_V2_MOUNT_DATASETS, DFO_V2_MOUNT_JOBS and DFO_V2_KEEPING require datasets_recover_schedule_enabled, so recover re-dispatches a job whose instance died and copies the files of a v2 version whose keep stalled."
   }
 
   validation {
@@ -144,4 +145,9 @@ locals {
 output "v2_container_env" {
   description = "The v2 settings and principal group every apis container that runs the application image carries. scripts/apis-settings-parity.test.sh compares each container with it."
   value       = local.v2_container_env
+}
+
+output "v2_settings" {
+  description = "The v2 settings as the environment's tfvars give them. scripts/apis-settings-parity.test.sh checks that every container carries each entry."
+  value       = var.v2_settings
 }
