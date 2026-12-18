@@ -25,8 +25,9 @@ billing_export_dataset_id = "billing_export"
 # This stack reads its applier impersonators and ingestion operators from
 # dfo-prod-foundation-principals, the apis stack reads its invokers from
 # dfo-prod-apis-principals, the ai stack reads its token readers from
-# dfo-prod-ai-principals, and the telemetry stack, prod only, reads its readers
-# and alert recipients from dfo-prod-telemetry-principals.
+# dfo-prod-ai-principals, the telemetry stack, prod only, reads its readers
+# and alert recipients from dfo-prod-telemetry-principals, and the pipelines
+# stack reads its runtime impersonators from dfo-prod-pipelines-principals.
 principals_secret_stacks = ["foundation", "apis", "ai", "telemetry", "pipelines"]
 
 # plan-prod.yml's plan job runs PR code in a run dispatched on main, whose ref

@@ -90,10 +90,12 @@ resource "google_service_account" "runtime" {
   description  = "Runs the DFO pipelines: Dagster+ in prod with a key, developers in dev by impersonation."
 }
 
+# The dcp artifacts bucket is where ingestion stages each import bundle.
 resource "google_storage_bucket_iam_member" "runtime_object_user" {
   for_each = {
-    landing = google_storage_bucket.landing.name
-    exports = google_storage_bucket.exports.name
+    landing             = google_storage_bucket.landing.name
+    exports             = google_storage_bucket.exports.name
+    ingestion_artifacts = var.ingestion_artifacts_bucket_name
   }
 
   bucket = each.value
@@ -112,20 +114,6 @@ resource "google_storage_bucket_iam_member" "runtime_bucket_viewer" {
   bucket = each.value
   role   = "roles/storage.bucketViewer"
   member = google_service_account.runtime.member
-}
-
-# Ingestion syncs each bundle under ingestion/input/. The rest of the bucket
-# holds the dcp workflow's own staging and outputs.
-resource "google_storage_managed_folder" "ingestion_input" {
-  bucket = var.ingestion_artifacts_bucket_name
-  name   = "ingestion/input/"
-}
-
-resource "google_storage_managed_folder_iam_member" "runtime_ingestion_input" {
-  bucket         = google_storage_managed_folder.ingestion_input.bucket
-  managed_folder = google_storage_managed_folder.ingestion_input.name
-  role           = "roles/storage.objectUser"
-  member         = google_service_account.runtime.member
 }
 
 # readSessionUser is for the Storage Read API. The workflows roles start the
@@ -155,7 +143,8 @@ resource "google_bigquery_dataset_iam_member" "runtime_data_editor" {
 }
 
 # dcp-tools' Workflows client asks for an unscoped token, which Google refuses
-# for a key or an impersonated identity. Impersonating itself gets a scoped one.
+# for an impersonated identity or a key. Impersonating itself gets a scoped
+# one. Remove once the client asks for a scope.
 resource "google_service_account_iam_member" "runtime_self_token_creator" {
   service_account_id = google_service_account.runtime.name
   role               = "roles/iam.serviceAccountTokenCreator"
