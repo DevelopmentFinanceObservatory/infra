@@ -1,6 +1,6 @@
 # v2 API deployment identity
 
-Only a push to the protected `v2` branch of `DevelopmentFinanceObservatory/apis` that runs `deploy-v2.yml` through the reusable `deploy.yml` job in the `v2` environment can use this provider. The rehearsal uses a different pool. This root gives the deployer no resource permissions.
+Only a push to the protected `v2` branch of `DevelopmentFinanceObservatory/apis`, or a `workflow_dispatch` from it, that runs `deploy-v2.yml` through the reusable `deploy.yml` job in the `v2` environment can use this provider. The dispatch is the rollback route: it runs the `v2` tip's workflow and deploys the ancestor its `target_sha` input names. The `infra/dfo-v2/*` roots apply by hand, so apply this root and `infra/dfo-v2/apis`, which carries the deployer's floor rollback role, before a rollback dispatch. The rehearsal uses a different pool. This root gives the deployer no resource permissions.
 
 Use the private state bucket in `v2-fin-observatory`. Run `terraform init -lockfile=readonly`, `terraform validate` and `terraform plan` from here. Compare the numeric repository ID and both [workflow claims](https://docs.github.com/en/actions/reference/security/oidc) with the reviewed caller and reusable workflow. Keep the environment restricted to the branch named `v2`.
 
