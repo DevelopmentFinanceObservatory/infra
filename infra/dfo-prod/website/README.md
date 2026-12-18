@@ -135,3 +135,7 @@ gcloud storage cat gs://dfo-prod-docs-corpus-prod-fin-observatory/versions/<vers
 ```
 
 `version` in `current.json` must be the promoted version, and the archive's hash must equal its `sha256`. Then approve the website's production deploy. Once it serves, `https://developmentfinance.org/api/docs/corpus` answers 200 with `live_version` equal to that version, and the service logs `docs_corpus_loaded` without `docs_corpus_refused`.
+
+## Visitor token signing
+
+Publish the private P-256 JWK with its `kid` out of band to `dfo-prod-token-signing-key`. Set `token_signing_key_version` to its numeric version only after the API accepts the matching public key. Only the website runtime gets the signing key. The issuer is `https://dfo-prod.tokens.developmentfinance.org` and the audience is `api.developmentfinance.org`. Keep the versions needed by revisions within the rollback window. Setting a signing version supplies the signer configuration without opening visitor token routes.

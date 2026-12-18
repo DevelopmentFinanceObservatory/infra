@@ -150,6 +150,7 @@ module "website_service" {
     var.trusted_proxy_hops == null ? {} : { TRUSTED_PROXY_HOPS = tostring(var.trusted_proxy_hops) },
     # Email sign-in settings (AUTH_EMAIL_FROM, the SES role, Turnstile site key) come from email_sign_in.tf.
     local.email_sign_in_env_vars,
+    local.token_signing_env,
   )
   # Sign-in provider pairs (GOOGLE_*, GITHUB_*, MICROSOFT_*) come from sign_in_providers.tf.
   # TURNSTILE_SECRET_KEY comes from email_sign_in.tf.
@@ -212,6 +213,7 @@ module "website_service" {
     } : {},
     local.sign_in_secret_env_vars,
     local.email_sign_in_secret_env_vars,
+    local.token_signing_secret,
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.website_deployer.email}"]

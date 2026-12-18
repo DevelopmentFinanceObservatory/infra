@@ -45,6 +45,17 @@ variable "secret_env_vars" {
   default = {}
 }
 
+variable "secret_file_mounts" {
+  description = "Secret Manager files mounted in the container, keyed by Cloud Run volume name. Each entry supplies the directory, relative file name and Secret Manager version."
+  type = map(object({
+    secret_id  = string
+    version    = string
+    mount_path = string
+    file_name  = string
+  }))
+  default = {}
+}
+
 variable "retained_secret_ids" {
   description = "Secret Manager ids the runtime SA keeps secretAccessor on without mounting them: secrets a previous revision still mounts, kept until the rollback window passes, so that revision can start new instances and take rollback traffic. Empty (the default) grants only the secrets in secret_env_vars."
   type        = list(string)

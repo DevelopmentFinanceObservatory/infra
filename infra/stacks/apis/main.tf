@@ -126,6 +126,7 @@ module "apis_service" {
   bootstrap_image     = "gcr.io/cloudrun/hello"
   container_port      = 8080
   retained_secret_ids = var.gemini_api_key_retained_secret_ids
+  secret_file_mounts  = local.token_verify_mount
 
   secret_env_vars = merge({
     # The engine warm-loads its Gemini client at startup, so a missing or
@@ -342,6 +343,7 @@ module "apis_service" {
     # The website origin and the dataset-link flag, shared with the datasets
     # worker and the maintenance Job (local.datasets_site_env above).
     local.datasets_site_env,
+    local.token_verify_env,
     # graph_release.tf's bucket, once var.graph_release_serving is true. The
     # service loads the release the pointer names at startup and refuses to
     # start when none is published, so it stays unset until the builder has

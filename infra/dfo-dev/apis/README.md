@@ -392,3 +392,7 @@ Every plan after that is an ordinary read. This applies to any new stack, not ju
 Run **`just handoff apis`** (`scripts/handoff.sh dfo-dev apis`) after applying the `foundation` and `apis` stacks, and again after either renames a resource it hands over. It reads those outputs and sets them on `dfo-apis`'s `dev` GitHub Environment with `gh`, using your GitHub login. Nothing else sets them.
 
 The script uses `gh` because a Terraform `integrations/github` resource would need a long-lived GitHub admin credential stored in Secret Manager, which defeats the keyless WIF design. `dfo-apis`'s `deploy/README.md` describes how its workflow uses each value.
+
+## Visitor token verification
+
+Publish the environment's public ES256 JWKS out of band to `dfo-dev-token-verify-keys`. Set `token_verify_keys_version` to its numeric version. The API runtime reads `/var/run/dfo-tokens/verify-keys.json` with issuer `https://dfo-dev.tokens.developmentfinance.org` and audience `api.developmentfinance.org`. Keep the old public key in the JWKS during signing key rotation until old tokens expire and any revision that signed them has stopped. Use a distinct key pair and `kid` in each environment.
