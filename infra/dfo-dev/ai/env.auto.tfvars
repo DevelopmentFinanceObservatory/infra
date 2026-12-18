@@ -31,3 +31,6 @@ studio_tool_transport = "in_process"
 # The shared key the service mounted before. Revisions from then still mount
 # it, so the runtime SA keeps access until the rollback window passes.
 gemini_api_key_retained_secret_ids = ["dfo-dev-gemini-api-key"]
+
+# The hand-made plan rewrite Job is imported into harness_maintenance_jobs.tf.
+adopt_hand_made_plan_rewrite_job = true
