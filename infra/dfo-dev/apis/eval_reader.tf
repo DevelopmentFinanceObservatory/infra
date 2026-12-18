@@ -35,7 +35,7 @@ resource "google_service_account" "eval_reader" {
 }
 
 # Any workflow run in the apis repository may impersonate the account: pull requests,
-# pushes and the nightly schedule all run the eval. The member keys on
+# pushes and nightly dispatches off dev all run the eval. The member keys on
 # `attribute.repository_id` rather than the name for the reason the pool's
 # attribute condition gives in ../foundation/main.tf. Narrowing it to those
 # events needs an event attribute the pool's mapping does not carry, and a
