@@ -1,3 +1,20 @@
+variable "dfo_emit_v2_paths" {
+  description = "Emit equivalent v2 paths after confirming the destination readers are serving."
+  type        = bool
+  default     = false
+}
+
+variable "dfo_admission" {
+  description = "Request admission mode. Keep modules until class admission has been compared."
+  type        = string
+  default     = "modules"
+
+  validation {
+    condition     = contains(["modules", "classes"], var.dfo_admission)
+    error_message = "Use modules or classes for dfo_admission."
+  }
+}
+
 variable "v2_mount_graph" {
   description = "Mount the v2 Graph routes after the Graph surface and required graph publication are available."
   type        = bool

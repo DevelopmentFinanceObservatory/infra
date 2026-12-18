@@ -431,11 +431,6 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         }
       }
 
-      # The website origin and dataset-link flag main.tf mounts
-      # (local.datasets_site_env), so a bundle the worker renders matches one
-      # the apis service renders. The worker refuses to start without the
-      # origin. The map's keys iterate in lexical order, the order these two
-      # variables have always had on the worker.
       dynamic "env" {
         for_each = local.v2_component_write_env
         content {
@@ -444,8 +439,9 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         }
       }
 
+      # Render the same public links as the API service.
       dynamic "env" {
-        for_each = local.datasets_site_env
+        for_each = local.datasets_runtime_env
         content {
           name  = env.key
           value = env.value

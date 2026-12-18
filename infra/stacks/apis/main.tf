@@ -100,17 +100,13 @@ data "google_service_account" "ai_deployer" {
 }
 
 locals {
-  # The website origin and the dataset-link flag every process that renders
-  # a dataset bundle reads: the apis service, the datasets worker
-  # (datasets_worker.tf) and the maintenance Job's `render-ahead`
-  # (datasets_maintenance_job.tf). Both values are part of every bundle's
-  # rendition token, so a process that read others would render under keys
-  # the service never asks for. dfo-apis refuses to start a rendering
-  # process without DFO_PUBLIC_SITE_URL. Turning the flag on re-renders each
-  # bundle once, on its next request.
-  datasets_site_env = {
+  # Share rendition settings with the worker and the maintenance Job's
+  # render-ahead task so they generate the same public links.
+  datasets_runtime_env = {
     DFO_PUBLIC_SITE_URL    = var.dfo_public_site_url
     DFO_SITE_DATASET_LINKS = "true"
+    DFO_EMIT_V2_PATHS      = tostring(var.dfo_emit_v2_paths)
+    DFO_ADMISSION          = var.dfo_admission
   }
 }
 
@@ -340,9 +336,7 @@ module "apis_service" {
     # operation deadline above.
     DATASETS_OPERATION_BACKLOG_MAX = tostring(local.datasets_operation_backlog_max)
     },
-    # The website origin and the dataset-link flag, shared with the datasets
-    # worker and the maintenance Job (local.datasets_site_env above).
-    local.datasets_site_env,
+    local.datasets_runtime_env,
     local.token_verify_env,
     local.datasets_service_token_env,
     local.v2_api_mount_env,
