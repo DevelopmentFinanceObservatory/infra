@@ -4,7 +4,7 @@ variable "replay_drained" {
   default     = false
   nullable    = false
   validation {
-    condition     = !var.replay_drained || (var.use_dev_mixer && !var.v2_answer_memo && var.datasets_worker_min_instances == 0)
+    condition     = !var.replay_drained || (var.use_dev_mixer && !var.v2_answer_memo && var.datasets_worker_min_instances == 0 && var.parser_min_instances == 0)
     error_message = "Drain with the read-only configuration, memo disabled and worker minimum zero."
   }
 }

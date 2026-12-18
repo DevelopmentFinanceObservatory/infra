@@ -51,15 +51,18 @@ Compare available grants with the secret-based callers before setting `datasets_
 
 `parser_service` in `env.auto.tfvars` declares `dfo-v2-search-parser`, which reads raw_text search queries for the API. It has one to two instances with four CPUs and 4 GiB each. `infra/dfo-dev/apis/README.md` describes the service. It runs dev's image, copied by digest, so both environments read a query with the same model. One instance stays warm until the drain sets `parser_min_instances` to zero.
 
-The service needs its image and the image needs the repository, so the first bring-up takes two applies:
+The service needs its image and the image needs the repository, so the first bring-up takes two applies. Pass the overlay files the environment is running with to both, `-var-file=readonly.tfvars` while it serves the read-only replay. `dfo-v2-apis` must already run a dfo-apis build that reads `SEARCH_PARSER_SERVICE_URL`.
 
 1. Apply with `-var='parser_service={model="exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"}'`. This creates the `search-parser` repository alone.
-2. Copy the image. The digest stays the same:
+2. Copy the image, as an operator with `roles/artifactregistry.reader` on dev's repository and `roles/artifactregistry.writer` on v2's. The last command must print the digest in `env.auto.tfvars`:
 
    ```sh
+   gcloud auth configure-docker northamerica-northeast1-docker.pkg.dev
    docker buildx imagetools create \
      -t northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/search-parser/parser-serve:exp9-D-all-Q8_0 \
      northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve@sha256:9aad2a5ef92e7d369d226137f1835836d592c234c8c0bb8f61425a2d1f5f37a0
+   docker buildx imagetools inspect \
+     northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/search-parser/parser-serve:exp9-D-all-Q8_0
    ```
 
 3. Apply without the override. This creates the service and the API's invoker grant, and sets the three `SEARCH_PARSER_SERVICE_*` variables on `dfo-v2-apis`, which starts a new revision.
