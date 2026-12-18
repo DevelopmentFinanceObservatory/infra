@@ -390,6 +390,23 @@ module "planner" {
   depends_on = [google_project_service.apis]
 }
 
+# Neither roles/viewer nor iam.securityReviewer carries
+# storage.managedFolders.get, which a plan needs to refresh a managed folder
+# (pipelines). The predefined roles that carry it also read every object.
+resource "google_project_iam_custom_role" "planner_managed_folder_reader" {
+  project     = var.project_id
+  role_id     = "plannerManagedFolderReader"
+  title       = "Planner managed folder reader"
+  description = "storage.managedFolders.get, for refreshing managed folders in a plan."
+  permissions = ["storage.managedFolders.get"]
+}
+
+resource "google_project_iam_member" "planner_managed_folder_reader" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.planner_managed_folder_reader.id
+  member  = module.planner.member
+}
+
 # The read-only planner (roles/viewer) cannot read secret *versions*, so grant
 # it resource-scoped access to just the hand-seeded Data Commons API key secret
 # that the dcp stack sources via a data source (see infra/stacks/dcp/dfo.tf).
