@@ -56,6 +56,11 @@ data "google_monitoring_notification_channel" "alerts" {
 
 locals {
   alert_notification_channels = data.google_monitoring_notification_channel.alerts[*].name
+
+  # An incident notifies once when it opens. The graph release and catalogue
+  # policies whose incidents stay open while a job is stuck repeat the
+  # notification at this interval. Cloud Monitoring allows 30 minutes to 24 hours.
+  alert_renotify_interval = "86400s"
 }
 
 # The service's invokers that no stack owns, such as a group of developers,
@@ -372,7 +377,11 @@ module "apis_service" {
     var.datasets_recipe_write_fence ? { DATASETS_RECIPE_WRITE_FENCE = "true" } : {},
     # The analysis route refuses a derived root whose recipe is not at
     # version 2, once var.datasets_analysis_refuse_unmigrated_recipes is true.
-    var.datasets_analysis_refuse_unmigrated_recipes ? { DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES = "true" } : {}
+    var.datasets_analysis_refuse_unmigrated_recipes ? { DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES = "true" } : {},
+    # The search query parser's URL, model id and call timeout, once
+    # var.parser_service is set (parser_service.tf). Unset, dfo-apis reads
+    # every raw_text query with the Gemini fallback.
+    local.parser_service_env
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.apis_deployer.email}"]

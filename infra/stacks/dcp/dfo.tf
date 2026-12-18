@@ -140,6 +140,54 @@ resource "google_project_iam_member" "ingestion_workflow_sa_viewer" {
   member  = "serviceAccount:${module.stack.ingestion_workflow_service_account_email}"
 }
 
+# Ingestion postprocessing writes its aggregates back to Spanner with BigQuery
+# EXPORT DATA, which BigQuery runs only in an Enterprise or Enterprise Plus
+# reservation. On-demand jobs fail with "Exporting to Cloud Spanner requires a
+# reservation with ENTERPRISE edition or higher".
+#
+# The stack module's own reservation
+# (var.spanner_create_bigquery_reservation) takes every query in the project.
+# The origin catalogue job queries every 15 minutes, and each burst bills at
+# least 50 slots for 60 seconds, about 80 slot-hours a day. This assignment
+# names the postprocessing service account as its principal, so only
+# ingestion bills slots and every other query runs on demand.
+#
+# Autoscaling moves in steps of 50 slots, so max_slots = 50 is the smallest
+# reservation that can run a job. Postprocessing averages under 22 slots in its
+# busiest minute. With no baseline, an idle reservation bills nothing.
+resource "google_bigquery_reservation" "ingestion_postprocessing" {
+  count = var.enable_ingestion && var.ingestion_workflow_enable_bigquery_postprocessing ? 1 : 0
+
+  project       = var.project_id
+  location      = var.region
+  name          = "${var.namespace}-ingestion-postprocessing"
+  edition       = "ENTERPRISE"
+  slot_capacity = 0
+
+  autoscale {
+    max_slots = 50
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# The module does not output the postprocessing service account, so the email is
+# built the way its postprocessing_job module names it. A data source read after
+# module.stack would be unknown on every plan, since the module always has
+# changes, and would replace the assignment on every apply.
+resource "google_bigquery_reservation_assignment" "ingestion_postprocessing" {
+  count = length(google_bigquery_reservation.ingestion_postprocessing)
+
+  project     = var.project_id
+  location    = var.region
+  reservation = google_bigquery_reservation.ingestion_postprocessing[0].id
+  assignee    = "projects/${var.project_id}"
+  job_type    = "QUERY"
+  principal   = "principal://iam.googleapis.com/projects/-/serviceAccounts/${local.global_config.instance_name}-dc-ing-pst-sa@${var.project_id}.iam.gserviceaccount.com"
+
+  depends_on = [module.stack]
+}
+
 # DCP 1.1.6 runs preprocessing on Cloud Batch and drops the Cloud Run
 # preprocessing job. Prod state holds that job with deletion_protection = true,
 # a Terraform-side flag that blocks the destroy, and the module no longer

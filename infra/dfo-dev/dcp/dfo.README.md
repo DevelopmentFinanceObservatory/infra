@@ -62,6 +62,8 @@ Ingestions run from the pipelines repository's `*_dc_ingestion` Dagster assets. 
 
 Terraform grants the workflow account `roles/workflows.viewer` (`ingestion_workflow_sa_viewer` in `dfo.tf`) on top of the stack module's `roles/workflows.invoker`, because `dcp-tools` reads the workflow definition before it starts an execution.
 
+Postprocessing writes to Spanner with BigQuery `EXPORT DATA`, which needs an Enterprise reservation. `dfo.tf` declares one and assigns it to the postprocessing service account alone (`google_bigquery_reservation_assignment.ingestion_postprocessing`), so the same export run by any other account fails with `requires a reservation with ENTERPRISE edition or higher`. A new assignment can take five minutes to apply to queries.
+
 A permission error during an ingestion names the resource it denied and leaves out the principal. Check the operator for a bucket error and the workflow account for a workflow error.
 
 ## Migrator password rotation and recovery
