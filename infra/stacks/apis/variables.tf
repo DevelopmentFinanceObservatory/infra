@@ -412,13 +412,13 @@ variable "apis_memory" {
 }
 
 variable "apis_cpu_always_allocated" {
-  description = "Keep the API's CPU allocated between requests, so a build that runs after its 202 keeps full CPU. warm_before_ready keeps it allocated as well."
+  description = "Keep the API's CPU allocated between requests. warm_before_ready keeps it allocated as well."
   type        = bool
   default     = false
 }
 
 variable "apis_max_request_concurrency" {
-  description = "Most requests one API instance serves at once. Null leaves Cloud Run's default of 80."
+  description = "Most requests one API instance serves at once. Null leaves the service's live value in place, since the provider keeps a value it is not given. Production's API runs at 160, a value no file in this repository sets."
   type        = number
   default     = null
 }

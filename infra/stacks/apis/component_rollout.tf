@@ -91,6 +91,14 @@ variable "v2_settings" {
   }
 
   validation {
+    condition = (
+      lookup(var.v2_settings, "DFO_V2_MOUNT_DATASETS", "false") != "true" &&
+      lookup(var.v2_settings, "DFO_V2_MOUNT_JOBS", "false") != "true"
+    ) || var.datasets_recover_schedule_enabled
+    error_message = "DFO_V2_MOUNT_DATASETS and DFO_V2_MOUNT_JOBS require datasets_recover_schedule_enabled, so recover re-dispatches a job whose instance died."
+  }
+
+  validation {
     condition = lookup(var.v2_settings, "DFO_TAKEDOWN_COMPONENTS", "false") != "true" || (
       !var.use_dev_mixer &&
       var.datasets_takedown_image != null &&

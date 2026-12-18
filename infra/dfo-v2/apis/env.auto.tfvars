@@ -64,9 +64,3 @@ v2_settings = {
   DFO_ADMISSION             = "modules"
   DATASETS_PRINCIPAL_SOURCE = "secret"
 }
-
-# The production sizing, so measurements here carry over.
-apis_cpu                     = "2"
-apis_memory                  = "8Gi"
-apis_cpu_always_allocated    = true
-apis_max_request_concurrency = 250

@@ -69,7 +69,8 @@ run "refuse_answer_shares_without_search_mount" {
   command = plan
 
   variables {
-    v2_settings = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_DATASETS = "true", DFO_V2_KEEPING = "true" })
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_DATASETS = "true", DFO_V2_KEEPING = "true" })
+    datasets_recover_schedule_enabled = true
   }
 
   expect_failures = [var.v2_settings]
@@ -79,7 +80,8 @@ run "refuse_answer_shares_without_datasets_mount" {
   command = plan
 
   variables {
-    v2_settings = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_SEARCH = "true", DFO_V2_KEEPING = "true" })
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_SEARCH = "true", DFO_V2_KEEPING = "true" })
+    datasets_recover_schedule_enabled = true
   }
 
   expect_failures = [var.v2_settings]
@@ -89,7 +91,8 @@ run "refuse_answer_shares_without_keeping" {
   command = plan
 
   variables {
-    v2_settings = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_SEARCH = "true", DFO_V2_MOUNT_DATASETS = "true" })
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_SEARCH = "true", DFO_V2_MOUNT_DATASETS = "true" })
+    datasets_recover_schedule_enabled = true
   }
 
   expect_failures = [var.v2_settings]
@@ -99,11 +102,46 @@ run "allow_answer_shares_with_dependencies" {
   command = plan
 
   variables {
-    v2_settings = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_SEARCH = "true", DFO_V2_MOUNT_DATASETS = "true", DFO_V2_KEEPING = "true" })
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_SEARCH = "true", DFO_V2_MOUNT_DATASETS = "true", DFO_V2_KEEPING = "true" })
+    datasets_recover_schedule_enabled = true
   }
 
   assert {
     condition     = local.v2_on.DFO_V2_ANSWER_SHARES
     error_message = "Answer shares must render once the search and datasets mounts and keeping are on."
+  }
+}
+
+run "refuse_datasets_mount_without_recover" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DFO_V2_MOUNT_DATASETS = "true" })
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "refuse_jobs_mount_without_recover" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DFO_V2_MOUNT_JOBS = "true" })
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "allow_mounts_with_recover" {
+  command = plan
+
+  variables {
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_MOUNT_DATASETS = "true", DFO_V2_MOUNT_JOBS = "true" })
+    datasets_recover_schedule_enabled = true
+  }
+
+  assert {
+    condition     = contains(keys(google_cloud_scheduler_job.datasets_maintenance), "recover")
+    error_message = "Mounting datasets and jobs with the recover schedule on must plan the recover trigger."
   }
 }

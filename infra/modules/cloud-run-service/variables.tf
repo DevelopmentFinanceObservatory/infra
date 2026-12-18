@@ -145,7 +145,7 @@ variable "liveness_http_probe" {
 }
 
 variable "max_request_concurrency" {
-  description = "Most requests one instance serves at once. Null (the default) leaves Cloud Run's own default of 80."
+  description = "Most requests one instance serves at once. Null (the default) leaves the service's live value in place, since the provider keeps a value it is not given. A new service then gets Cloud Run's default of 80 at one vCPU or more."
   type        = number
   default     = null
 
