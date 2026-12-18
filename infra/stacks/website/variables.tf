@@ -189,6 +189,80 @@ variable "ses" {
   }
 }
 
+variable "website_v2" {
+  description = "Independent v2 website switches. Set each after its upstream routes, token and account prerequisites are ready."
+  type = object({
+    versions_enabled                  = optional(bool, false)
+    graph_enabled                     = optional(bool, false)
+    visitor_tokens_enabled            = optional(bool, false)
+    component_accounts_enabled        = optional(bool, false)
+    download_citations_enabled        = optional(bool, false)
+    components_enabled                = optional(bool, false)
+    component_share_writes_enabled    = optional(bool, false)
+    component_share_redirects_enabled = optional(bool, false)
+    search_enabled                    = optional(bool, false)
+    studio_seed_enabled               = optional(bool, false)
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = !var.website_v2.visitor_tokens_enabled || var.token_signing_key_version != null
+    error_message = "Visitor tokens require a pinned website signing key version."
+  }
+}
+
+variable "guest_issue_daily_max" {
+  description = "Number of guest subjects the website may issue each UTC day per address."
+  type        = number
+  default     = 5
+  nullable    = false
+
+  validation {
+    condition = (
+      var.guest_issue_daily_max >= 1 && var.guest_issue_daily_max <= 9007199254740991 &&
+      floor(var.guest_issue_daily_max) == var.guest_issue_daily_max
+    )
+    error_message = "Guest issuance requires a positive JavaScript safe integer."
+  }
+}
+
+variable "v1_route_notices" {
+  description = "Legacy group notices with a UTC deprecation date and optional sunset. An empty map sends no notices."
+  type = map(object({
+    deprecated_at = string
+    sunset_at     = optional(string)
+  }))
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for group, notice in var.v1_route_notices :
+      contains(local.v1_route_groups, group) &&
+      can(regex(local.v1_route_timestamp, notice.deprecated_at)) &&
+      can(timecmp(notice.deprecated_at, notice.deprecated_at)) &&
+      (notice.sunset_at == null ? true : (
+        can(regex(local.v1_route_timestamp, notice.sunset_at)) &&
+        try(timecmp(notice.sunset_at, notice.deprecated_at) >= 0, false)
+      ))
+    ])
+    error_message = "Use known legacy groups and UTC YYYY-MM-DDTHH:MM:SSZ dates with sunset at or after deprecation."
+  }
+}
+
+variable "v1_route_retirements" {
+  description = "Legacy route groups cleared for retirement after their notices and destination checks. Empty keeps every existing route."
+  type        = set(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = length(setsubtract(var.v1_route_retirements, local.v1_route_groups)) == 0
+    error_message = "Use only known legacy route groups for retirement."
+  }
+}
+
 variable "turnstile_site_key" {
   description = "Site key of the Cloudflare Turnstile widget on the login page. The login page renders it, so it is public and passed as a plain env var. Null omits TURNSTILE_SITE_KEY, and the app offers no email sign-in. See README, \"Email sign-in\"."
   type        = string

@@ -37,6 +37,20 @@ locals {
 
   # Prefix for the service and its secrets and Job.
   website_name = "${var.namespace}-website${local.tier_suffix}"
+
+  v1_route_groups    = toset(["datasets", "graph", "components", "share-writes", "share-slots", "search"])
+  v1_route_timestamp = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+  website_v2_env     = { for switch, enabled in var.website_v2 : "V2_${upper(switch)}" => tostring(enabled) }
+  website_rollout_env = merge(local.website_v2_env, {
+    GUEST_ISSUE_DAILY_MAX = tostring(var.guest_issue_daily_max)
+    V1_ROUTE_NOTICES = jsonencode({
+      for group, notice in var.v1_route_notices : group => merge(
+        { deprecated_at = notice.deprecated_at },
+        notice.sunset_at == null ? {} : { sunset_at = notice.sunset_at },
+      )
+    })
+    V1_ROUTE_RETIREMENTS = jsonencode(sort(tolist(var.v1_route_retirements)))
+  })
 }
 
 resource "google_project_service" "apis" {
@@ -151,6 +165,7 @@ module "website_service" {
     # Email sign-in settings (AUTH_EMAIL_FROM, the SES role, Turnstile site key) come from email_sign_in.tf.
     local.email_sign_in_env_vars,
     local.token_signing_env,
+    local.website_rollout_env,
   )
   # Sign-in provider pairs (GOOGLE_*, GITHUB_*, MICROSOFT_*) come from sign_in_providers.tf.
   # TURNSTILE_SECRET_KEY comes from email_sign_in.tf.
