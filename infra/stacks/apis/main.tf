@@ -56,6 +56,11 @@ data "google_monitoring_notification_channel" "alerts" {
 
 locals {
   alert_notification_channels = data.google_monitoring_notification_channel.alerts[*].name
+
+  # An incident notifies once when it opens. The graph release and catalogue
+  # policies whose incidents stay open while a job is stuck repeat the
+  # notification at this interval. Cloud Monitoring allows 30 minutes to 24 hours.
+  alert_renotify_interval = "86400s"
 }
 
 # The service's invokers that no stack owns, such as a group of developers,
