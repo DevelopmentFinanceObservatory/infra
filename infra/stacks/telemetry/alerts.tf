@@ -88,3 +88,42 @@ resource "google_monitoring_alert_policy" "export_job_not_succeeding" {
     auto_close = "604800s"
   }
 }
+
+# The service emits the warning on citation, and maintenance repeats it
+# after measuring retained versions. Both report the same budget.
+resource "google_monitoring_alert_policy" "permanent_bytes_over_budget" {
+  project               = var.project_id
+  display_name          = "${var.namespace} permanent dataset bytes over budget"
+  combiner              = "OR"
+  severity              = "WARNING"
+  notification_channels = local.alert_notification_channels
+
+  conditions {
+    display_name = "Permanent dataset byte budget reached"
+    condition_matched_log {
+      filter = <<-EOT
+        resource.labels.location="${var.region}"
+        (
+          (resource.type="cloud_run_revision" AND resource.labels.service_name="${var.namespace}-apis")
+          OR (resource.type="cloud_run_job" AND resource.labels.job_name="${var.namespace}-datasets-maintenance")
+        )
+        (
+          jsonPayload.message="permanent_bytes_over_budget"
+          OR textPayload:"permanent_bytes_over_budget"
+        )
+      EOT
+    }
+  }
+
+  alert_strategy {
+    auto_close = "604800s"
+    notification_rate_limit {
+      period = "3600s"
+    }
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = "Cited versions and their inputs have reached the permanent dataset storage budget. Inspect the matching API or maintenance log and compare the retained byte count against the configured budget."
+  }
+}
