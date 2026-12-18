@@ -116,15 +116,11 @@ resource "google_storage_bucket_iam_member" "runtime_bucket_viewer" {
   member = google_service_account.runtime.member
 }
 
-# readSessionUser is for the Storage Read API. The workflows roles start the
-# dcp ingestion workflow and read its definition first, and the provider has
-# no per-workflow IAM resource.
+# readSessionUser is for the Storage Read API.
 resource "google_project_iam_member" "runtime" {
   for_each = toset([
     "roles/bigquery.jobUser",
     "roles/bigquery.readSessionUser",
-    "roles/workflows.invoker",
-    "roles/workflows.viewer",
   ])
 
   project = var.project_id
@@ -140,6 +136,16 @@ resource "google_bigquery_dataset_iam_member" "runtime_data_editor" {
   dataset_id = each.value.dataset_id
   role       = "roles/bigquery.dataEditor"
   member     = google_service_account.runtime.member
+}
+
+# The pipelines start the dcp ingestion workflow as the workflow's own service
+# account, as the ingestion operators in foundation do. dcp-tools' Workflows
+# client gets an unscoped token when it calls as itself, which Google refuses
+# for a key or an impersonated identity.
+resource "google_service_account_iam_member" "runtime_ingestion_workflow_token_creator" {
+  service_account_id = "projects/${var.project_id}/serviceAccounts/${var.ingestion_workflow_service_account_email}"
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = google_service_account.runtime.member
 }
 
 # The developers who run the pipelines against this environment as the
