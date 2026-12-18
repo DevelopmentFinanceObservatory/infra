@@ -37,6 +37,9 @@ resource "google_project_service" "dns" {
 
 # The instance authorises this project on its side; this forwarding rule is
 # the other half. Neither one alone grants a connection.
+#
+# In v2 the ai service egresses onto this subnet too (infra/dfo-v2/ai/network.tf
+# reads it by name), so any endpoint added to this network is reachable from ai.
 module "psc_network" {
   source = "../../modules/consumer-psc-network"
 

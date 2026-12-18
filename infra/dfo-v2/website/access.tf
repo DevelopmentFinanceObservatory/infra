@@ -65,3 +65,8 @@ resource "google_artifact_registry_repository_iam_member" "website_deployer_writ
   role       = "roles/artifactregistry.writer"
   member     = "serviceAccount:${data.google_service_account.website_deployer.email}"
 }
+
+output "artifact_repository" {
+  description = "Artifact Registry repository the website deployer pushes to. dfo-website's AR_REPO in its v2 GitHub Environment."
+  value       = google_artifact_registry_repository.website.repository_id
+}

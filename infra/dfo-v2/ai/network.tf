@@ -5,9 +5,25 @@
 # second endpoint or zone. This root therefore leaves out the stack's
 # network.tf. Apply ../apis first, and keep that network while this service
 # runs.
+#
+# Both reads fail the plan when ../apis has not built the network or has
+# renamed it. The network has its own read because the subnet's `network`
+# attribute is a URL, and the service takes the `projects/...` ids that the
+# API root's Jobs pass from module.psc_network.
+data "google_compute_network" "apis_psc" {
+  project = var.project_id
+  name    = "dfo-v2-apis-psc"
+}
+
+data "google_compute_subnetwork" "apis_psc" {
+  project = var.project_id
+  region  = var.region
+  name    = "${data.google_compute_network.apis_psc.name}-subnet"
+}
+
 locals {
   shared_psc_network = {
-    network    = "projects/v2-fin-observatory/global/networks/dfo-v2-apis-psc"
-    subnetwork = "projects/v2-fin-observatory/regions/northamerica-northeast1/subnetworks/dfo-v2-apis-psc-subnet"
+    network    = data.google_compute_network.apis_psc.id
+    subnetwork = data.google_compute_subnetwork.apis_psc.id
   }
 }

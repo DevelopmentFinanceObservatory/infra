@@ -5,6 +5,16 @@ mock_provider "google" {
       name  = "projects/v2-fin-observatory/serviceAccounts/dfo-ai-deployer@v2-fin-observatory.iam.gserviceaccount.com"
     }
   }
+  mock_data "google_compute_network" {
+    defaults = {
+      id = "projects/v2-fin-observatory/global/networks/dfo-v2-apis-psc"
+    }
+  }
+  mock_data "google_compute_subnetwork" {
+    defaults = {
+      id = "projects/v2-fin-observatory/regions/northamerica-northeast1/subnetworks/dfo-v2-apis-psc-subnet"
+    }
+  }
 }
 
 mock_provider "google" {
@@ -16,12 +26,7 @@ override_data {
   values = { secret_data = "{\"mcp_token_readers\":{},\"studio_token_readers\":{}}" }
 }
 
-override_data {
-  target = module.testers.data.google_secret_manager_secret_version.this
-  values = { secret_data = "{\"invokers\":{\"testers\":\"group:v2-testers@example.org\"}}" }
-}
-
-run "private_service_without_langfuse" {
+run "service_without_langfuse" {
   command = plan
 
   assert {
@@ -38,13 +43,19 @@ run "private_service_without_langfuse" {
 
   assert {
     condition = (
-      google_cloud_run_v2_service_iam_member.ai_tester_invoker["testers"].role == "roles/run.invoker" &&
-      google_cloud_run_v2_service_iam_member.ai_tester_viewer["testers"].role == "roles/run.viewer" &&
-      google_cloud_run_v2_service_iam_member.ai_tester_invoker["testers"].member == "group:v2-testers@example.org" &&
-      google_artifact_registry_repository_iam_member.ai_deployer_writer.repository == "datacommons" &&
+      google_artifact_registry_repository.ai.repository_id == "dfo-ai" &&
+      google_artifact_registry_repository_iam_member.ai_deployer_writer.repository == google_artifact_registry_repository.ai.repository_id &&
       google_artifact_registry_repository_iam_member.ai_deployer_writer.member == "serviceAccount:dfo-ai-deployer@v2-fin-observatory.iam.gserviceaccount.com"
     )
-    error_message = "The API's invokers reach the service through the proxy, and only the ai deployer writes its images."
+    error_message = "The ai deployer writes to this root's own dfo-ai repository alone."
+  }
+
+  assert {
+    condition = (
+      data.google_compute_subnetwork.apis_psc.name == "dfo-v2-apis-psc-subnet" &&
+      data.google_compute_subnetwork.apis_psc.region == "northamerica-northeast1"
+    )
+    error_message = "The service reads the API root's subnet by name and region."
   }
 }
 

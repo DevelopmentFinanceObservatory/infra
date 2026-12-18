@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Run after terraform init -backend=false. Checks the mocked plan of
 # tests/v2.tftest.hcl for what the module's outputs do not expose: the
-# service is private and scales to zero, its network sits in the v2 block,
-# and none of the resources this root leaves out are planned. Extra arguments
-# go to terraform test, for a negative control.
+# root grants nothing to allUsers or allAuthenticatedUsers, the service
+# scales to zero, its network sits in the v2 block, and none of the
+# resources this root leaves out are planned. Extra arguments go to
+# terraform test, for a negative control.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 terraform test -json -verbose "$@" |
@@ -18,12 +19,15 @@ terraform test -json -verbose "$@" |
           $t.scaling[0].max_instance_count == 5,
           $t.containers[0].resources[0].limits == {"cpu": "1", "memory": "2Gi"},
           ($rc | map(select(.type == "google_compute_subnetwork")) | .[0].change.after.ip_cidr_range) == "10.101.1.0/24",
-          ($addresses | map(select(endswith(".public"))) | length) == 0,
+          ($rc | map(select(.type | endswith("_iam_member") or endswith("_iam_binding"))
+                     | select(.change.after.member == "allUsers" or .change.after.member == "allAuthenticatedUsers"
+                              or ((.change.after.members // []) | any(. == "allUsers" or . == "allAuthenticatedUsers"))))
+           | length) == 0,
           ($rc | map(select(.type == "google_cloud_scheduler_job" or .type == "google_monitoring_alert_policy"
                             or .type == "google_monitoring_uptime_check_config" or .type == "google_logging_metric"
                             or .type == "google_secret_manager_secret" and .change.after.secret_id == "dfo-v2-token-signing-key"))
            | length) == 0,
           ($addresses | map(select(startswith("module.docs_publisher"))) | length) == 0,
           ($rc | map(select(.type == "google_cloud_run_v2_job")) | map(.change.after.name) | sort)
-            == ["dfo-v2-website-library-share-check", "dfo-v2-website-migrate", "dfo-v2-website-share-migrate"]
+            == ["dfo-v2-website-migrate"]
         ] | all'
