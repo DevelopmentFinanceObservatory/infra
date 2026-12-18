@@ -101,3 +101,14 @@ datasets_analysis_refuse_unmigrated_recipes = true
 # The reference gate's accepted exceptions, a pinned-bucket object at one
 # generation.
 datasets_reference_gate_accepts_uri = "gs://prod-fin-observatory-datasets-pinned/reference-gate/accepts-20261204T130834Z.txt#1796389717747232"
+
+
+# Step 6 starts with legacy readers and module admission. Compare the
+# workload audience in secret mode before any authority change.
+datasets_principal_source = "secret"
+dfo_admission             = "modules"
+dfo_emit_v2_paths         = false
+v2_mount_graph            = false
+v2_mount_components       = false
+v2_component_writes       = false
+takedown_components       = false

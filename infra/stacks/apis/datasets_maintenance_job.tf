@@ -183,12 +183,6 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
           }
         }
 
-        # The website origin and dataset-link flag the apis service and the
-        # datasets worker read (local.datasets_site_env in main.tf).
-        # render-ahead builds the worker's dependencies, which refuse to load
-        # without the origin, and both values enter every bundle's rendition
-        # token, so a render under other values would land under keys no
-        # reader asks for.
         dynamic "env" {
           for_each = local.v2_component_maintenance_env
           content {
@@ -197,8 +191,9 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
           }
         }
 
+        # Render the same public links as the API service.
         dynamic "env" {
-          for_each = local.datasets_site_env
+          for_each = local.datasets_runtime_env
           content {
             name  = env.key
             value = env.value
