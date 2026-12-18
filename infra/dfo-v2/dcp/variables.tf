@@ -8,6 +8,18 @@ variable "application_stores_only" {
     condition     = !var.application_stores_only || var.serving == null
     error_message = "Leave serving unset when provisioning application stores only."
   }
+
+  validation {
+    condition = length(var.datasets_cors_origins) == 0 || (
+      !var.application_stores_only &&
+      length(var.datasets_cors_origins) == 1 &&
+      alltrue([
+        for origin in var.datasets_cors_origins :
+        can(regex("^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$", origin))
+      ])
+    )
+    error_message = "Leave browser origins empty for read-only replay. Native rehearsal may allow one HTTPS gateway hostname on the standard port, without a path or trailing slash."
+  }
 }
 
 variable "serving" {
@@ -40,7 +52,6 @@ variable "project_id" {
       var.storage_artifacts_bucket_name == "dfo-v2-dc-artifacts-v2-fin-observatory" &&
       var.datasets_working_bucket_name == "v2-fin-observatory-datasets-working" &&
       var.datasets_pinned_bucket_name == "v2-fin-observatory-datasets-pinned" &&
-      length(var.datasets_cors_origins) == 0 &&
       var.platform_postgres_instance_name == "dfo-v2-platform-postgres" &&
       var.platform_postgres_connection_name == "v2-fin-observatory:northamerica-northeast1:dfo-v2-platform-postgres" &&
       var.datasets_database_name == "datasets" &&
