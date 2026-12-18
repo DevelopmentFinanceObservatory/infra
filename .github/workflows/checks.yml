@@ -9,7 +9,8 @@
 #      principal masking, the plan-comment redaction, the deploy handoff and
 #      the web-history loaders. `just test` runs the same script. The job
 #      installs terraform, so the scripts' mocked-provider checks run too:
-#      `apis-settings-parity.test.sh` plans each apis root, and
+#      `terraform-tests.test.sh` runs every `terraform test` directory under
+#      `infra/`, `apis-settings-parity.test.sh` plans each apis root, and
 #      `bootstrap-principals.test.sh` runs its module parity section.
 #   3. `Checks passed` fails unless both succeeded. Require it on `dev` and on
 #      `main`. It is the one name that stays stable when a job is added or

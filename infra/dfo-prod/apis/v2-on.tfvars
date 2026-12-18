@@ -1,6 +1,10 @@
-# Production with v2 on. Layer it after env.auto.tfvars once the owner has
-# filled every OWNER value below; each placeholder fails its validation until
-# then. DFO_V2_ANSWER_MEMO stays off: the memo runs only in the v2 project.
+# The values that turn v2 on in production. No workflow loads this file: the
+# turn-on copies every value below into env.auto.tfvars, in place of its off
+# values, with the owner's value for each OWNER placeholder, and merges that
+# edit to main. Each placeholder fails its validation, so a copy that keeps one
+# fails the plan. scripts/apis-settings-parity.test.sh accepts in
+# env.auto.tfvars either the complete off map or this file's map whole.
+# DFO_V2_ANSWER_MEMO stays off: the memo runs only in the v2 project.
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "true"
   DFO_V2_MOUNT_DATASETS     = "true"

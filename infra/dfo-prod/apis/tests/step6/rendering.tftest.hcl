@@ -26,10 +26,10 @@ run "production_defaults" {
 
   assert {
     condition = (
-      var.v2_settings.DFO_EMIT_V2_PATHS == "false" &&
-      var.v2_settings.DFO_ADMISSION == "modules" &&
+      local.v2_container_env.DFO_EMIT_V2_PATHS == "false" &&
+      local.v2_container_env.DFO_ADMISSION == "modules" &&
       var.datasets_service_token_audience == null &&
-      var.v2_settings.DATASETS_PRINCIPAL_SOURCE == "secret" &&
+      local.v2_container_env.DATASETS_PRINCIPAL_SOURCE == "secret" &&
       alltrue([for name, on in local.v2_on : !on])
     )
     error_message = "Production starts with legacy links, module admission, bearer authority and Step 6 groups off."
@@ -46,7 +46,7 @@ run "share_flags_with_background_renderers" {
   assert {
     condition = alltrue([
       for envs in [
-        var.v2_settings,
+        local.v2_container_env,
         { for env in google_cloud_run_v2_service.datasets_worker.template[0].containers[0].env : env.name => env.value },
         { for env in google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].env : env.name => env.value },
       ] : envs.DFO_EMIT_V2_PATHS == "true" && envs.DFO_ADMISSION == "classes"
@@ -132,17 +132,27 @@ run "refuse_jobs_mount_without_recover" {
   expect_failures = [var.v2_settings]
 }
 
+run "refuse_keeping_without_recover" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DFO_V2_KEEPING = "true" })
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
 run "allow_mounts_with_recover" {
   command = plan
 
   variables {
-    v2_settings                       = merge(var.v2_settings, { DFO_V2_MOUNT_DATASETS = "true", DFO_V2_MOUNT_JOBS = "true" })
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_MOUNT_DATASETS = "true", DFO_V2_MOUNT_JOBS = "true", DFO_V2_KEEPING = "true" })
     datasets_recover_schedule_enabled = true
   }
 
   assert {
     condition     = contains(keys(google_cloud_scheduler_job.datasets_maintenance), "recover")
-    error_message = "Mounting datasets and jobs with the recover schedule on must plan the recover trigger."
+    error_message = "Mounting datasets and jobs and keeping with the recover schedule on must plan the recover trigger."
   }
 }
 
