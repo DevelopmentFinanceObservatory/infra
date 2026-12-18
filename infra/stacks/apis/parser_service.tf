@@ -1,6 +1,6 @@
 # The search query parser: a fine-tuned FunctionGemma pair (the full model and
 # a 65k-vocabulary slice of it) behind one HTTP app, built from
-# search-ft's deploy/serve/Dockerfile. The apis service POSTs each raw_text
+# DevelopmentFinanceObservatory/search-parser's deploy/serve/Dockerfile. The apis service POSTs each raw_text
 # search query to its /parse route and falls back to Gemini on any failure, so
 # the service is an accelerator the apis service can lose.
 #
@@ -20,7 +20,7 @@
 # parser" gives the bring-up order.
 
 variable "parser_service" {
-  description = "The search query parser service. Set, it declares the search-parser Artifact Registry repository. image is the full path of a search-ft deploy/serve image pushed to that repository, pinned by digest; it must exist before apply because Terraform creates the first revision from it, and null declares the repository alone. model is the model pair id the image serves, as its /health reply reports it, set on the apis service as SEARCH_PARSER_SERVICE_MODEL. timeout_s is the apis client's limit on one parse call (SEARCH_PARSER_SERVICE_TIMEOUT_S), kept short so a failed call still leaves time for the Gemini fallback. Null declares no service."
+  description = "The search query parser service. Set, it declares the search-parser Artifact Registry repository. image is the full path of a search-parser deploy/serve image pushed to that repository, pinned by digest; it must exist before apply because Terraform creates the first revision from it, and null declares the repository alone. model is the model pair id the image serves, as its /health reply reports it, set on the apis service as SEARCH_PARSER_SERVICE_MODEL. timeout_s is the apis client's limit on one parse call (SEARCH_PARSER_SERVICE_TIMEOUT_S), kept short so a failed call still leaves time for the Gemini fallback. Null declares no service."
   type = object({
     image     = optional(string)
     model     = string
@@ -46,7 +46,7 @@ locals {
   } : {}
 }
 
-# The parser images, pushed by hand from search-ft (README "Search query
+# The parser images, pushed by hand from DevelopmentFinanceObservatory/search-parser (README "Search query
 # parser"). The cleanup policy matches dc_workshop.tf's repository: a keep
 # rule wins over a delete rule, so the ten newest images survive for a
 # rollback whatever their age. The Cloud Run service agent reads images from
@@ -58,7 +58,7 @@ resource "google_artifact_registry_repository" "parser" {
   location      = var.region
   repository_id = "search-parser"
   format        = "DOCKER"
-  description   = "Images of the search query parser service, built from search-ft's deploy/serve/Dockerfile"
+  description   = "Images of the search query parser service, built from DevelopmentFinanceObservatory/search-parser's deploy/serve/Dockerfile"
 
   cleanup_policy_dry_run = false
 

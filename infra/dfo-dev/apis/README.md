@@ -372,7 +372,7 @@ The pool id and the apis repository's id reach this stack as `github_wif_pool_id
 
 ## Search query parser
 
-`parser_service.tf` declares `dfo-dev-search-parser`, a Cloud Run service that reads raw_text search queries with a fine-tuned FunctionGemma pair: the full model and a slice of it with a 65,536-token vocabulary, each in its own llama-server behind one HTTP app. The image is built from search-ft's `deploy/serve/Dockerfile` and pushed by hand to the `search-parser` Artifact Registry repository, which the same file declares, and `parser_service.image` in `env.auto.tfvars` names it. Terraform owns the image, so a new image rolls the service on apply.
+`parser_service.tf` declares `dfo-dev-search-parser`, a Cloud Run service that reads raw_text search queries with a fine-tuned FunctionGemma pair: the full model and a slice of it with a 65,536-token vocabulary, each in its own llama-server behind one HTTP app. The image is built from DevelopmentFinanceObservatory/search-parser's `deploy/serve/Dockerfile` and pushed by hand to the `search-parser` Artifact Registry repository, which the same file declares, and `parser_service.image` in `env.auto.tfvars` names it. Terraform owns the image, so a new image rolls the service on apply.
 
 The service runs gen2 with 4 vCPU, 4 GiB, concurrency 8, one to two instances, request-based CPU and startup CPU boost, and an HTTP startup probe on `/health`, which answers 200 once both llama-servers do. Its runtime account, `dfo-dev-search-parser-run`, holds no roles. The apis runtime account holds `roles/run.invoker` on the service and sends an ID token minted from the metadata server with each call.
 
@@ -380,8 +380,9 @@ The service runs gen2 with 4 vCPU, 4 GiB, concurrency 8, one to two instances, r
 
 `parser_service` gates this in two steps, since the service's first revision needs an image and the image needs the repository. Null declares nothing. Set with no `image`, it declares only the repository. Set with an `image`, it declares the service, its account, the invoker grant and the apis env. Prod and v2 leave it null. To bring the service up in dev:
 
-1. Apply this stack with `parser_service` holding only `model`, as `env.auto.tfvars` has it. The apply creates `northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser`, the `parser_repository` output.
-2. From the search-ft repository root, with the model files under `models/`, build the image for Cloud Run's platform and push it. The Dockerfile's defaults name the exp8 pair, so the build args select exp9, and the image's `/health` then reports the model id in `env.auto.tfvars`.
+1. Apply this stack with `parser_service` holding only `model`. The apply creates `northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser`, the `parser_repository` output.
+
+2. From the root of a DevelopmentFinanceObservatory/search-parser checkout, with the model files under `models/`, build the image for Cloud Run's platform and push it. The Dockerfile's defaults name the exp8 pair, so the build args select exp9, and the image's `/health` then reports the model id in `env.auto.tfvars`.
 
    ```bash
    gcloud auth configure-docker northamerica-northeast1-docker.pkg.dev
@@ -398,7 +399,9 @@ The service runs gen2 with 4 vCPU, 4 GiB, concurrency 8, one to two instances, r
    ```
 
 3. Set `parser_service.image` in `env.auto.tfvars` to the digest path, `northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve@sha256:<digest>`, so a retagged image cannot change the service. Deploy a dfo-apis build that reads `SEARCH_PARSER_SERVICE_URL` to dev first (DevelopmentFinanceObservatory/apis#952).
+
 4. Apply again. The apply creates `dfo-dev-search-parser` from the image and sets the three `SEARCH_PARSER_SERVICE_*` variables on `dfo-dev-apis`, which rolls it.
+
 5. Run the canary. `/health` on the `parser_service_url` output answers 200 with the model id, and after a few raw_text searches against dev the apis logs show ReadRecords with `parser:exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0`, alongside any Gemini fallback reads. Only fallback reads mean the apis service is not reaching the parser.
 
    ```bash
