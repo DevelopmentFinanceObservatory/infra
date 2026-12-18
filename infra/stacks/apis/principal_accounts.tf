@@ -81,8 +81,9 @@ locals {
     pin     = sort(distinct(compact(concat([local.datasets_website_account], local.datasets_workload_readers.pin))))
     refresh = sort(distinct(compact(concat([local.datasets_ai_account, local.datasets_website_account], local.datasets_workload_readers.refresh))))
     verify  = compact([local.datasets_replay_account])
-    # The legacy import Job uses the same identity as the website.
-    share_import       = var.namespace == "dfo-v2" ? [] : compact([local.datasets_website_account])
+    # The legacy import Job uses the same identity as the website. Retire
+    # the Job and its bearer-only route before switching workload authority.
+    share_import       = []
     component_accounts = compact([local.datasets_website_account])
   }
   datasets_service_token_env = var.datasets_service_token_audience == null ? {} : {
