@@ -11,6 +11,6 @@ terraform test -test-directory=tests/drain -var-file=readonly.tfvars -var-file=d
        | map(select(.mode == "managed") | {type} + .change.after)
        | all(.[]; .project != "dev-fin-observatory") and
          ([.[] | select(.type == "google_cloud_run_v2_service") |
-           .template[0].scaling[0].min_instance_count] == [0,0]) and
+           .template[0].scaling[0].min_instance_count] == [0,0,0]) and
          all(.[] | select(.type == "google_cloud_scheduler_job"); .paused)]
       == [true]'

@@ -41,6 +41,10 @@ def check_plan($memo):
           "Unexpected publisher access outside dev")
   | check(all(.[]; .project == null or .project == "v2-fin-observatory" or .project == dev);
           "Unexpected application project")
+  | check([.[] | select(.address == "google_cloud_run_v2_service.parser[0]")
+           | .template[0].containers[0].image
+           | startswith("northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/search-parser/")] == [true];
+          "The search query parser must run an image from the v2 project")
   | check(([.[] | select(.project == dev) | [.role, .member, scope]] | sort) == grants;
           "Unexpected dev IAM principals, roles or scopes")
   | check(([.[] | select(.type == "google_cloud_scheduler_job" and

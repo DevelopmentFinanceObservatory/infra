@@ -380,7 +380,7 @@ The service runs gen2 with 4 vCPU, 4 GiB, concurrency 8, one to two instances, r
 
 `main.tf` sets `SEARCH_PARSER_SERVICE_URL` on the apis service from the parser service's URL, with `SEARCH_PARSER_SERVICE_MODEL` and `SEARCH_PARSER_SERVICE_TIMEOUT_S` from the same variable. dfo-apis falls back to Gemini on any failed or slow parse, and a run of failures opens its breaker. With `parser_service` null the stack declares none of this and leaves the URL unset, which sends every raw_text query to the Gemini fallback.
 
-`parser_service` gates this in two steps, since the service's first revision needs an image and the image needs the repository. Null declares nothing. Set with no `image`, it declares only the repository. Set with an `image`, it declares the service, its account, the invoker grant and the apis env. Prod and v2 leave it null. To bring the service up in dev:
+`parser_service` gates this in two steps, since the service's first revision needs an image and the image needs the repository. Null declares nothing. Set with no `image`, it declares only the repository. Set with an `image`, it declares the service, its account, the invoker grant and the apis env. Prod leaves it null. To bring the service up in dev:
 
 1. Apply this stack with `parser_service` holding only `model`. The apply creates `northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser`, the `parser_repository` output.
 
