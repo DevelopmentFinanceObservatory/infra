@@ -110,8 +110,6 @@ locals {
   datasets_runtime_env = {
     DFO_PUBLIC_SITE_URL    = var.dfo_public_site_url
     DFO_SITE_DATASET_LINKS = "true"
-    DFO_EMIT_V2_PATHS      = tostring(var.dfo_emit_v2_paths)
-    DFO_ADMISSION          = var.dfo_admission
   }
 }
 
@@ -343,9 +341,9 @@ module "apis_service" {
     },
     local.datasets_runtime_env,
     local.token_verify_env,
-    local.datasets_service_token_env,
-    local.v2_api_mount_env,
-    local.v2_component_write_env,
+    # Every v2 setting, on or off, as each environment's tfvars lists it, and
+    # the principal group.
+    local.v2_container_env,
     # graph_release.tf's bucket, once var.graph_release_serving is true. The
     # service loads the release the pointer names at startup and refuses to
     # start when none is published, so it stays unset until the builder has
@@ -355,10 +353,6 @@ module "apis_service" {
     # var.graph_release_coverage is true.
     var.graph_release_coverage ? { GRAPH_RELEASE_COVERAGE = "1" } : {},
     var.search_measurement ? { DFO_REQUEST_METRICS = "true", DFO_STARTUP_TIMINGS = "true" } : {},
-    var.v2_answer_memo ? { DFO_V2_ANSWER_MEMO = "true" } : {},
-    # DFO_V2_LIVE_SLOT_PASS stays unset here, on the datasets worker and on
-    # the maintenance Job, so the live share slot pass is off: every live slot
-    # runs its read-time check, and share writes place no `hold` row.
     var.warm_before_ready ? {
       ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED = tostring(local.document_un_enabled)
       DFO_WARM_BEFORE_READY              = "true"
@@ -390,25 +384,30 @@ module "apis_service" {
   max_instances = 5
   # Combined cap across old and new revisions during a rollout, so the
   # platform stack's max_connections budget holds at the cap.
-  service_max_instances = 5
-  cpu                   = "1"
+  service_max_instances   = 5
+  max_request_concurrency = var.apis_max_request_concurrency
+  cpu                     = var.apis_cpu
 
   # The coverage-backed Search/Datasets surfaces keep an Arrow index in
   # memory and can temporarily hold both the old and new index during a
-  # recheck. The prior 1Gi limit is below measured reload and broad-lookup
-  # peaks at the current corpus size. Revisit after the serving index stops
-  # rebuilding on unchanged stamps and has a bounded memory profile.
-  memory = "4Gi"
+  # recheck.
+  memory = var.apis_memory
 
   timeout_seconds = 300
 
   startup_cpu_boost = true
-  cpu_idle          = !var.warm_before_ready
+  cpu_idle          = !(var.apis_cpu_always_allocated || var.warm_before_ready)
   startup_http_probe = var.warm_before_ready ? {
     path              = "/readyz"
     period_seconds    = 2
     timeout_seconds   = 2
     failure_threshold = 120
+  } : null
+  liveness_http_probe = var.apis_liveness_probe ? {
+    path              = "/livez"
+    period_seconds    = 10
+    timeout_seconds   = 2
+    failure_threshold = 3
   } : null
 
   allow_unauthenticated = var.allow_unauthenticated

@@ -59,7 +59,7 @@ def check_plan($memo):
     | $env["dfo-v2-datasets-worker"] as $worker
     | $env["dfo-v2-graph-release"] as $builder
     | [$env["dfo-v2-origin-catalogue"], $env["dfo-v2-origin-catalogue-candidate"]] as $catalogues
-    | check($apis.DFO_V2_ANSWER_MEMO == (if $memo then "true" else null end); "Wrong memo mode")
+    | check($apis.DFO_V2_ANSWER_MEMO == (if $memo then "true" else "false" end); "Wrong memo mode")
     | check(all($apis, $worker; .DFO_GRAPH_GENERATION_SERVICE == generation and
                 .GOOGLE_CLOUD_PROJECT == "v2-fin-observatory" and
                 .GRAPH_RELEASE_URI == "gs://dfo-v2-graph-release-v2-fin-observatory/" and

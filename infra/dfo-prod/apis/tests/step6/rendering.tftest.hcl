@@ -1,3 +1,8 @@
+# Read from env.auto.tfvars and any -var-file the run passes.
+variable "v2_settings" {
+  type = map(string)
+}
+
 mock_provider "google" {
   mock_data "google_project" {
     defaults = { number = "533754688761" }
@@ -21,12 +26,11 @@ run "production_defaults" {
 
   assert {
     condition = (
-      local.datasets_runtime_env.DFO_EMIT_V2_PATHS == "false" &&
-      local.datasets_runtime_env.DFO_ADMISSION == "modules" &&
+      var.v2_settings.DFO_EMIT_V2_PATHS == "false" &&
+      var.v2_settings.DFO_ADMISSION == "modules" &&
       var.datasets_service_token_audience == null &&
-      var.datasets_principal_source == "secret" &&
-      !var.v2_mount_graph && !var.v2_mount_components &&
-      !var.v2_component_writes && !var.takedown_components
+      var.v2_settings.DATASETS_PRINCIPAL_SOURCE == "secret" &&
+      alltrue([for name, on in local.v2_on : !on])
     )
     error_message = "Production starts with legacy links, module admission, bearer authority and Step 6 groups off."
   }
@@ -36,14 +40,13 @@ run "share_flags_with_background_renderers" {
   command = plan
 
   variables {
-    dfo_emit_v2_paths = true
-    dfo_admission     = "classes"
+    v2_settings = merge(var.v2_settings, { DFO_EMIT_V2_PATHS = "true", DFO_ADMISSION = "classes" })
   }
 
   assert {
     condition = alltrue([
       for envs in [
-        local.datasets_runtime_env,
+        var.v2_settings,
         { for env in google_cloud_run_v2_service.datasets_worker.template[0].containers[0].env : env.name => env.value },
         { for env in google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].env : env.name => env.value },
       ] : envs.DFO_EMIT_V2_PATHS == "true" && envs.DFO_ADMISSION == "classes"
@@ -56,8 +59,130 @@ run "refuse_singular_admission_mode" {
   command = plan
 
   variables {
-    dfo_admission = "module"
+    v2_settings = merge(var.v2_settings, { DFO_ADMISSION = "module" })
   }
 
-  expect_failures = [var.dfo_admission]
+  expect_failures = [var.v2_settings]
+}
+
+run "refuse_answer_shares_without_search_mount" {
+  command = plan
+
+  variables {
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_DATASETS = "true", DFO_V2_KEEPING = "true" })
+    datasets_recover_schedule_enabled = true
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "refuse_answer_shares_without_datasets_mount" {
+  command = plan
+
+  variables {
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_SEARCH = "true", DFO_V2_KEEPING = "true" })
+    datasets_recover_schedule_enabled = true
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "refuse_answer_shares_without_keeping" {
+  command = plan
+
+  variables {
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_SEARCH = "true", DFO_V2_MOUNT_DATASETS = "true" })
+    datasets_recover_schedule_enabled = true
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "allow_answer_shares_with_dependencies" {
+  command = plan
+
+  variables {
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_ANSWER_SHARES = "true", DFO_V2_MOUNT_SEARCH = "true", DFO_V2_MOUNT_DATASETS = "true", DFO_V2_KEEPING = "true" })
+    datasets_recover_schedule_enabled = true
+  }
+
+  assert {
+    condition     = local.v2_on.DFO_V2_ANSWER_SHARES
+    error_message = "Answer shares must render once the search and datasets mounts and keeping are on."
+  }
+}
+
+run "refuse_datasets_mount_without_recover" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DFO_V2_MOUNT_DATASETS = "true" })
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "refuse_jobs_mount_without_recover" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DFO_V2_MOUNT_JOBS = "true" })
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "allow_mounts_with_recover" {
+  command = plan
+
+  variables {
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_MOUNT_DATASETS = "true", DFO_V2_MOUNT_JOBS = "true" })
+    datasets_recover_schedule_enabled = true
+  }
+
+  assert {
+    condition     = contains(keys(google_cloud_scheduler_job.datasets_maintenance), "recover")
+    error_message = "Mounting datasets and jobs with the recover schedule on must plan the recover trigger."
+  }
+}
+
+run "refuse_components_without_verifier_keys" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DFO_V2_MOUNT_COMPONENTS = "true" })
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "refuse_account_authority_without_audience" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "refuse_cpu_cloud_run_does_not_take" {
+  command = plan
+
+  variables {
+    apis_cpu = "1000m"
+  }
+
+  expect_failures = [var.apis_cpu]
+}
+
+run "refuse_memory_above_the_vcpu_bound" {
+  command = plan
+
+  variables {
+    apis_cpu    = "2"
+    apis_memory = "9Gi"
+  }
+
+  expect_failures = [var.apis_memory]
 }

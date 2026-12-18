@@ -21,3 +21,7 @@ Four secrets, each with at least one version:
 ## Studio tool transport
 
 `env.auto.tfvars` sets `studio_tool_transport = "in_process"`, so Studio's planner, compiler and approved-plan execution call data-mcp and analysis-mcp inside the harness process (`infra/dfo-dev/ai/README.md`, "Studio tool transport"). From dfo-ai#349 on, the harness always runs in process and ignores the setting, so it matters only while an older image serves.
+
+## Harness maintenance jobs
+
+`harness_maintenance_jobs.tf` builds the `dfo-prod-ai-plan-rewrite`, `dfo-prod-ai-price-key-rewrite`, `dfo-prod-ai-conversion-restore` and `dfo-prod-ai-cited-frames-export` Jobs (`infra/dfo-dev/ai/README.md`, "Harness maintenance jobs"). `env.auto.tfvars` sets `adopt_hand_made_plan_rewrite_job = true`, so the first apply imports the hand-made `dfo-prod-ai-plan-rewrite` Job and moves its default arguments to `--count`. Before that apply, compare the plan's diff for `google_cloud_run_v2_job.harness_maintenance["plan-rewrite"]` with `gcloud run jobs describe dfo-prod-ai-plan-rewrite --region=europe-west1 --project=prod-fin-observatory`. Cover retries, timeout, env and labels as well as args, memory and network, as `infra/dfo-dev/ai/README.md` describes. Record production's result separately from dev's.

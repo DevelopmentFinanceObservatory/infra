@@ -1,3 +1,8 @@
+# Read from env.auto.tfvars and any -var-file the run passes.
+variable "v2_settings" {
+  type = map(string)
+}
+
 mock_provider "google" {
   mock_data "google_project" {
     defaults = { number = "533754688761" }
@@ -21,12 +26,12 @@ run "website_workload_cannot_import_legacy_shares" {
 
   variables {
     datasets_service_token_audience = "https://dfo-prod-apis-533754688761.europe-west1.run.app"
-    datasets_principal_source       = "account"
+    v2_settings                     = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
   }
 
   assert {
     condition = (
-      jsondecode(local.datasets_service_token_env.DATASETS_PRINCIPAL_ACCOUNTS).share_import == [] &&
+      jsondecode(local.datasets_principal_env.DATASETS_PRINCIPAL_ACCOUNTS).share_import == [] &&
       local.datasets_grant_accounts.component_accounts == tolist(["dfo-prod-website-run@prod-fin-observatory.iam.gserviceaccount.com"])
     )
     error_message = "Account authority must allow website component account operations without a legacy import grant."

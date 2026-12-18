@@ -183,8 +183,17 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
           }
         }
 
+        # Every v2 setting and the principal group, identical to the API service's.
         dynamic "env" {
-          for_each = local.v2_component_maintenance_env
+          for_each = local.v2_container_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = local.maintenance_edge_purge_env
           content {
             name  = env.key
             value = env.value
@@ -394,11 +403,12 @@ resource "google_cloud_scheduler_job" "datasets_maintenance" {
   ]
 }
 
-# admin backfill-cited-frames reads ai's frame objects to keep a cited frame
-# that the pinned bucket has lost. The maintenance Job runs as the apis
-# runtime account, so the grant is off except while that run is due.
+# admin cited-frames-gate and admin backfill-cited-frames read ai's frame
+# objects; the backfill keeps a cited frame that the pinned bucket has lost.
+# The maintenance Job runs as the apis runtime account, so the grant is off
+# except while one of those runs is due.
 variable "datasets_backfill_reads_ai_frames" {
-  description = "Whether the apis runtime account may read ai's materialisation store, for the maintenance Job's one-off `admin backfill-cited-frames` run."
+  description = "Whether the apis runtime account may read ai's materialisation store, for the maintenance Job's `admin cited-frames-gate` and one-off `admin backfill-cited-frames` runs, which both read that bucket."
   type        = bool
   default     = false
 }

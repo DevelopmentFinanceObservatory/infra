@@ -1,63 +1,105 @@
-variable "dfo_emit_v2_paths" {
-  description = "Emit equivalent v2 paths after confirming the destination readers are serving."
-  type        = bool
-  default     = false
-}
-
-variable "dfo_admission" {
-  description = "Request admission mode. Keep modules until class admission has been compared."
-  type        = string
-  default     = "modules"
-
-  validation {
-    condition     = contains(["modules", "classes"], var.dfo_admission)
-    error_message = "Use modules or classes for dfo_admission."
+locals {
+  # Every setting the API reads that turns a v2 behaviour on or changes a
+  # Step 6 authority. var.v2_settings must name each one, so every
+  # environment's tfvars shows the whole list with its value.
+  v2_flag_settings = [
+    "DFO_V2_MOUNT_SERVICE",
+    "DFO_V2_MOUNT_DATASETS",
+    "DFO_V2_MOUNT_JOBS",
+    "DFO_V2_MOUNT_SEARCH",
+    "DFO_V2_MOUNT_GRAPH",
+    "DFO_V2_MOUNT_COMPONENTS",
+    "DFO_V2_COMPONENT_WRITES",
+    "DFO_V2_IDENTITY",
+    "DFO_V2_KEEPING",
+    "DFO_V2_DEFINITION_ROWS",
+    "DFO_V2_ANSWER_MEMO",
+    "DFO_V2_LIVE_SLOT_PASS",
+    "DFO_V2_ANSWER_SHARES",
+    "DFO_EMIT_V2_PATHS",
+    "DFO_TAKEDOWN_COMPONENTS",
+  ]
+  v2_choice_settings = {
+    DFO_SEARCH_CACHE_LAYERS   = ["all", "reduced"]
+    DFO_ADMISSION             = ["modules", "classes"]
+    DATASETS_PRINCIPAL_SOURCE = ["secret", "account"]
   }
 }
 
-variable "v2_mount_graph" {
-  description = "Mount the v2 Graph routes after the Graph surface and required graph publication are available."
-  type        = bool
-  default     = false
-}
-
-variable "v2_mount_components" {
-  description = "Mount the v2 component readers and enable periodic legacy mapping after the Step 6 migrations."
-  type        = bool
-  default     = false
+variable "v2_settings" {
+  description = <<-EOT
+    The API's v2 and Step 6 settings, rendered verbatim as environment
+    variables on the API service. The map names every setting in
+    component_rollout.tf's locals, each flag as "true" or "false".
+    DFO_V2_MOUNT_SERVICE, _DATASETS, _JOBS, _SEARCH, _GRAPH and _COMPONENTS
+    mount the /v2 route groups. DFO_V2_COMPONENT_WRITES turns on durable
+    component writes, live component jobs and daily refresh.
+    DFO_V2_IDENTITY, DFO_V2_KEEPING, DFO_V2_DEFINITION_ROWS,
+    DFO_V2_ANSWER_MEMO and DFO_V2_LIVE_SLOT_PASS turn on identity version 2,
+    v2 version keeping, definition rows, the shared answer memo and the live
+    share slot pass. DFO_V2_ANSWER_SHARES lets the v1 share create accept an
+    answer body, with the search and datasets mounts and DFO_V2_KEEPING on. DFO_EMIT_V2_PATHS emits v2 paths once their readers
+    serve. DFO_TAKEDOWN_COMPONENTS walks v2 components and pages on takedown.
+    DFO_SEARCH_CACHE_LAYERS is "all" or "reduced", DFO_ADMISSION "modules" or
+    "classes", and DATASETS_PRINCIPAL_SOURCE "secret" or "account".
+    The datasets worker and every apis Job that runs the application image
+    receive the same map.
+  EOT
+  type        = map(string)
+  nullable    = false
 
   validation {
-    condition = !var.v2_mount_components || (
+    condition = (
+      toset(keys(var.v2_settings)) ==
+      toset(concat(local.v2_flag_settings, keys(local.v2_choice_settings)))
+    )
+    error_message = "Name every v2 setting in component_rollout.tf's locals, and no other, in v2_settings."
+  }
+
+  validation {
+    condition = alltrue([
+      for name, value in var.v2_settings :
+      contains(lookup(local.v2_choice_settings, name, ["true", "false"]), value)
+    ])
+    error_message = "Set each v2 flag to \"true\" or \"false\", and each choice to one of its listed values."
+  }
+
+  validation {
+    condition = lookup(var.v2_settings, "DATASETS_PRINCIPAL_SOURCE", "secret") != "account" || (
+      var.datasets_service_token_audience != null
+    )
+    error_message = "Account authority for DATASETS_PRINCIPAL_SOURCE requires datasets_service_token_audience."
+  }
+
+  validation {
+    condition = lookup(var.v2_settings, "DFO_V2_MOUNT_COMPONENTS", "false") != "true" || (
       !var.use_dev_mixer && var.token_verify_keys_version != null
     )
     error_message = "Mount the components after leaving readonly replay and publishing the verifier key set."
   }
-}
-
-variable "v2_component_writes" {
-  description = "Enable durable component writes, live component job creation and daily refresh. Leave off until the issuer, accounts, worker and rollback have been verified."
-  type        = bool
-  default     = false
 
   validation {
-    condition = !var.v2_component_writes || (
-      var.v2_mount_components && var.takedown_components &&
-      var.datasets_principal_source == "account" &&
+    condition = lookup(var.v2_settings, "DFO_V2_COMPONENT_WRITES", "false") != "true" || (
+      lookup(var.v2_settings, "DFO_V2_MOUNT_COMPONENTS", "false") == "true" &&
+      lookup(var.v2_settings, "DFO_TAKEDOWN_COMPONENTS", "false") == "true" &&
+      lookup(var.v2_settings, "DATASETS_PRINCIPAL_SOURCE", "secret") == "account" &&
       var.datasets_recover_schedule_enabled &&
       var.datasets_reconcile_slot_holds_schedule_enabled &&
       (var.namespace != "dfo-v2" || var.isolated_service_accounts.website != null)
     )
     error_message = "Component writes require mounted readers, component takedown, website account authority and the recover and reconcile schedules."
   }
-}
-
-variable "takedown_components" {
-  description = "Walk v2 components and pages on takedown, independently of serving or creating new components."
-  type        = bool
-  default     = false
 
   validation {
-    condition = !var.takedown_components || (
+    condition = (
+      lookup(var.v2_settings, "DFO_V2_MOUNT_DATASETS", "false") != "true" &&
+      lookup(var.v2_settings, "DFO_V2_MOUNT_JOBS", "false") != "true"
+    ) || var.datasets_recover_schedule_enabled
+    error_message = "DFO_V2_MOUNT_DATASETS and DFO_V2_MOUNT_JOBS require datasets_recover_schedule_enabled, so recover re-dispatches a job whose instance died."
+  }
+
+  validation {
+    condition = lookup(var.v2_settings, "DFO_TAKEDOWN_COMPONENTS", "false") != "true" || (
       !var.use_dev_mixer &&
       var.datasets_takedown_image != null &&
       length(var.datasets_takedown_operators) > 0 &&
@@ -65,21 +107,41 @@ variable "takedown_components" {
     )
     error_message = "Takedown requires native data, a dedicated Job image and operators, and in production a Cloudflare token version and zone."
   }
+
+  validation {
+    condition = lookup(var.v2_settings, "DFO_V2_ANSWER_SHARES", "false") != "true" || (
+      lookup(var.v2_settings, "DFO_V2_MOUNT_SEARCH", "false") == "true" &&
+      lookup(var.v2_settings, "DFO_V2_MOUNT_DATASETS", "false") == "true" &&
+      lookup(var.v2_settings, "DFO_V2_KEEPING", "false") == "true"
+    )
+    error_message = "Answer shares require the search and datasets mounts and DFO_V2_KEEPING."
+  }
+
+  validation {
+    condition = lookup(var.v2_settings, "DFO_V2_ANSWER_MEMO", "false") != "true" || (
+      var.project_id == "v2-fin-observatory" && !var.allow_unauthenticated &&
+      var.search_measurement && (var.graph_release_enabled || var.use_dev_mixer) && var.graph_release_coverage && var.graph_release_origin
+    )
+    error_message = "The Step 1 memo requires a private v2 API with request metrics, published serving views and either an active release builder or the read-only dev mixer."
+  }
 }
 
 locals {
-  v2_component_write_env = var.v2_component_writes ? { DFO_V2_COMPONENT_WRITES = "true" } : {}
-  v2_api_mount_env = merge(
-    var.v2_mount_graph ? { DFO_V2_MOUNT_GRAPH = "true" } : {},
-    var.v2_mount_components ? { DFO_V2_MOUNT_COMPONENTS = "true" } : {},
-  )
-  v2_component_maintenance_env = merge(
-    var.v2_mount_components ? { DFO_V2_MOUNT_COMPONENTS = "true" } : {},
-    var.takedown_components ? { DFO_TAKEDOWN_COMPONENTS = "true" } : {},
-    # Production invocations of the general Job must fail purge preflight.
-    # Only the dedicated Job can read the zone credential.
+  # What every apis container that runs the application image carries: the
+  # whole map and the principal group.
+  v2_container_env = merge(var.v2_settings, local.datasets_principal_env)
+
+  v2_on = { for name in local.v2_flag_settings : name => var.v2_settings[name] == "true" }
+
+  # The general maintenance Job in production must fail purge preflight. Only
+  # the dedicated takedown Job can read the zone credential.
+  maintenance_edge_purge_env = merge(
     var.namespace == "dfo-v2" ? { DFO_EDGE_PURGE_DATASET_FILES = "false" } : {},
-    var.namespace == "dfo-prod" && var.takedown_components ? { DFO_EDGE_PURGE_DATASET_FILES = "true" } : {},
-    local.v2_component_write_env,
+    var.namespace == "dfo-prod" && local.v2_on.DFO_TAKEDOWN_COMPONENTS ? { DFO_EDGE_PURGE_DATASET_FILES = "true" } : {},
   )
+}
+
+output "v2_container_env" {
+  description = "The v2 settings and principal group every apis container that runs the application image carries. scripts/apis-settings-parity.test.sh compares each container with it."
+  value       = local.v2_container_env
 }

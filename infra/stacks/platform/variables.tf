@@ -20,9 +20,20 @@ variable "max_connections" {
 }
 
 variable "tier" {
-  description = "Cloud SQL machine type. The default, db-custom-1-3840, is one dedicated vCPU and 3.75 GB, a dedicated-core tier carrying Google's standard SLA, and is what dev runs. Prod sets db-custom-2-7680 in its env.auto.tfvars. Both instances are zonal."
+  description = "Cloud SQL machine type. The default, db-custom-1-3840, is one dedicated vCPU and 3.75 GB, a dedicated-core tier carrying Google's standard SLA, and is what dev runs. Prod sets db-custom-2-7680 in its env.auto.tfvars."
   type        = string
   default     = "db-custom-1-3840"
+}
+
+variable "availability_type" {
+  description = "Cloud SQL availability. ZONAL, the default, runs one instance in one zone and is what dev runs. REGIONAL adds a standby in a second zone that takes over on a zone fault. An environment sets REGIONAL in its env.auto.tfvars. Changing it restarts the instance."
+  type        = string
+  default     = "ZONAL"
+
+  validation {
+    condition     = contains(["ZONAL", "REGIONAL"], var.availability_type)
+    error_message = "availability_type must be ZONAL or REGIONAL."
+  }
 }
 
 variable "allowed_consumer_projects" {
