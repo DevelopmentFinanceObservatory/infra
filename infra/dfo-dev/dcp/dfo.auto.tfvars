@@ -106,15 +106,11 @@ ingestion_input_path = "ingestion/input"
 # =============================================================================
 # Ingestion - Postprocessing
 # =============================================================================
-# No BigQuery reservation. The upstream module would create an Enterprise
-# autoscale reservation for the EXTERNAL_QUERY calls the origin-catalogue job
-# and ingestion postprocessing make to Spanner. Those queries use under 20
-# slot-hours a month, but each 15-minute origin-catalogue burst wakes the
-# autoscaler at its 50-slot, 60-second minimum, which billed about 80
-# slot-hours a day. Without a reservation the project runs them on demand.
-# Regional queries then bill on demand by bytes: prod's measured volume is
-# about 0.29 TB billed a month (origin catalogue about 178 GB, ingestion
-# postprocessing about 114 GB), a few dollars.
+# The stack module's BigQuery reservation stays off because it takes every query
+# in the project, and the origin catalogue's 15-minute bursts billed about 80
+# slot-hours a day on it. infra/stacks/dcp/dfo.tf declares a reservation that
+# only ingestion postprocessing uses, since BigQuery exports to Spanner only
+# from an Enterprise reservation. Every other query runs on demand.
 # This overrides the CLI-owned value in terraform.tfvars.
 spanner_create_bigquery_reservation = false
 
