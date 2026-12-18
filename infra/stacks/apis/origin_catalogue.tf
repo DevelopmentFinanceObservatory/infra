@@ -482,6 +482,15 @@ resource "google_monitoring_alert_policy" "origin_catalogue_stale" {
 
   alert_strategy {
     auto_close = "3600s"
+
+    dynamic "notification_channel_strategy" {
+      for_each = local.alert_notification_channels
+
+      content {
+        notification_channel_names = [notification_channel_strategy.value]
+        renotify_interval          = local.alert_renotify_interval
+      }
+    }
   }
 }
 
@@ -517,6 +526,15 @@ resource "google_monitoring_alert_policy" "origin_catalogue_heartbeat" {
 
   alert_strategy {
     auto_close = "604800s"
+
+    dynamic "notification_channel_strategy" {
+      for_each = local.alert_notification_channels
+
+      content {
+        notification_channel_names = [notification_channel_strategy.value]
+        renotify_interval          = local.alert_renotify_interval
+      }
+    }
   }
 }
 

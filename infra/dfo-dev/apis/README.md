@@ -276,6 +276,8 @@ CI owns the service image. For a format change disable warm startup and document
 
 ### Graph release monitoring
 
+A gate finding ends the builder's tick `gate_failed`, and later ticks with the same inputs skip the build and end `inputs_failed`. Both exit 0, so Cloud Run shows every execution as succeeded. The log metric behind `graph_release_stale`'s gate condition counts both outcomes, so its incident stays open until a build passes the gate.
+
 The apis service and the datasets worker load the release in process and log two events that neither stops the service. `graph_release_refused` is logged at `ERROR`, once per release id, when an instance declines a release it cannot serve and keeps the one it holds. `graph_release_recheck_failed` is logged at `WARNING` on every failed or skipped recheck of the pointer, about once a minute per instance while it fails. Two log metrics count them across both services, and one policy, `graph_release_serving`, watches both. The refused condition fires on any occurrence. The recheck condition fires when the metric stays above zero for 10 minutes. A separate policy, `graph_release_memory`, fires when the p99 of Cloud Run's `container/memory/utilizations` over 5 minutes exceeds 80% on either service, since a swap holds the serving release and the incoming one in memory together. A fifth policy, `graph_release_blind_spots`, is a notice. The builder's `graph_release_published` line carries `blind_spots.shared` and `blind_spots.unread`, counts of variables outside the release in its own families. A release with either above zero still publishes and serves, so a log metric counts those publishes and the policy fires on any occurrence. Its documentation text says that serving may miss members if the origin catalogue does not list them, and points to `deploy/graph-release.md` step 6 in dfo-apis.
 
 The serving, memory and blind-spot policies are disabled while `graph_release_enabled` is false, and their incidents auto-close after an hour.
@@ -311,6 +313,8 @@ Add bucket readers to the optional `eval_runs_viewers` object in `dfo-dev-apis-p
 ## Alert notifications
 
 Every alert policy in this stack notifies the channel whose display name `alert_notification_channel` holds, looked up in `main.tf` with a `google_monitoring_notification_channel` data source. Plan fails unless exactly one channel in the project has that name. Prod sets it to `one-data-platform-alerts`, a Slack channel made by hand in the console, as "Alerts" in `infra/dfo-prod/apis/README.md` describes, so the stack holds no address. Dev leaves it null, since dev has no channel, and its policies record incidents in Cloud Monitoring without notifying anyone.
+
+The graph release stale, not-running and serving policies, the two origin catalogue policies, and the search catalogue heartbeat policy repeat the notification every 24 hours while an incident stays open (`alert_renotify_interval` in `main.tf`).
 
 ## Search failure alert
 
