@@ -15,7 +15,7 @@ gcloud iam service-accounts keys create "$key" \
   --project=prod-fin-observatory
 ```
 
-Store the output of `base64 < "$key"` as a secret environment variable in Dagster+, then `rm "$key"`. To rotate, mint a new key, update the variable, and disable the old key with `gcloud iam service-accounts keys disable`. Delete the old key with `gcloud iam service-accounts keys delete` once a run that starts after the disable succeeds. Until then, `keys enable` restores it.
+Store the output of `base64 < "$key"` as a secret environment variable in Dagster+, then `rm "$key"`. Google's clients read a key only from a file, so the pipelines' Dagster+ deployment writes the variable to one and sets `GOOGLE_APPLICATION_CREDENTIALS` to it before any client starts. To rotate, mint a new key, update the variable, and disable the old key with `gcloud iam service-accounts keys disable`. Delete the old key with `gcloud iam service-accounts keys delete` once a run that starts after the disable succeeds. Until then, `keys enable` restores it.
 
 ## Principals secret
 
