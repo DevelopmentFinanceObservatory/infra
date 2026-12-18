@@ -51,7 +51,7 @@ datacommons_services_memory                       = "16G"
 # Ingestion
 # =============================================================================
 ingestion_input_path = "ingestion/input"
-# No BigQuery reservation. infra/dfo-dev/dcp/dfo.auto.tfvars explains why.
+# infra/dfo-dev/dcp/dfo.auto.tfvars explains this value.
 spanner_create_bigquery_reservation = false
 
 # datacommons_services_image lives in image.auto.tfvars, which dfo-dcp's
