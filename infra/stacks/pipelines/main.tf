@@ -142,15 +142,6 @@ resource "google_bigquery_dataset_iam_member" "runtime_data_editor" {
   member     = google_service_account.runtime.member
 }
 
-# dcp-tools' Workflows client asks for an unscoped token, which Google refuses
-# for an impersonated identity or a key. Impersonating itself gets a scoped
-# one. Remove once the client asks for a scope.
-resource "google_service_account_iam_member" "runtime_self_token_creator" {
-  service_account_id = google_service_account.runtime.name
-  role               = "roles/iam.serviceAccountTokenCreator"
-  member             = google_service_account.runtime.member
-}
-
 # The developers who run the pipelines against this environment as the
 # runtime account, read from the hand-made <namespace>-pipelines-principals
 # secret.

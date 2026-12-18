@@ -16,7 +16,7 @@ One dataset per upstream source in format `<source>_<dataset>` e.g. `oecd_dac_cr
 
 ## Runtime service account
 
-`dfo-pipelines` (output `runtime_service_account_email`) is the identity the pipelines run as. It reads and writes both buckets, every dataset and the dcp artifacts bucket, reads both buckets' metadata, runs BigQuery jobs and read sessions, and starts the dcp ingestion workflow. It also holds `roles/iam.serviceAccountTokenCreator` on itself, so dcp-tools can mint a scoped token by impersonating it.
+`dfo-pipelines` (output `runtime_service_account_email`) is the identity the pipelines run as. It reads and writes both buckets, every dataset and the dcp artifacts bucket, reads both buckets' metadata, runs BigQuery jobs and read sessions, and starts the dcp ingestion workflow.
 
 ### Adding a developer
 
