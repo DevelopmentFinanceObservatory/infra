@@ -1,6 +1,7 @@
-# Analysis frames the AI runtime creates and reads. A derived frame's object
-# holds the only copy of its op-spec, which recomputing the frame on newer
-# data replays, so the bucket has no age rule.
+# Analysis frames the AI runtime creates and reads, keyed by apis dataset and
+# version. A derived frame's recipe lives in apis's datasets.frame_recipe.
+# apis's admin backfill-cited-frames reads these objects to keep a cited frame
+# the pinned bucket lost, so the bucket has no age rule.
 resource "google_storage_bucket" "materialisation_store" {
   name     = "${var.project_id}-ai-materialisation-store"
   location = var.region

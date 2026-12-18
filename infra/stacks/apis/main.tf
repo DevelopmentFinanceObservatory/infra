@@ -322,6 +322,9 @@ module "apis_service" {
     DFO_WORKER_URL                     = local.datasets_worker_url
     DFO_WORKER_INVOKER_SERVICE_ACCOUNT = google_service_account.datasets_worker_invoker.email
     DFO_TASKS_QUEUE                    = google_cloud_tasks_queue.datasets_worker.id
+    # The queue v2 builds asked at priority=background go to, one at a time
+    # (datasets_worker.tf).
+    DFO_TASKS_BACKGROUND_QUEUE = google_cloud_tasks_queue.datasets_worker_background.id
 
     # dfo-apis's deadline for one submission of an operation
     # (datasets_worker.tf), built from the locals the queue's retry_config
@@ -349,6 +352,9 @@ module "apis_service" {
     var.graph_release_coverage ? { GRAPH_RELEASE_COVERAGE = "1" } : {},
     var.search_measurement ? { DFO_REQUEST_METRICS = "true", DFO_STARTUP_TIMINGS = "true" } : {},
     var.v2_answer_memo ? { DFO_V2_ANSWER_MEMO = "true" } : {},
+    # DFO_V2_LIVE_SLOT_PASS stays unset here, on the datasets worker and on
+    # the maintenance Job, so the live share slot pass is off: every live slot
+    # runs its read-time check, and share writes place no `hold` row.
     var.warm_before_ready ? {
       ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED = tostring(local.document_un_enabled)
       DFO_WARM_BEFORE_READY              = "true"
@@ -406,6 +412,17 @@ module "apis_service" {
     network    = module.psc_network.network_id
     subnetwork = module.psc_network.subnetwork_id
   }
+
+  # The service enqueues on both worker queues and names the invoker identity
+  # as each task's OIDC principal (datasets_worker.tf), so a revision waits
+  # for those grants. A module-level depends_on would close a cycle through
+  # runtime_service_account_email. See the module README's "Ordering a
+  # revision on out-of-module resources" section.
+  readiness_dependencies = [
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer.id,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_enqueuer.id,
+    google_service_account_iam_member.datasets_worker_invoker_act_as.id,
+  ]
 }
 
 # Each member in the principals secret's invokers object, keyed by label, gets

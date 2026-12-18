@@ -18,10 +18,23 @@
 #                   yet record, as the datasets worker renders; run by hand
 #                   after a deploy or a graph release that moves the
 #                   rendering stamp
+#   recover         copies to the pinned bucket the files of v2 versions
+#                   whose keep stalled, and dispatches again to the worker
+#                   queue the v2 jobs whose lease lapsed or whose task was
+#                   lost, and repairs the live share slots a stopped slot
+#                   switch left with two hold rows; runs every five minutes
+#                   once datasets_recover_schedule_enabled is true
+#   reconcile-slot-holds
+#                   brings every live share slot's hold rows in line with
+#                   its share, and queues a background build of each stale
+#                   dataset that only live shares read; runs daily once
+#                   datasets_reconcile_slot_holds_schedule_enabled is true
 #
 # The Job runs as the apis runtime identity: the tasks need exactly what the
 # service has (object create and view on the working and pinned buckets, the
-# runtime Postgres role), and a second identity would repeat those grants. The
+# runtime Postgres role, and for recover the enqueuer and viewer grants on
+# both worker queues and actAs on the worker invoker identity in
+# datasets_worker.tf), and a second identity would repeat those grants. The
 # runtime Postgres role holds SELECT, INSERT, UPDATE and DELETE on every
 # table in the `datasets` schema through dataset_store migration
 # 0001_bootstrap.sql's ALTER DEFAULT PRIVILEGES, so age-operations can update
@@ -99,6 +112,31 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
         env {
           name  = "PRESENTATION_STORE_RUNTIME_DB_USER"
           value = google_sql_user.datasets_runtime.name
+        }
+
+        # The worker queue recover dispatches v2 jobs onto, with the values
+        # the apis service reads (main.tf). The runtime identity already
+        # holds cloudtasks.enqueuer on the queue and actAs on the invoker
+        # identity (datasets_worker.tf). Every other task ignores them.
+        env {
+          name  = "DFO_TASKS_QUEUE"
+          value = google_cloud_tasks_queue.datasets_worker.id
+        }
+
+        # recover re-dispatches a background build on its own queue.
+        env {
+          name  = "DFO_TASKS_BACKGROUND_QUEUE"
+          value = google_cloud_tasks_queue.datasets_worker_background.id
+        }
+
+        env {
+          name  = "DFO_WORKER_URL"
+          value = local.datasets_worker_url
+        }
+
+        env {
+          name  = "DFO_WORKER_INVOKER_SERVICE_ACCOUNT"
+          value = google_service_account.datasets_worker_invoker.email
         }
 
         # The deadline age-operations judges an abandoned operation by, the
@@ -180,6 +218,11 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
   }
 
   depends_on = [
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_enqueuer,
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_viewer,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_viewer,
+    google_service_account_iam_member.datasets_worker_invoker_act_as,
     google_storage_bucket_iam_member.datasets_working_creator,
     google_storage_bucket_iam_member.datasets_working_viewer,
     google_storage_bucket_iam_member.datasets_pinned_creator,
@@ -240,6 +283,23 @@ resource "google_cloud_run_v2_job_iam_member" "datasets_maintenance_scheduler_ex
   member   = google_service_account.datasets_maintenance_scheduler.member
 }
 
+# recover's five-minute trigger. Off by default, so the Job exists with the
+# queue settings but nothing runs recover until an environment turns it on,
+# after its apis image carries the task.
+variable "datasets_recover_schedule_enabled" {
+  description = "Whether Cloud Scheduler runs the maintenance Job's `recover` task every five minutes. Requires an apis image whose datasets-maintenance has the task; an older image fails each run on the unknown task name."
+  type        = bool
+  default     = false
+}
+
+# reconcile-slot-holds's daily trigger. Off by default for the same reason
+# as recover's.
+variable "datasets_reconcile_slot_holds_schedule_enabled" {
+  description = "Whether Cloud Scheduler runs the maintenance Job's `reconcile-slot-holds` task daily. Requires an apis image whose datasets-maintenance has the task; an older image fails each run on the unknown task name."
+  type        = bool
+  default     = false
+}
+
 locals {
   # Daily, half an hour apart so the daily tasks never share the database
   # connection budget, plus the export claim sweep every five minutes. Each
@@ -247,12 +307,19 @@ locals {
   # the recently read renderings a dataset's head lacks, the ones the worker's
   # own render-ahead after a refresh missed, and renders nothing when none
   # is missing.
-  datasets_maintenance_schedules = {
-    sweep               = "0 3 * * *"
-    age-operations      = "30 3 * * *"
-    render-ahead        = "0 4 * * *"
-    sweep-export-claims = "*/5 * * * *"
-  }
+  # recover joins every five minutes once datasets_recover_schedule_enabled
+  # is set, and reconcile-slot-holds daily once
+  # datasets_reconcile_slot_holds_schedule_enabled is.
+  datasets_maintenance_schedules = merge(
+    {
+      sweep               = "0 3 * * *"
+      age-operations      = "30 3 * * *"
+      render-ahead        = "0 4 * * *"
+      sweep-export-claims = "*/5 * * * *"
+    },
+    var.datasets_recover_schedule_enabled ? { recover = "*/5 * * * *" } : {},
+    var.datasets_reconcile_slot_holds_schedule_enabled ? { reconcile-slot-holds = "30 4 * * *" } : {},
+  )
 }
 
 # Cloud Run Admin API's run call with a container args override, the same
@@ -289,4 +356,20 @@ resource "google_cloud_scheduler_job" "datasets_maintenance" {
     google_project_service.cloudscheduler,
     google_cloud_run_v2_job_iam_member.datasets_maintenance_scheduler_executor,
   ]
+}
+
+# admin backfill-cited-frames reads ai's frame objects to keep a cited frame
+# that the pinned bucket has lost. The maintenance Job runs as the apis
+# runtime account, so the grant is off except while that run is due.
+variable "datasets_backfill_reads_ai_frames" {
+  description = "Whether the apis runtime account may read ai's materialisation store, for the maintenance Job's one-off `admin backfill-cited-frames` run."
+  type        = bool
+  default     = false
+}
+
+resource "google_storage_bucket_iam_member" "datasets_backfill_ai_frames_viewer" {
+  count  = var.datasets_backfill_reads_ai_frames ? 1 : 0
+  bucket = "${var.project_id}-ai-materialisation-store"
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${module.apis_service.runtime_service_account_email}"
 }

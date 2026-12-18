@@ -382,6 +382,25 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = google_sql_user.datasets_worker_runtime.name
       }
 
+      # A v2 `pass` job moves live share slots to a dataset's new head
+      # (dfo-apis presentation/shares/slot_pass.py): it reads shares and card
+      # revisions and writes presentation.share_slot_check and
+      # presentation.served_frame. The worker logs in as its own user. That
+      # user's membership in the runtime role (dataset_store migration
+      # 0012_worker_role.sql; roles span the instance) carries CONNECT on the
+      # Presentation database (datasets_access.tf's runtime_connect) and the
+      # DML presentation_store migration 0001 grants the runtime role on every
+      # Presentation table, so no further grant.
+      env {
+        name  = "PRESENTATION_STORE_INSTANCE_CONNECTION_NAME"
+        value = var.platform_postgres_connection_name
+      }
+
+      env {
+        name  = "PRESENTATION_STORE_RUNTIME_DB_USER"
+        value = google_sql_user.datasets_worker_runtime.name
+      }
+
       env {
         name  = "ORIGIN_CATALOGUE_URI"
         value = "gs://${google_storage_bucket.origin_catalogue.name}/"
@@ -451,6 +470,13 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = google_cloud_tasks_queue.datasets_worker.id
       }
 
+      # The queue the worker's dispatch of a v2 build asked at
+      # priority=background goes to (datasets_worker_background below).
+      env {
+        name  = "DFO_TASKS_BACKGROUND_QUEUE"
+        value = google_cloud_tasks_queue.datasets_worker_background.id
+      }
+
       # dfo-apis's deadline for one submission of an operation, the same value
       # the apis service reads.
       env {
@@ -495,7 +521,8 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
   # without an ordering edge into them, Terraform's DAG could create the
   # revision before the bucket/Cloud SQL/self-signBlob grants existed. A revision
   # started with a real (non-placeholder) image and a missing grant fails
-  # its startup probe the same way a missing worker surface does.
+  # its startup probe the same way a missing worker surface does. The queue
+  # and actAs grants let the worker enqueue a retry and a v2 job's next task.
   depends_on = [
     google_storage_bucket_iam_member.datasets_worker_working_creator,
     google_storage_bucket_iam_member.datasets_worker_working_viewer,
@@ -506,6 +533,9 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
     google_sql_user.datasets_worker_runtime,
     google_service_account_iam_member.datasets_worker_token_creator,
     google_cloud_run_v2_service_iam_member.graph_generation_dc_viewer_worker,
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer_worker,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_enqueuer_worker,
+    google_service_account_iam_member.datasets_worker_invoker_act_as_worker,
   ]
 }
 
@@ -650,6 +680,77 @@ resource "google_cloud_tasks_queue_iam_member" "datasets_worker_queue_enqueuer_w
   name     = google_cloud_tasks_queue.datasets_worker.name
   role     = "roles/cloudtasks.enqueuer"
   member   = "serviceAccount:${google_service_account.datasets_worker.email}"
+}
+
+# The background queue takes the tasks of v2 builds asked at
+# priority=background, one at a time, so the Studio harness's early builds
+# never hold more than one worker instance. File jobs, foreground builds and a
+# background build a foreground request joins go to the queue above. The retry
+# settings are the queue above's, since the same worker lease bounds a retry
+# here. A worker that hangs holds this queue for the 1,800 s dispatch deadline.
+resource "google_cloud_tasks_queue" "datasets_worker_background" {
+  name     = "${var.namespace}-datasets-worker-background"
+  project  = var.project_id
+  location = var.region
+
+  rate_limits {
+    max_concurrent_dispatches = 1
+    max_dispatches_per_second = 1
+  }
+
+  retry_config {
+    max_attempts       = local.datasets_retry_max_attempts
+    max_retry_duration = "${(local.datasets_retry_max_attempts - 1) * local.datasets_retry_backoff_seconds}s"
+    min_backoff        = "${local.datasets_retry_backoff_seconds}s"
+    max_backoff        = "${local.datasets_retry_backoff_seconds}s"
+    max_doublings      = 16
+  }
+
+  depends_on = [google_project_service.cloudtasks]
+}
+
+# The apis runtime identity, which the maintenance job also runs as, enqueues
+# background builds and recover re-dispatches them.
+resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue_enqueuer" {
+  project  = google_cloud_tasks_queue.datasets_worker_background.project
+  location = google_cloud_tasks_queue.datasets_worker_background.location
+  name     = google_cloud_tasks_queue.datasets_worker_background.name
+  role     = "roles/cloudtasks.enqueuer"
+  member   = "serviceAccount:${module.apis_service.runtime_service_account_email}"
+}
+
+# The worker dispatches through the same rule as the apis service.
+resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue_enqueuer_worker" {
+  project  = google_cloud_tasks_queue.datasets_worker_background.project
+  location = google_cloud_tasks_queue.datasets_worker_background.location
+  name     = google_cloud_tasks_queue.datasets_worker_background.name
+  role     = "roles/cloudtasks.enqueuer"
+  member   = "serviceAccount:${google_service_account.datasets_worker.email}"
+}
+
+# The maintenance Job's recover task asks each queue whether a v2 job's task
+# still exists (cloudtasks.tasks.get) before it dispatches the job again, and a
+# denied lookup fails the run. The Job runs as the apis runtime
+# identity. The service and the worker never look a task up.
+resource "google_cloud_tasks_queue_iam_member" "datasets_worker_queue_viewer" {
+  project  = google_cloud_tasks_queue.datasets_worker.project
+  location = google_cloud_tasks_queue.datasets_worker.location
+  name     = google_cloud_tasks_queue.datasets_worker.name
+  role     = "roles/cloudtasks.viewer"
+  member   = "serviceAccount:${module.apis_service.runtime_service_account_email}"
+}
+
+resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue_viewer" {
+  project  = google_cloud_tasks_queue.datasets_worker_background.project
+  location = google_cloud_tasks_queue.datasets_worker_background.location
+  name     = google_cloud_tasks_queue.datasets_worker_background.name
+  role     = "roles/cloudtasks.viewer"
+  member   = "serviceAccount:${module.apis_service.runtime_service_account_email}"
+}
+
+output "datasets_worker_background_queue_name" {
+  description = "Full resource name of the background Cloud Tasks queue. dfo-apis's DFO_TASKS_BACKGROUND_QUEUE (main.tf) reads this."
+  value       = google_cloud_tasks_queue.datasets_worker_background.id
 }
 
 output "datasets_worker_queue_name" {
