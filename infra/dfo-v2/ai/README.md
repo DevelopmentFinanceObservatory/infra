@@ -6,7 +6,7 @@ This root runs the shared ai stack in `v2-fin-observatory` as one service, `dfo-
 
 Apply ../foundation, ../platform, ../apis and ../deploy-identity first. The service and the maintenance Jobs send their egress onto the API root's `dfo-v2-apis-psc` subnet and use that root's endpoint and private zone for the database, so this root leaves out the stack's network.tf and builds no network. In its place, network.tf declares `module "psc_network"` from `shared-psc-network/`, which reads that network and subnet by name and gives the two outputs the stack's main.tf and harness_maintenance_jobs.tf read. The plan fails if ../apis has not built them. It reads the API root's principal secrets by id.
 
-The service's images live in this root's own `dfo-ai` Docker repository (access.tf), and the ai deployer holds `roles/artifactregistry.writer` on that repository alone. It has no grant on `datacommons`, which holds the API's images.
+The service's images live in this root's own `dfo-ai` Docker repository (access.tf), and the ai deployer holds `roles/artifactregistry.writer` on that repository alone. It has no grant on `datacommons`, which holds the API's images. The repository's cleanup policies (access.tf) delete a tagged image once it is more than 30 days old, unless it is among the 10 most recent versions, which `keep-recent` keeps whatever their age. Untagged images match neither policy and stay. Every deploy pushes an image tagged with its commit, so an image older than 30 days survives only while fewer than ten newer deploys have run.
 
 ## Owner inputs
 
@@ -41,7 +41,7 @@ The Jobs are created on the image the service reports, because `harness_maintena
 
 1. Apply this root. The service and the four Jobs start on `gcr.io/cloudrun/hello`, and the `dfo-ai` repository is created empty. An execution in this state fails before any tool runs, since that image does not carry the harness, and writes nothing.
 2. Run the ai repository's `v2` deploy. It pushes `northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/dfo-ai/dfo-ai:<sha>` and moves the service to it. It does not move the Jobs.
-3. Before each execution, point the Job at the image to run: `gcloud run jobs update dfo-v2-ai-<tool> --image=northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/dfo-ai/dfo-ai:<sha> --region=northamerica-northeast1 --project=v2-fin-observatory`. Terraform ignores the Job image after creation, so this update shows no drift.
+3. Before each execution, point the Job at the image to run: `gcloud run jobs update dfo-v2-ai-<tool> --image=northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/dfo-ai/dfo-ai:<sha> --region=northamerica-northeast1 --project=v2-fin-observatory`. Terraform ignores the Job image after creation, so this update shows no drift. The step is required: a Job keeps the image it was last pointed at, and once the cleanup policies delete that image, an execution on it fails. Point it at the image the service runs, or another one still in the repository.
 
 A Job created after the first deploy, for example after a destroy, starts on the dfo-ai image the service then runs.
 
