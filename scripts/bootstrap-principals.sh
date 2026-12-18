@@ -5,7 +5,8 @@
 # A stack that grants or notifies people (foundation's applier impersonators,
 # ingestion operators and budget alert recipients, the apis stack's invokers
 # and eval runs viewers, the ai stack's token readers, the telemetry stack's
-# reporting readers, analytics developers and alert recipients) reads their
+# reporting readers, analytics developers and alert recipients, the pipelines
+# stack's runtime impersonators) reads their
 # addresses from a Secret Manager secret, so no address sits in this public
 # repository or in a plan log. The secret is an object of objects of strings,
 # each inner object keyed by labels that name resources in Terraform state and

@@ -103,6 +103,19 @@ resource "google_storage_bucket_iam_member" "runtime_object_user" {
   member = google_service_account.runtime.member
 }
 
+# gcsfs reads a bucket's metadata to tell an empty bucket from a missing one,
+# and tries to create the bucket when it cannot.
+resource "google_storage_bucket_iam_member" "runtime_bucket_viewer" {
+  for_each = {
+    landing = google_storage_bucket.landing.name
+    exports = google_storage_bucket.exports.name
+  }
+
+  bucket = each.value
+  role   = "roles/storage.bucketViewer"
+  member = google_service_account.runtime.member
+}
+
 # readSessionUser is for the Storage Read API. The workflows roles start the
 # dcp ingestion workflow and read its definition first, and the provider has
 # no per-workflow IAM resource.
@@ -127,4 +140,27 @@ resource "google_bigquery_dataset_iam_member" "runtime_data_editor" {
   dataset_id = each.value.dataset_id
   role       = "roles/bigquery.dataEditor"
   member     = google_service_account.runtime.member
+}
+
+# The developers who run the pipelines against this environment as the
+# runtime account, read from the hand-made <namespace>-pipelines-principals
+# secret.
+module "principals" {
+  source = "../../modules/principals-secret"
+
+  project_id = var.project_id
+  namespace  = var.namespace
+  stack      = "pipelines"
+}
+
+locals {
+  principals = module.principals.principals
+}
+
+resource "google_service_account_iam_member" "runtime_impersonator" {
+  for_each = toset(nonsensitive(keys(local.principals.runtime_impersonators)))
+
+  service_account_id = google_service_account.runtime.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = local.principals.runtime_impersonators[each.key]
 }
