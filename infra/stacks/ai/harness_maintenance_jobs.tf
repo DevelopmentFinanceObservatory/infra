@@ -5,16 +5,19 @@
 #   plan-rewrite         python -m harness.db.plan_rewrite --count
 #   price-key-rewrite    python -m harness.db.price_key_rewrite --help
 #   conversion-restore   python -m harness.db.conversion_restore
-#   cited-frames-export  python -m harness.cited_frames_export --bucket <frame bucket>
+#   cited-frames-export  python -m harness.cited_frames_export --help
 #
 # A Job executed with no overrides writes nothing anywhere: each default is
 # its tool's read-only or rolled-back mode, or --help for the price key
-# rewrite, whose dry run still imports into dfo-apis. An operator passes the
+# rewrite, whose dry run still imports into dfo-apis, and for the cited-frames
+# export, whose only mode writes an object. An operator passes the
 # mode to run as an execution's arguments, which replace the default
 # arguments whole, so they restate the module:
 #
 #   gcloud run jobs execute JOB --region=REGION --project=PROJECT --wait \
 #     --args=-m,harness.db.price_key_rewrite,--apply
+#   gcloud run jobs execute JOB --region=REGION --project=PROJECT --wait \
+#     --args=-m,harness.cited_frames_export,--bucket,PROJECT-ai-materialisation-store
 #
 # Terraform creates the Jobs and never executes them: the GA
 # google_cloud_run_v2_job has no execution trigger, and no Cloud Scheduler job
@@ -64,14 +67,15 @@ locals {
       args     = ["-m", "harness.db.conversion_restore"]
       dfo_apis = false
     }
-    # Reads in one read-only transaction and writes one new object,
-    # create-only, under exports/conversation-frames/v1/ in the frame bucket.
+    # With --bucket, reads in one read-only transaction and writes one new
+    # object, create-only, under exports/conversation-frames/v1/ in that
+    # bucket; the default --help prints usage and writes nothing.
     # dfo-apis' `admin cited-frames-gate --ai-bucket` and
     # `admin backfill-cited-frames` read it from the same bucket. The runtime
     # account's roles/storage.objectCreator on the bucket
     # (materialisation_store.tf) covers the write.
     "cited-frames-export" = {
-      args     = ["-m", "harness.cited_frames_export", "--bucket", google_storage_bucket.materialisation_store.name]
+      args     = ["-m", "harness.cited_frames_export", "--help"]
       dfo_apis = false
     }
   }

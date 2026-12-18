@@ -7,13 +7,18 @@
 #   2. `script-tests` runs `scripts/run-tests.sh`: every `scripts/*.test.sh`
 #      and `node --test` over `.github/scripts/*.test.js`. These cover the
 #      principal masking, the plan-comment redaction, the deploy handoff and
-#      the web-history loaders. `just test` runs the same script.
+#      the web-history loaders. `just test` runs the same script. The job
+#      installs terraform, so the scripts' mocked-provider checks run too:
+#      `apis-settings-parity.test.sh` plans each apis root, and
+#      `bootstrap-principals.test.sh` runs its module parity section.
 #   3. `Checks passed` fails unless both succeeded. Require it on `dev` and on
 #      `main`. It is the one name that stays stable when a job is added or
 #      renamed.
 #
 # Nothing here reaches GCP, GitHub or Cloudflare. The tests stub `gh`,
-# `gcloud`, `curl` and `terraform`, so the jobs hold no secrets and no
+# `gcloud` and `curl`, and stub `terraform` where they check a script that
+# calls it. The terraform runs use mocked providers and download only the
+# providers from the Terraform registry, so the jobs hold no secrets and no
 # `id-token`.
 #
 # No paths filter
@@ -31,9 +36,11 @@
 # Pins
 # ----
 # actionlint runs from an image pinned by digest and zizmor by version, and
-# `actions/checkout` is pinned by commit. Dependabot proposes updates to the
-# action pin. Change the image digest and the zizmor version here and in the
-# `workflow-lint` recipe of the justfile together.
+# `actions/checkout` and `hashicorp/setup-terraform` are pinned by commit,
+# with Terraform at the version plan.yml and apply-stack.yml install.
+# Dependabot proposes updates to the action pins. Change the image digest and
+# the zizmor version here and in the `workflow-lint` recipe of the justfile
+# together.
 name: Checks
 
 on:
@@ -73,7 +80,7 @@ jobs:
     name: Script tests
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -82,8 +89,21 @@ jobs:
         with:
           persist-credentials: false
 
+      # No wrapper: the scripts pipe `terraform test -json` into jq.
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.14.7"
+          terraform_wrapper: false
+
+      # Each apis root and the principals module download the same google
+      # provider; the cache keeps one copy for the run.
       - name: Run script tests
-        run: scripts/run-tests.sh
+        env:
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
+        run: |
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          scripts/run-tests.sh
 
   # The check to require on `dev` and `main`. `always()` makes it report when a
   # needed job fails or is skipped, and any result other than success fails it.

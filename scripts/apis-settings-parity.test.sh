@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# Two checks on the apis v2 settings.
+# Three checks on the apis v2 settings.
 #
 # Overlay keys, with no terraform needed: every tfvars file under
 # infra/dfo-*/apis that sets v2_settings names exactly the keys of
 # dfo-v2/apis/env.auto.tfvars, so an overlay that restates the map cannot drop
 # a key added later.
+#
+# Off values, with no terraform needed: each environment's env.auto.tfvars
+# sets every key to its value in OFF below, the value the application reads
+# when the variable is unset. dfo-apis holds those defaults, and its
+# scripts/v1_wire_gate.py pins them: it dumps every settings model with all v2
+# variables unset and fails when the head's dump differs from the base tree's.
 #
 # Container parity, with terraform: every Cloud Run container in the apis
 # stack that runs the application image carries the stack's v2_container_env
@@ -21,16 +27,18 @@
 # those overlays turn on are covered too.
 #
 # The search query parser service runs another repository's image and is the
-# one container left out (EXCLUDED below).
+# one container left out (EXCLUDED below). The rehearsal root
+# (infra/dfo-v2/rehearsal) runs the application image on code defaults by
+# design and sits outside the apis stack, so no plan here reads it.
 #
 # It prints how many containers each plan covered and fails when a plan
 # covers none or no plan renders the map. A run that expects a validation
 # failure renders no map and is not counted. Init downloads the google
 # provider, so set TF_PLUGIN_CACHE_DIR to reuse one.
 #
-# checks.yml runs it on every pull request through scripts/run-tests.sh,
-# where no terraform is on PATH: the overlay check runs and the container
-# check is skipped. To run it by hand:
+# checks.yml runs it whole on every pull request through scripts/run-tests.sh,
+# with terraform installed. Without terraform on PATH only the first two
+# checks run. To run it by hand:
 #   scripts/apis-settings-parity.test.sh
 set -euo pipefail
 
@@ -59,6 +67,49 @@ done
 echo "overlay keys: checked $overlays files against $(echo "$base_keys" | wc -l | tr -d ' ') keys"
 [ "$overlays" -gt 0 ] || { echo "FAIL: no tfvars file sets v2_settings"; exit 1; }
 [ "$overlay_failed" -eq 0 ] || exit 1
+
+# Every v2 setting with the value the application reads when it is unset.
+OFF='DFO_V2_MOUNT_SERVICE=false
+DFO_V2_MOUNT_DATASETS=false
+DFO_V2_MOUNT_JOBS=false
+DFO_V2_MOUNT_SEARCH=false
+DFO_V2_MOUNT_GRAPH=false
+DFO_V2_MOUNT_COMPONENTS=false
+DFO_V2_COMPONENT_WRITES=false
+DFO_V2_IDENTITY=false
+DFO_V2_KEEPING=false
+DFO_V2_DEFINITION_ROWS=false
+DFO_V2_ANSWER_MEMO=false
+DFO_V2_LIVE_SLOT_PASS=false
+DFO_V2_ANSWER_SHARES=false
+DFO_EMIT_V2_PATHS=false
+DFO_TAKEDOWN_COMPONENTS=false
+DFO_SEARCH_CACHE_LAYERS=all
+DFO_ADMISSION=modules
+DATASETS_PRINCIPAL_SOURCE=secret'
+off_keys="$(echo "$OFF" | cut -d= -f1 | sort)"
+if [ "$off_keys" != "$base_keys" ]; then
+    echo "FAIL: OFF names other keys than ${base#"$ROOT"/}:"
+    diff <(echo "$base_keys") <(echo "$off_keys") || true
+    exit 1
+fi
+off_values() {
+    awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 }
+        inside { gsub(/"/, "", $3); print $1 "=" $3 }' "$1" | sort
+}
+roots=0
+off_failed=0
+for f in "$ROOT"/infra/dfo-*/apis/env.auto.tfvars; do
+    roots=$((roots + 1))
+    if [ "$(off_values "$f")" != "$(echo "$OFF" | sort)" ]; then
+        echo "FAIL: ${f#"$ROOT"/} sets a v2 setting to other than its off value:"
+        diff <(echo "$OFF" | sort) <(off_values "$f") || true
+        off_failed=1
+    fi
+done
+echo "off values: checked $roots roots against $(echo "$OFF" | wc -l | tr -d ' ') keys"
+[ "$roots" -gt 0 ] || { echo "FAIL: no apis env.auto.tfvars found"; exit 1; }
+[ "$off_failed" -eq 0 ] || exit 1
 
 if ! command -v terraform >/dev/null; then
     echo "skip apis settings parity: terraform not on PATH"

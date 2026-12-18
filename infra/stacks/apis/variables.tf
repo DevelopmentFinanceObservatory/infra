@@ -403,6 +403,11 @@ variable "apis_cpu" {
   description = "vCPU limit of each API instance. Cloud Run allows at most 4 GiB of memory on one vCPU and 8 GiB on two. The inline build slots follow it: one per vCPU, with one kept for signed-in callers from two vCPUs up."
   type        = string
   default     = "1"
+
+  validation {
+    condition     = contains(["1", "2", "4"], var.apis_cpu)
+    error_message = "Set apis_cpu to \"1\", \"2\" or \"4\"."
+  }
 }
 
 variable "apis_memory" {
@@ -416,11 +421,11 @@ variable "apis_memory" {
   }
 
   validation {
-    condition = var.apis_cpu != "1" || try(
-      tonumber(regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[0]) * (regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[1] == "Gi" ? 1024 : 1) <= 4096,
+    condition = try(
+      tonumber(regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[0]) * (regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[1] == "Gi" ? 1024 : 1) <= lookup({ "1" = 4096, "2" = 8192, "4" = 16384 }, var.apis_cpu, 0),
       false
     )
-    error_message = "Cloud Run allows at most 4 GiB of memory on one vCPU. Set apis_cpu to \"2\" for more."
+    error_message = "Cloud Run allows at most 4 GiB of memory on one vCPU, 8 GiB on two and 16 GiB on four. Raise apis_cpu for more."
   }
 }
 

@@ -165,3 +165,24 @@ run "refuse_account_authority_without_audience" {
 
   expect_failures = [var.v2_settings]
 }
+
+run "refuse_cpu_cloud_run_does_not_take" {
+  command = plan
+
+  variables {
+    apis_cpu = "1000m"
+  }
+
+  expect_failures = [var.apis_cpu]
+}
+
+run "refuse_memory_above_the_vcpu_bound" {
+  command = plan
+
+  variables {
+    apis_cpu    = "2"
+    apis_memory = "9Gi"
+  }
+
+  expect_failures = [var.apis_memory]
+}

@@ -111,8 +111,8 @@ run "non_committing_defaults" {
     error_message = "The price key rewrite must default to --help: its dry run still imports into dfo-apis."
   }
   assert {
-    condition     = google_cloud_run_v2_job.harness_maintenance["cited-frames-export"].template[0].template[0].containers[0].args == tolist(["-m", "harness.cited_frames_export", "--bucket", google_storage_bucket.materialisation_store.name])
-    error_message = "The cited frames export must write to the frame bucket dfo-apis' cited-frames gate reads."
+    condition     = google_cloud_run_v2_job.harness_maintenance["cited-frames-export"].template[0].template[0].containers[0].args == tolist(["-m", "harness.cited_frames_export", "--help"])
+    error_message = "The cited frames export must default to --help: its only mode writes an object."
   }
 }
 
@@ -130,9 +130,19 @@ run "never_retried" {
 
 # The GA google_cloud_run_v2_job has no execution trigger, so a schedule is
 # the one way Terraform could run a Job.
+# The stack's one Cloud Scheduler job is the Langfuse export's, so the run
+# turns it on and checks that there is something to iterate.
 run "never_scheduled" {
   command = plan
 
+  variables {
+    langfuse_export_enabled = true
+  }
+
+  assert {
+    condition     = length(google_cloud_scheduler_job.langfuse_export) == 1 && length(google_cloud_run_v2_job.harness_maintenance) == 4
+    error_message = "The check needs the Langfuse export's trigger and all four maintenance Jobs to compare."
+  }
   assert {
     condition = alltrue(flatten([for tick in google_cloud_scheduler_job.langfuse_export : [
       for job in google_cloud_run_v2_job.harness_maintenance : !strcontains(tick.http_target[0].uri, "/jobs/${job.name}:")
