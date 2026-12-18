@@ -52,10 +52,49 @@ run "service_without_langfuse" {
 
   assert {
     condition = (
-      data.google_compute_subnetwork.apis_psc.name == "dfo-v2-apis-psc-subnet" &&
-      data.google_compute_subnetwork.apis_psc.region == "northamerica-northeast1"
+      module.psc_network.subnetwork_name == "dfo-v2-apis-psc-subnet" &&
+      module.psc_network.subnetwork_region == "northamerica-northeast1"
     )
     error_message = "The service reads the API root's subnet by name and region."
+  }
+}
+
+# harness_maintenance_jobs.tf on v2: four Jobs created, none imported, each on
+# the API root's subnet and in a mode that writes nothing.
+run "maintenance_jobs" {
+  command = plan
+
+  assert {
+    condition = (
+      var.adopt_hand_made_plan_rewrite_job == false &&
+      { for tool, job in google_cloud_run_v2_job.harness_maintenance : tool => job.name } == {
+        "plan-rewrite"        = "dfo-v2-ai-plan-rewrite"
+        "price-key-rewrite"   = "dfo-v2-ai-price-key-rewrite"
+        "conversion-restore"  = "dfo-v2-ai-conversion-restore"
+        "cited-frames-export" = "dfo-v2-ai-cited-frames-export"
+      }
+    )
+    error_message = "v2 creates the four dfo-v2-ai-<tool> Jobs and adopts no hand-made Job."
+  }
+
+  assert {
+    condition = alltrue([for job in google_cloud_run_v2_job.harness_maintenance : (
+      job.template[0].template[0].containers[0].image == module.ai_service.image &&
+      job.template[0].template[0].max_retries == 0 &&
+      job.template[0].template[0].vpc_access[0].network_interfaces[0].subnetwork == "projects/v2-fin-observatory/regions/northamerica-northeast1/subnetworks/dfo-v2-apis-psc-subnet" &&
+      job.template[0].template[0].vpc_access[0].network_interfaces[0].network == "projects/v2-fin-observatory/global/networks/dfo-v2-apis-psc"
+    )])
+    error_message = "Each Job starts on the service's image, never retries, and egresses onto the API root's subnet."
+  }
+
+  assert {
+    condition = { for tool, job in google_cloud_run_v2_job.harness_maintenance : tool => job.template[0].template[0].containers[0].args } == {
+      "plan-rewrite"        = tolist(["-m", "harness.db.plan_rewrite", "--count"])
+      "price-key-rewrite"   = tolist(["-m", "harness.db.price_key_rewrite", "--help"])
+      "conversion-restore"  = tolist(["-m", "harness.db.conversion_restore"])
+      "cited-frames-export" = tolist(["-m", "harness.cited_frames_export", "--help"])
+    }
+    error_message = "Each Job defaults to its tool's mode that writes nothing."
   }
 }
 

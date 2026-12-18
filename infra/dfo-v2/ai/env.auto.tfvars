@@ -22,3 +22,13 @@ langfuse_tracing_enabled = false
 # Dev's settings, so the gate runs the harness as dev does.
 external_mint_concurrency = 3
 studio_tool_transport     = "in_process"
+
+# v2 holds no hand-made plan rewrite Job, so harness_maintenance_jobs.tf creates
+# all four Jobs and imports nothing.
+adopt_hand_made_plan_rewrite_job = false
+
+# harness_maintenance_job_image stays null: the Jobs are created on the image
+# the service reports, gcr.io/cloudrun/hello on the first apply, because no
+# image exists in this root's dfo-ai repository until the first deploy. An
+# operator points a Job at a dfo-ai image before executing it. See README.md,
+# "Harness maintenance Jobs".
