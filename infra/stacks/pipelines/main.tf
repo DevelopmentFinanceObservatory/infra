@@ -80,3 +80,50 @@ resource "google_bigquery_dataset" "pipelines" {
     prevent_destroy = true
   }
 }
+
+# The identity the pipelines run as. Dagster+ authenticates as prod's with a
+# key minted by hand, so the key never reaches Terraform state, and developers
+# impersonate dev's. The README has both steps.
+resource "google_service_account" "runtime" {
+  account_id   = "dfo-pipelines"
+  display_name = "DFO pipelines runtime"
+}
+
+# The dcp artifacts bucket is where ingestion stages each import bundle.
+resource "google_storage_bucket_iam_member" "runtime_object_user" {
+  for_each = {
+    landing             = google_storage_bucket.landing.name
+    exports             = google_storage_bucket.exports.name
+    ingestion_artifacts = var.ingestion_artifacts_bucket_name
+  }
+
+  bucket = each.value
+  role   = "roles/storage.objectUser"
+  member = google_service_account.runtime.member
+}
+
+# metadataViewer lists and reads every dataset, which dbt's list_schemas does
+# before any model. readSessionUser is for the Storage Read API. The
+# workflows roles start the dcp ingestion workflow and read its definition
+# first, and the provider has no per-workflow IAM resource.
+resource "google_project_iam_member" "runtime" {
+  for_each = toset([
+    "roles/bigquery.jobUser",
+    "roles/bigquery.metadataViewer",
+    "roles/bigquery.readSessionUser",
+    "roles/workflows.invoker",
+    "roles/workflows.viewer",
+  ])
+
+  project = var.project_id
+  role    = each.key
+  member  = google_service_account.runtime.member
+}
+
+resource "google_bigquery_dataset_iam_member" "runtime_data_editor" {
+  for_each = google_bigquery_dataset.pipelines
+
+  dataset_id = each.value.dataset_id
+  role       = "roles/bigquery.dataEditor"
+  member     = google_service_account.runtime.member
+}
