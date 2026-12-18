@@ -99,7 +99,7 @@ variable "edge_cache_enabled" {
 }
 
 variable "edge_v2_cache_enabled" {
-  description = "Add the /v2 rule to the cache ruleset in cloudflare_rules.tf, so the edge stores the API's /v2 GET responses that its Cache-Control marks public. Requires edge_cache_enabled, whose ruleset carries the rule."
+  description = "Add the /v2 rule to the cache ruleset in cloudflare_rules.tf, so the edge stores the API's /v2 GET responses that its Cache-Control marks public, except for components and pages. Requires edge_cache_enabled, whose ruleset carries the rule."
   type        = bool
   default     = false
 

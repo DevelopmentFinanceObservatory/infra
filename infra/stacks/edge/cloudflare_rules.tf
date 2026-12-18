@@ -240,13 +240,9 @@ locals {
   # to the origin.
   edge_v2_path_match = "http.request.uri.path eq \"/v2\" or starts_with(http.request.uri.path, \"/v2/\")"
 
-  # A component read with a credential goes to the origin: an unpublished
-  # component answers its owner alone, and `owner=me` lists the caller's own.
-  # Every other /v2 route marks public only a response that is the same for
-  # every caller, so the edge serves it whatever credential a request carries.
-  # The same truncation rule as edge_cache_plain_request: a truncated header
-  # list counts as carrying a credential.
-  edge_v2_component_keyed = "starts_with(http.request.uri.path, \"/v2/components\") and (http.request.headers.truncated or any(lower(http.request.headers.names[*])[*] in {\"authorization\" \"x-api-key\"}))"
+  # A private or withdrawn drawing must disappear from historical pages too.
+  # Bypass shared storage until every change of visibility has a verified purge.
+  edge_v2_components = "starts_with(http.request.uri.path, \"/v2/components\")"
 }
 
 # Makes the website's dataset files, dataset manifests, derived frames' files
@@ -328,8 +324,8 @@ resource "cloudflare_ruleset" "cache" {
     var.edge_v2_cache_enabled ? [
       {
         ref         = "v2_public_reads"
-        description = "Cache /v2 GET responses as the API's Cache-Control says, except component reads with a credential and any 302."
-        expression  = "${local.edge_cache_get} and (${local.edge_v2_path_match}) and not (${local.edge_v2_component_keyed})"
+        description = "Cache /v2 GET responses as the API's Cache-Control says, except components, pages, and redirects."
+        expression  = "${local.edge_cache_get} and (${local.edge_v2_path_match}) and not (${local.edge_v2_components})"
         action      = "set_cache_settings"
         action_parameters = {
           cache = true
@@ -345,6 +341,17 @@ resource "cloudflare_ruleset" "cache" {
           browser_ttl = {
             mode = "respect_origin"
           }
+        }
+      },
+    ] : [],
+    var.edge_v2_cache_enabled ? [
+      {
+        ref         = "v2_components_bypass"
+        description = "Read components and pages at the origin on every request."
+        expression  = local.edge_v2_components
+        action      = "set_cache_settings"
+        action_parameters = {
+          cache = false
         }
       },
   ] : [])
