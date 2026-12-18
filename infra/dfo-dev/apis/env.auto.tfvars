@@ -81,10 +81,11 @@ datasets_analysis_refuse_unmigrated_recipes = true
 # generation.
 datasets_reference_gate_accepts_uri = "gs://dev-fin-observatory-datasets-pinned/reference-gate/accepts-20261202T074303Z.txt#1796197553736488"
 
-# The search query parser service (parser_service.tf). The image is built from
-# search-ft's deploy/serve/Dockerfile and must be pushed before apply. model is
-# the id that image's /health reports.
+# The search query parser service (parser_service.tf). With no image this
+# declares only the search-parser Artifact Registry repository. Once an image
+# built from search-ft's deploy/serve/Dockerfile is pushed there, set image to
+# its digest path and apply again to create the service (README "Search query
+# parser"). model is the id that image's /health reports.
 parser_service = {
-  image = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve:exp9-D-all-Q8_0"
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }

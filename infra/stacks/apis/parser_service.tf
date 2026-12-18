@@ -10,14 +10,19 @@
 # lifecycle.ignore_changes. No repository deploys this image, so Terraform
 # owns it here and an image change rolls the service on apply.
 #
-# Gated on var.parser_service: null, the default, declares nothing here and
-# leaves SEARCH_PARSER_SERVICE_URL unset on the apis service, which then reads
-# every raw_text query with the Gemini fallback.
+# Gated on var.parser_service in two steps, since the service's first
+# revision needs an image and the image needs the repository. Null, the
+# default, declares nothing here and leaves SEARCH_PARSER_SERVICE_URL unset on
+# the apis service, which then reads every raw_text query with the Gemini
+# fallback. Set with image null, it declares only the search-parser Artifact
+# Registry repository. Set with an image pushed there, it declares the
+# service, its account and the apis invoker grant. README "Search query
+# parser" gives the bring-up order.
 
 variable "parser_service" {
-  description = "The search query parser service. image is the full Artifact Registry path of a search-ft deploy/serve image and must exist before apply because Terraform creates the first revision from it. model is the model pair id the image serves, as its /health reply reports it, set on the apis service as SEARCH_PARSER_SERVICE_MODEL. timeout_s is the apis client's limit on one parse call (SEARCH_PARSER_SERVICE_TIMEOUT_S), kept short so a failed call still leaves time for the Gemini fallback. Null declares no service."
+  description = "The search query parser service. Set, it declares the search-parser Artifact Registry repository. image is the full path of a search-ft deploy/serve image pushed to that repository, pinned by digest; it must exist before apply because Terraform creates the first revision from it, and null declares the repository alone. model is the model pair id the image serves, as its /health reply reports it, set on the apis service as SEARCH_PARSER_SERVICE_MODEL. timeout_s is the apis client's limit on one parse call (SEARCH_PARSER_SERVICE_TIMEOUT_S), kept short so a failed call still leaves time for the Gemini fallback. Null declares no service."
   type = object({
-    image     = string
+    image     = optional(string)
     model     = string
     timeout_s = optional(number, 2)
   })
@@ -30,7 +35,8 @@ variable "parser_service" {
 }
 
 locals {
-  parser_service_enabled = var.parser_service != null
+  parser_repository_enabled = var.parser_service != null
+  parser_service_enabled    = local.parser_repository_enabled ? var.parser_service.image != null : false
 
   # Merged into module.apis_service's env_vars (main.tf).
   parser_service_env = local.parser_service_enabled ? {
@@ -38,6 +44,40 @@ locals {
     SEARCH_PARSER_SERVICE_MODEL     = var.parser_service.model
     SEARCH_PARSER_SERVICE_TIMEOUT_S = tostring(var.parser_service.timeout_s)
   } : {}
+}
+
+# The parser images, pushed by hand from search-ft (README "Search query
+# parser"). The cleanup policy matches dc_workshop.tf's repository: a keep
+# rule wins over a delete rule, so the ten newest images survive for a
+# rollback whatever their age. The Cloud Run service agent reads images from
+# a repository in its own project with no grant.
+resource "google_artifact_registry_repository" "parser" {
+  count = local.parser_repository_enabled ? 1 : 0
+
+  project       = var.project_id
+  location      = var.region
+  repository_id = "search-parser"
+  format        = "DOCKER"
+  description   = "Images of the search query parser service, built from search-ft's deploy/serve/Dockerfile"
+
+  cleanup_policy_dry_run = false
+
+  cleanup_policies {
+    id     = "keep-recent"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 10
+    }
+  }
+
+  cleanup_policies {
+    id     = "delete-stale"
+    action = "DELETE"
+    condition {
+      older_than = "2592000s"
+      tag_state  = "TAGGED"
+    }
+  }
 }
 
 # Runs no Google API calls and reads no secret or bucket, so it holds no role.
@@ -127,6 +167,11 @@ resource "google_cloud_run_v2_service_iam_member" "parser_invoker_apis" {
   name     = google_cloud_run_v2_service.parser[0].name
   role     = "roles/run.invoker"
   member   = "serviceAccount:${module.apis_service.runtime_service_account_email}"
+}
+
+output "parser_repository" {
+  description = "Docker path of the search-parser Artifact Registry repository, the push target for parser images. Null when var.parser_service is null."
+  value       = one([for r in google_artifact_registry_repository.parser : "${r.location}-docker.pkg.dev/${r.project}/${r.repository_id}"])
 }
 
 output "parser_service_url" {
