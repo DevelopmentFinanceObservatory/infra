@@ -414,8 +414,8 @@ resource "google_cloud_scheduler_job" "graph_release" {
 # when the gate finds a deterministic fault and keeps the previous release
 # serving, and `graph_release_unavailable` when a dependency (the mixer,
 # SDMX, the bucket or the Admin API) could not answer. A gate finding and an
-# unavailable dependency both exit 0, so these log metrics are their only
-# alert. `graph_release_catalogue_trigger_failed` is logged at WARNING when
+# unavailable dependency both exit 0, so these log metrics are their
+# alert, with the no-progress policy behind them after 6 hours. `graph_release_catalogue_trigger_failed` is logged at WARNING when
 # the call that starts the search catalogue job after a publish fails. The
 # job still reports the release as published and exits 0, so this metric is
 # the only alert, and the catalogue stays on the previous release until the
@@ -869,7 +869,8 @@ resource "google_monitoring_alert_policy" "graph_release_heartbeat" {
 # The backstop for a job that ticks without progress, whatever the reason. A
 # slow build, an import or one retry clears well inside 6 hours. A gate
 # finding or an outage that lasts past 6 hours opens this incident beside its
-# own. A deliberate hold opens it too, so a forgotten one is reported daily.
+# own. A hold on a release older than the newest inputs opens it too. The
+# incident repeats daily until auto-close ends it at 7 days, the API maximum.
 resource "google_monitoring_alert_policy" "graph_release_no_progress" {
   project      = var.project_id
   display_name = "Graph release not up to date for 6 hours"
@@ -894,7 +895,7 @@ resource "google_monitoring_alert_policy" "graph_release_no_progress" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "No tick of the graph release job has ended `inputs_built`, `published` or `release_unchanged` for 6 hours, so serving stays on an older release. Read `outcome` on the job's latest `graph_release_heartbeat` line: `held` is an operator's hold, `gate_failed` or `inputs_failed` is a gate finding, and `import_not_successful` or `ingestion_lock_held` is a Data Commons import that failed or never finished. `deploy/graph-release.md` in dfo-apis covers each."
+    content   = "No tick of the graph release job has ended `inputs_built`, `published` or `release_unchanged` for 6 hours, so serving may be on an older release. Read `outcome` on the job's latest `graph_release_heartbeat` lines. `held`: an operator's hold. `gate_failed` or `inputs_failed`: a gate finding, detailed on the `graph_release_gate_failed` line. `unavailable` or `unavailable_backoff`: a dependency could not answer. `import_not_successful` or `ingestion_lock_held`: a Data Commons import that failed, never finished or still holds its lock. `serving_revision_before_import`: the Data Commons service has no revision newer than the import. `lease_held` or no line: builds that never finish. `deploy/graph-release.md` in dfo-apis describes the gate and the hold commands."
   }
 
   notification_channels = local.alert_notification_channels
