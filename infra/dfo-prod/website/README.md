@@ -139,3 +139,9 @@ gcloud storage cat gs://dfo-prod-docs-corpus-prod-fin-observatory/versions/<vers
 ## Visitor token signing
 
 Publish the private P-256 JWK with its `kid` out of band to `dfo-prod-token-signing-key`. Set `token_signing_key_version` to its numeric version only after the API accepts the matching public key. Only the website runtime gets the signing key. The issuer is `https://dfo-prod.tokens.developmentfinance.org` and the audience is `api.developmentfinance.org`. Keep the versions needed by revisions within the rollback window. Setting a signing version supplies the signer configuration without opening visitor token routes.
+
+## Step 6 website rollout
+
+Use `website_v2` to configure the gateway and each consumer separately. All switches default to off. Pin `token_signing_key_version` before enabling visitor tokens. Guest registration uses the existing Turnstile keys and caller HMAC, with `guest_issue_daily_max` defaulting to five per address per UTC day. Enable component account operations after the API grants the website workload `component_accounts`. Enable Studio and Library component writes after tokens and the account operations are serving.
+
+Use `v1_route_notices` for notices by route group. Give each notice a UTC `deprecated_at` and an optional `sunset_at`. An empty map sends no headers. Keep `v1_route_retirements` empty until the matching release passes the traffic, notice and destination checks for each group. Terraform reconciles these values with the other service settings.
