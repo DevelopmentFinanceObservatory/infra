@@ -3,6 +3,11 @@ variable "project_id" {
   type        = string
 }
 
+variable "namespace" {
+  description = "Prefix for this environment's resource names, such as dfo-prod."
+  type        = string
+}
+
 variable "region" {
   description = "Default GCP region for regional resources."
   type        = string

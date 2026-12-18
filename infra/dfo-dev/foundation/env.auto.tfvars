@@ -29,7 +29,7 @@ state_bucket                   = "tf-state-dfo-dev-dev-fin-observatory"
 # since its operators hold their roles by hand or through owner. The ai stack
 # reads its token readers from dfo-dev-ai-principals, and the apis stack its
 # invokers from dfo-dev-apis-principals.
-principals_secret_stacks = ["foundation", "apis", "ai"]
+principals_secret_stacks = ["foundation", "apis", "ai", "pipelines"]
 # Dev's plan.yml runs on pull_request, whose ref is refs/pull/<n>/merge, so the
 # planner's binding stays repo-scoped. The applier binds to the `dev`
 # environment on refs/heads/dev, which apply-stack.yml declares for dfo-dev.

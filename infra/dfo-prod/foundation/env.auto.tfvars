@@ -27,7 +27,7 @@ billing_export_dataset_id = "billing_export"
 # dfo-prod-apis-principals, the ai stack reads its token readers from
 # dfo-prod-ai-principals, and the telemetry stack, prod only, reads its readers
 # and alert recipients from dfo-prod-telemetry-principals.
-principals_secret_stacks = ["foundation", "apis", "ai", "telemetry"]
+principals_secret_stacks = ["foundation", "apis", "ai", "telemetry", "pipelines"]
 
 # plan-prod.yml's plan job runs PR code in a run dispatched on main, whose ref
 # is refs/heads/main, the applier's ref. The planner binds to the `plan`

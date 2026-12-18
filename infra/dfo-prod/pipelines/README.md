@@ -15,4 +15,8 @@ gcloud iam service-accounts keys create "$key" \
   --project=prod-fin-observatory
 ```
 
-Store the output of `base64 < "$key"` as a secret environment variable in Dagster+, then `rm "$key"`. To rotate, mint a new key, update the variable, and delete the old key with `gcloud iam service-accounts keys delete`.
+Store the output of `base64 < "$key"` as a secret environment variable in Dagster+, then `rm "$key"`. To rotate, mint a new key and update the variable, disable the old key with `gcloud iam service-accounts keys disable`, and delete it with `gcloud iam service-accounts keys delete` once a run succeeds on the new key. Until then, `keys enable` restores the old one.
+
+## Principals secret
+
+The stack reads `dfo-prod-pipelines-principals`, which `scripts/bootstrap-principals.sh` writes. Nobody impersonates the account in prod, so its `runtime_impersonators` object is empty. `infra/dfo-dev/pipelines/README.md` describes the object.
