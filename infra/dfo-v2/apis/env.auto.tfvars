@@ -41,3 +41,11 @@ graph_reader_formats                        = { release = 6, catalogue = 8 }
 graph_release_withhold_datasets             = ["IATI"]
 datasets_recipe_write_fence                 = true
 datasets_analysis_refuse_unmigrated_recipes = true
+
+# The search query parser service (parser_service.tf): dev's exp9 image, copied
+# by digest into this project's repository. README "Search query parser" gives
+# the bring-up order.
+parser_service = {
+  image = "northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/search-parser/parser-serve@sha256:9aad2a5ef92e7d369d226137f1835836d592c234c8c0bb8f61425a2d1f5f37a0"
+  model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
+}
