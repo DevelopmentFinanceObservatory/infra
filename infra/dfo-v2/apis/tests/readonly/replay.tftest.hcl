@@ -1,3 +1,8 @@
+# Read from env.auto.tfvars and any -var-file the run passes.
+variable "v2_settings" {
+  type = map(string)
+}
+
 mock_provider "google" {
   mock_data "google_project" {
     defaults = { number = "950587840944" }
@@ -79,7 +84,7 @@ override_resource {
 run "readonly" {
   command = plan
   assert {
-    condition     = var.use_dev_mixer && !var.v2_answer_memo && !var.allow_unauthenticated
+    condition     = var.use_dev_mixer && !local.v2_on.DFO_V2_ANSWER_MEMO && !var.allow_unauthenticated
     error_message = "The replay must start private with the dev mixer enabled and memo disabled."
   }
 }
@@ -87,7 +92,7 @@ run "readonly" {
 run "readonly_memo" {
   command = plan
   variables {
-    v2_answer_memo = true
+    v2_settings = merge(var.v2_settings, { DFO_V2_ANSWER_MEMO = "true" })
   }
 }
 
@@ -180,7 +185,7 @@ run "reject_drain_with_memo" {
   variables {
     replay_drained                = true
     datasets_worker_min_instances = 0
-    v2_answer_memo                = true
+    v2_settings                   = merge(var.v2_settings, { DFO_V2_ANSWER_MEMO = "true" })
   }
   expect_failures = [var.replay_drained]
 }

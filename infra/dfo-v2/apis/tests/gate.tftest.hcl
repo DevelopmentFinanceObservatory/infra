@@ -1,3 +1,8 @@
+# Read from env.auto.tfvars and any -var-file the run passes.
+variable "v2_settings" {
+  type = map(string)
+}
+
 mock_provider "google" {
   mock_data "google_project" {
     defaults = { number = "950587840944" }
@@ -49,7 +54,7 @@ run "bootstrap" {
     error_message = "Bootstrap and post-sample cleanup must run without render-ahead."
   }
   assert {
-    condition     = !var.allow_unauthenticated && var.search_measurement && !var.v2_answer_memo && var.graph_release_serving && google_cloud_run_v2_service.datasets_worker.name == "dfo-v2-datasets-worker" && module.apis_service.service_name == "dfo-v2-apis"
+    condition     = !var.allow_unauthenticated && var.search_measurement && !local.v2_on.DFO_V2_ANSWER_MEMO && var.graph_release_serving && google_cloud_run_v2_service.datasets_worker.name == "dfo-v2-datasets-worker" && module.apis_service.service_name == "dfo-v2-apis"
     error_message = "Bootstrap needs the private API, worker and metrics with memo reads disabled."
   }
 }
@@ -60,7 +65,7 @@ run "measurement" {
     datasets_maintenance_bootstrap_image = "example.invalid/apis:deployed"
     graph_release_enabled                = true
     search_catalogue_tick                = false
-    v2_answer_memo                       = true
+    v2_settings                          = merge(var.v2_settings, { DFO_V2_ANSWER_MEMO = "true" })
   }
   assert {
     condition     = !google_cloud_scheduler_job.graph_release.paused && !google_cloud_scheduler_job.origin_catalogue.paused && length(google_cloud_scheduler_job.search_catalogue) == 0 && alltrue([for job in google_cloud_scheduler_job.datasets_maintenance : !job.paused])
@@ -75,9 +80,9 @@ run "measurement" {
 run "reject_early_enablement" {
   command = plan
   variables {
-    v2_answer_memo = true
+    v2_settings = merge(var.v2_settings, { DFO_V2_ANSWER_MEMO = "true" })
   }
-  expect_failures = [var.v2_answer_memo]
+  expect_failures = [var.v2_settings]
 }
 
 run "reject_outside_isolated_project" {
@@ -85,7 +90,7 @@ run "reject_outside_isolated_project" {
   variables {
     project_id            = "another-project"
     graph_release_enabled = true
-    v2_answer_memo        = true
+    v2_settings           = merge(var.v2_settings, { DFO_V2_ANSWER_MEMO = "true" })
   }
-  expect_failures = [var.v2_answer_memo]
+  expect_failures = [var.v2_settings]
 }

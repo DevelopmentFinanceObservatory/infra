@@ -59,14 +59,14 @@ resource "google_secret_manager_secret" "datasets_edge_purge" {
 }
 
 resource "google_service_account" "datasets_takedown" {
-  count        = var.takedown_components ? 1 : 0
+  count        = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? 1 : 0
   project      = var.project_id
   account_id   = "${var.namespace}-datasets-takedown"
   display_name = "Datasets and component takedown Job"
 }
 
 resource "google_secret_manager_secret_iam_member" "datasets_edge_purge" {
-  count     = var.takedown_components && var.namespace == "dfo-prod" ? 1 : 0
+  count     = local.v2_on.DFO_TAKEDOWN_COMPONENTS && var.namespace == "dfo-prod" ? 1 : 0
   secret_id = google_secret_manager_secret.datasets_edge_purge[0].secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = google_service_account.datasets_takedown[0].member
@@ -75,7 +75,7 @@ resource "google_secret_manager_secret_iam_member" "datasets_edge_purge" {
 # Replacing an existing object with a tombstone needs both create and delete.
 # Grant only the four object permissions, on the two Datasets buckets.
 resource "google_project_iam_custom_role" "datasets_takedown_objects" {
-  count       = var.takedown_components ? 1 : 0
+  count       = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? 1 : 0
   project     = var.project_id
   role_id     = "datasetsTakedownObjects"
   title       = "Datasets takedown objects"
@@ -83,28 +83,28 @@ resource "google_project_iam_custom_role" "datasets_takedown_objects" {
 }
 
 resource "google_storage_bucket_iam_member" "datasets_takedown_objects" {
-  for_each = var.takedown_components ? toset([var.datasets_working_bucket_name, var.datasets_pinned_bucket_name]) : toset([])
+  for_each = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? toset([var.datasets_working_bucket_name, var.datasets_pinned_bucket_name]) : toset([])
   bucket   = each.value
   role     = google_project_iam_custom_role.datasets_takedown_objects[0].id
   member   = google_service_account.datasets_takedown[0].member
 }
 
 resource "google_project_iam_member" "datasets_takedown_sql_client" {
-  count   = var.takedown_components ? 1 : 0
+  count   = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? 1 : 0
   project = var.project_id
   role    = "roles/cloudsql.client"
   member  = google_service_account.datasets_takedown[0].member
 }
 
 resource "google_project_iam_member" "datasets_takedown_sql_login" {
-  count   = var.takedown_components ? 1 : 0
+  count   = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? 1 : 0
   project = var.project_id
   role    = google_project_iam_custom_role.cloudsql_login_only.id
   member  = google_service_account.datasets_takedown[0].member
 }
 
 resource "google_sql_user" "datasets_takedown" {
-  count          = var.takedown_components ? 1 : 0
+  count          = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? 1 : 0
   name           = trimsuffix(google_service_account.datasets_takedown[0].email, ".gserviceaccount.com")
   instance       = var.platform_postgres_instance_name
   type           = "CLOUD_IAM_SERVICE_ACCOUNT"
@@ -114,7 +114,7 @@ resource "google_sql_user" "datasets_takedown" {
 }
 
 resource "google_cloud_run_v2_job" "datasets_takedown" {
-  count    = var.takedown_components ? 1 : 0
+  count    = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? 1 : 0
   name     = "${var.namespace}-datasets-takedown"
   location = var.region
   project  = var.project_id
@@ -131,6 +131,14 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
         image   = var.datasets_takedown_image
         command = ["datasets-maintenance"]
 
+        # Every v2 setting and the principal group, identical to the API service's.
+        dynamic "env" {
+          for_each = local.v2_container_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
         dynamic "env" {
           for_each = merge({
             DATASETS_ARTIFACT_BUCKET_WORKING            = var.datasets_working_bucket_name
@@ -139,7 +147,6 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
             DATASET_STORE_RUNTIME_DB_USER               = google_sql_user.datasets_takedown[0].name
             PRESENTATION_STORE_INSTANCE_CONNECTION_NAME = var.platform_postgres_connection_name
             PRESENTATION_STORE_RUNTIME_DB_USER          = google_sql_user.datasets_takedown[0].name
-            DFO_TAKEDOWN_COMPONENTS                     = "true"
             DFO_EDGE_PURGE_DATASET_FILES                = tostring(var.namespace == "dfo-prod")
             }, var.namespace == "dfo-prod" ? {
             CLOUDFLARE_ZONE_ID = var.datasets_edge_purge_zone_id
@@ -184,7 +191,7 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
 }
 
 resource "google_cloud_run_v2_job_iam_member" "datasets_takedown_operator" {
-  for_each = var.takedown_components ? var.datasets_takedown_operators : toset([])
+  for_each = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? var.datasets_takedown_operators : toset([])
   project  = var.project_id
   location = var.region
   name     = google_cloud_run_v2_job.datasets_takedown[0].name

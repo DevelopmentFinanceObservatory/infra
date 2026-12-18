@@ -54,6 +54,14 @@ resource "google_cloud_run_v2_job" "datasets_migrate" {
         command = ["python"]
         args    = ["-m", "dataset_store.migrate", "up"]
 
+        # Every v2 setting and the principal group, identical to the API service's.
+        dynamic "env" {
+          for_each = local.v2_container_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
         # Plain TCP straight to the PSC endpoint address, deliberately without
         # DATASET_STORE_INSTANCE_CONNECTION_NAME. Setting it would route the
         # connection through the Cloud SQL Python Connector instead, which

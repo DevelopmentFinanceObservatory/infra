@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Two checks on the apis v2 settings.
+#
+# Overlay keys, with no terraform needed: every tfvars file under
+# infra/dfo-*/apis that sets v2_settings names exactly the keys of
+# dfo-v2/apis/env.auto.tfvars, so an overlay that restates the map cannot drop
+# a key added later.
+#
+# Container parity, with terraform: every Cloud Run container in the apis
+# stack that runs the application image carries the stack's v2_container_env
+# output (the whole v2_settings map and the principal group) whole: each key
+# present, each value equal to the output's. In a plan whose principal source
+# is account, every container must also carry a non-empty
+# DATASETS_SERVICE_TOKEN_AUDIENCE. It plans each apis root with mocked providers
+# (tests/settings in dfo-dev, dfo-prod and dfo-v2, where dfo-v2 adds an
+# account-mode run) and reads every
+# google_cloud_run_v2_service and google_cloud_run_v2_job from the plan, so a
+# new Job is covered without being named here. The dfo-v2 root also plans the
+# Step 6 runs with step6.tfvars, so the takedown Job and the values that
+# overlay turns on are covered too.
+#
+# The search query parser service runs another repository's image and is the
+# one container left out (EXCLUDED below).
+#
+# It prints how many containers each plan covered and fails when a plan
+# covers none or no plan renders the map. A run that expects a validation
+# failure renders no map and is not counted. Init downloads the google
+# provider, so set TF_PLUGIN_CACHE_DIR to reuse one.
+#
+# checks.yml runs it on every pull request through scripts/run-tests.sh,
+# where no terraform is on PATH: the overlay check runs and the container
+# check is skipped. To run it by hand:
+#   scripts/apis-settings-parity.test.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+EXCLUDED='["google_cloud_run_v2_service.parser"]'
+
+# The keys of the v2_settings block in one tfvars file, sorted, one per line.
+map_keys() {
+    awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 } inside { print $1 }' "$1" | sort
+}
+
+base="$ROOT/infra/dfo-v2/apis/env.auto.tfvars"
+base_keys="$(map_keys "$base")"
+[ -n "$base_keys" ] || { echo "FAIL: no v2_settings keys in ${base#"$ROOT"/}"; exit 1; }
+overlays=0
+overlay_failed=0
+for f in "$ROOT"/infra/dfo-*/apis/*.tfvars; do
+    grep -q '^v2_settings = {' "$f" || continue
+    overlays=$((overlays + 1))
+    if [ "$(map_keys "$f")" != "$base_keys" ]; then
+        echo "FAIL: ${f#"$ROOT"/} names other v2_settings keys than ${base#"$ROOT"/}:"
+        diff <(echo "$base_keys") <(map_keys "$f") || true
+        overlay_failed=1
+    fi
+done
+echo "overlay keys: checked $overlays files against $(echo "$base_keys" | wc -l | tr -d ' ') keys"
+[ "$overlays" -gt 0 ] || { echo "FAIL: no tfvars file sets v2_settings"; exit 1; }
+[ "$overlay_failed" -eq 0 ] || exit 1
+
+if ! command -v terraform >/dev/null; then
+    echo "skip apis settings parity: terraform not on PATH"
+    exit 0
+fi
+
+# Reads `terraform test -json -verbose` output on stdin. Prints one line per
+# plan and exits non-zero on any mismatch or on a plan with no containers.
+check='
+  [inputs | select(.type == "test_plan") | .test_plan
+   | select(.output_changes.v2_container_env != null)
+   | .output_changes.v2_container_env.after as $want
+   | [.resource_changes[]
+      | select(.mode == "managed" and .change.after != null)
+      | select(.type == "google_cloud_run_v2_service" or .type == "google_cloud_run_v2_job")
+      | select(.address | sub("\\[[^]]*\\]$"; "") as $a | $excluded | index($a) | not)
+      | .address as $address
+      | (.change.after.template[0] | (.template[0] // .)).containers[]
+      | {address: $address,
+         env: ([.env[]? | {key: .name, value: .value}] | from_entries)}
+      | .env as $env
+      | .wrong = [($want | keys[] | select($env[.] != $want[.])),
+                  (if $want.DATASETS_PRINCIPAL_SOURCE == "account"
+                      and (($env.DATASETS_SERVICE_TOKEN_AUDIENCE // "") == "")
+                   then "DATASETS_SERVICE_TOKEN_AUDIENCE empty in account mode" else empty end)]
+     ] as $containers
+   | {count: ($containers | length), source: $want.DATASETS_PRINCIPAL_SOURCE,
+      wrong: [$containers[] | select(.wrong | length > 0) | "\(.address): \(.wrong | join(", "))"]}]
+  | (.[] | "covered \(.count) containers (\(.source) authority)" + (if (.wrong | length) > 0 then "; mismatched " + (.wrong | join("; ")) else "" end)),
+    (if length == 0 or any(.[]; .count == 0 or (.wrong | length) > 0)
+     then error("v2 settings differ between apis containers, or a plan covered no containers")
+     else empty end)
+'
+
+failed=0
+run() {
+    local dir="$1"
+    shift
+    echo "== ${dir#"$ROOT"/} $*"
+    (
+        cd "$dir"
+        [ -d .terraform ] || terraform init -backend=false -lockfile=readonly -input=false -no-color >/dev/null
+        terraform test -json -verbose "$@" | jq -rn --argjson excluded "$EXCLUDED" "$check"
+    ) || { echo "FAIL: ${dir#"$ROOT"/} $*"; failed=1; }
+}
+
+run "$ROOT/infra/dfo-dev/apis" -test-directory=tests/settings
+run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/settings
+run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings
+run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/step6 -var-file=step6.tfvars
+
+exit "$failed"

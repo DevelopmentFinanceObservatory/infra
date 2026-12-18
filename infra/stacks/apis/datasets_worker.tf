@@ -431,8 +431,9 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         }
       }
 
+      # Every v2 setting and the principal group, identical to the API service's.
       dynamic "env" {
-        for_each = local.v2_component_write_env
+        for_each = local.v2_container_env
         content {
           name  = env.key
           value = env.value

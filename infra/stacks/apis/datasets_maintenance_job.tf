@@ -183,8 +183,17 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
           }
         }
 
+        # Every v2 setting and the principal group, identical to the API service's.
         dynamic "env" {
-          for_each = local.v2_component_maintenance_env
+          for_each = local.v2_container_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = local.maintenance_edge_purge_env
           content {
             name  = env.key
             value = env.value

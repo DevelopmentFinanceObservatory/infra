@@ -28,7 +28,7 @@ variables {
 run "drain" {
   command = plan
   assert {
-    condition     = var.replay_drained && var.use_dev_mixer && !var.v2_answer_memo
+    condition     = var.replay_drained && var.use_dev_mixer && !local.v2_on.DFO_V2_ANSWER_MEMO
     error_message = "Drain must leave the memo off and preserve the replay endpoints."
   }
 }

@@ -230,6 +230,14 @@ resource "google_cloud_run_v2_job" "graph_release" {
         command = ["python"]
         args    = ["-m", "dfo_data_tools.release.jobs.job"]
 
+        # Every v2 setting and the principal group, identical to the API service's.
+        dynamic "env" {
+          for_each = local.v2_container_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
         dynamic "env" {
           for_each = var.graph_publish_documents ? {
             ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED = tostring(local.document_un_enabled)

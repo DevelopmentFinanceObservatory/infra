@@ -399,6 +399,36 @@ variable "warm_before_ready" {
   }
 }
 
+variable "apis_cpu" {
+  description = "vCPU limit of each API instance. The inline build slots follow it: one per vCPU, with one kept for signed-in callers from two vCPUs up."
+  type        = string
+  default     = "1"
+}
+
+variable "apis_memory" {
+  description = "Memory limit of each API instance. A graph release swap holds the old and new release in memory at once, so the limit covers that peak."
+  type        = string
+  default     = "4Gi"
+}
+
+variable "apis_cpu_always_allocated" {
+  description = "Keep the API's CPU allocated between requests, so a build that runs after its 202 keeps full CPU. warm_before_ready keeps it allocated as well."
+  type        = bool
+  default     = false
+}
+
+variable "apis_max_request_concurrency" {
+  description = "Most requests one API instance serves at once. Null leaves Cloud Run's default of 80."
+  type        = number
+  default     = null
+}
+
+variable "apis_liveness_probe" {
+  description = "Restart an API instance whose GET /livez fails three checks in a row, 10 seconds apart. Turn on only for an image that serves /livez."
+  type        = bool
+  default     = false
+}
+
 variable "graph_bound_reads" {
   description = "Default foreground Search graph reads to 2.5 seconds after admission when the caller provides no explicit deadline. The request deadline always applies."
   type        = bool
@@ -419,18 +449,4 @@ variable "search_stream_accepted" {
   description = "Send accepted before generation refresh on Search streams."
   type        = bool
   default     = false
-}
-
-variable "v2_answer_memo" {
-  description = "Enable shared Search readings and answers for the isolated v2 measurement."
-  type        = bool
-  default     = false
-
-  validation {
-    condition = !var.v2_answer_memo || (
-      var.project_id == "v2-fin-observatory" && !var.allow_unauthenticated &&
-      var.search_measurement && (var.graph_release_enabled || var.use_dev_mixer) && var.graph_release_coverage && var.graph_release_origin
-    )
-    error_message = "The Step 1 memo requires a private v2 API with request metrics, published serving views and either an active release builder or the read-only dev mixer."
-  }
 }

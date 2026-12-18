@@ -83,6 +83,8 @@ resource "google_cloud_run_v2_service" "this" {
     # stays a plain number so its validation block can bound it.
     timeout = "${var.timeout_seconds}s"
 
+    max_instance_request_concurrency = var.max_request_concurrency
+
     dynamic "volumes" {
       for_each = var.secret_file_mounts
       content {
@@ -167,6 +169,19 @@ resource "google_cloud_run_v2_service" "this" {
         dynamic "tcp_socket" {
           for_each = var.startup_http_probe == null ? [true] : []
           content {}
+        }
+      }
+
+      dynamic "liveness_probe" {
+        for_each = var.liveness_http_probe != null ? [var.liveness_http_probe] : []
+        content {
+          period_seconds    = liveness_probe.value.period_seconds
+          timeout_seconds   = liveness_probe.value.timeout_seconds
+          failure_threshold = liveness_probe.value.failure_threshold
+
+          http_get {
+            path = liveness_probe.value.path
+          }
         }
       }
     }

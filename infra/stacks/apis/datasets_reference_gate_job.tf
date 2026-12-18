@@ -137,6 +137,14 @@ resource "google_cloud_run_v2_job" "datasets_reference_gate" {
         command = ["datasets-maintenance"]
         args    = ["reference-gate"]
 
+        # Every v2 setting and the principal group, identical to the API service's.
+        dynamic "env" {
+          for_each = local.v2_container_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
         # The task reads every unswept recipe body at once, as the sweep
         # does on the maintenance Job.
         resources {

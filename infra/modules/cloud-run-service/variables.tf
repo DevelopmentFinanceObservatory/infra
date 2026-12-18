@@ -133,6 +133,28 @@ variable "startup_http_probe" {
   default = null
 }
 
+variable "liveness_http_probe" {
+  description = "An HTTP liveness probe: Cloud Run restarts an instance once `path` fails `failure_threshold` checks in a row. Null (the default) sets no liveness probe."
+  type = object({
+    path              = string
+    period_seconds    = number
+    timeout_seconds   = number
+    failure_threshold = number
+  })
+  default = null
+}
+
+variable "max_request_concurrency" {
+  description = "Most requests one instance serves at once. Null (the default) leaves Cloud Run's own default of 80."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.max_request_concurrency == null || (var.max_request_concurrency >= 1 && var.max_request_concurrency <= 1000)
+    error_message = "max_request_concurrency must be between 1 and 1000, Cloud Run's own bounds."
+  }
+}
+
 variable "timeout_seconds" {
   description = "Maximum time, in seconds, a request may run before Cloud Run cancels it. Raising it lets slow requests finish but holds the serving instance, and its billed resources, occupied for longer."
   type        = number
