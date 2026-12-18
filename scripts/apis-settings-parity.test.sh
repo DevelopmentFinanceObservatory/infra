@@ -16,8 +16,9 @@
 # account-mode run) and reads every
 # google_cloud_run_v2_service and google_cloud_run_v2_job from the plan, so a
 # new Job is covered without being named here. The dfo-v2 root also plans the
-# Step 6 runs with step6.tfvars, so the takedown Job and the values that
-# overlay turns on are covered too.
+# Step 6 runs with step6.tfvars, and the dfo-prod root plans v2-on.tfvars
+# with stand-in owner values (tests/v2on), so the takedown Job and the values
+# those overlays turn on are covered too.
 #
 # The search query parser service runs another repository's image and is the
 # one container left out (EXCLUDED below).
@@ -108,5 +109,28 @@ run "$ROOT/infra/dfo-dev/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/step6 -var-file=step6.tfvars
+run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
+
+# dfo-prod/apis/v2-on.tfvars holds placeholders for the values only the owner
+# supplies. Planned as committed, each one must fail its own validation.
+echo "== infra/dfo-prod/apis v2-on.tfvars placeholders"
+(
+    cd "$ROOT/infra/dfo-prod/apis"
+    out="$(terraform test -test-directory=tests/settings -var-file=v2-on.tfvars -no-color 2>&1)" && {
+        echo "FAIL: v2-on.tfvars passed validation with its placeholders"
+        exit 1
+    }
+    missing=0
+    for v in token_verify_keys_version datasets_service_token_audience datasets_takedown_image \
+        datasets_takedown_operators datasets_edge_purge_token_version datasets_edge_purge_zone_id; do
+        line="$(grep -n "^$v " v2-on.tfvars | cut -d: -f1)"
+        if [ -z "$line" ] || ! grep -q "on v2-on.tfvars line $line:" <<<"$out"; then
+            echo "FAIL: no validation failure for $v"
+            missing=1
+        fi
+    done
+    [ "$missing" -eq 0 ] && echo "refused all 6 placeholders"
+    exit "$missing"
+) || failed=1
 
 exit "$failed"

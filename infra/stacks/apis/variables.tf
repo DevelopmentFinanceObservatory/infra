@@ -400,15 +400,28 @@ variable "warm_before_ready" {
 }
 
 variable "apis_cpu" {
-  description = "vCPU limit of each API instance. The inline build slots follow it: one per vCPU, with one kept for signed-in callers from two vCPUs up."
+  description = "vCPU limit of each API instance. Cloud Run allows at most 4 GiB of memory on one vCPU and 8 GiB on two. The inline build slots follow it: one per vCPU, with one kept for signed-in callers from two vCPUs up."
   type        = string
   default     = "1"
 }
 
 variable "apis_memory" {
-  description = "Memory limit of each API instance. A graph release swap holds the old and new release in memory at once, so the limit covers that peak."
+  description = "Memory limit of each API instance, in Mi or Gi. The coverage-backed Search and Datasets surfaces can hold the old and new index at once during a recheck, so the limit covers that peak. A graph release swap holds the old and new release in memory at once as well."
   type        = string
   default     = "4Gi"
+
+  validation {
+    condition     = can(regex("^[0-9]+(Mi|Gi)$", var.apis_memory))
+    error_message = "Give apis_memory in Mi or Gi, for example \"4Gi\"."
+  }
+
+  validation {
+    condition = var.apis_cpu != "1" || try(
+      tonumber(regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[0]) * (regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[1] == "Gi" ? 1024 : 1) <= 4096,
+      false
+    )
+    error_message = "Cloud Run allows at most 4 GiB of memory on one vCPU. Set apis_cpu to \"2\" for more."
+  }
 }
 
 variable "apis_cpu_always_allocated" {

@@ -126,3 +126,15 @@ v2_settings = {
   DFO_ADMISSION             = "modules"
   DATASETS_PRINCIPAL_SOURCE = "secret"
 }
+
+# What the v2 mounts, components, visitor tokens, account authority and
+# takedown read, all off. The owner supplies each value before the setting
+# that needs it goes on; v2-on.tfvars lists them with the settings.
+token_verify_keys_version                      = null
+datasets_service_token_audience                = null
+datasets_takedown_image                        = null
+datasets_takedown_operators                    = []
+datasets_edge_purge_token_version              = null
+datasets_edge_purge_zone_id                    = null
+datasets_recover_schedule_enabled              = false
+datasets_reconcile_slot_holds_schedule_enabled = false

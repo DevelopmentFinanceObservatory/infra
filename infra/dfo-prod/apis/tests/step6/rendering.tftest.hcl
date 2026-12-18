@@ -145,3 +145,23 @@ run "allow_mounts_with_recover" {
     error_message = "Mounting datasets and jobs with the recover schedule on must plan the recover trigger."
   }
 }
+
+run "refuse_components_without_verifier_keys" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DFO_V2_MOUNT_COMPONENTS = "true" })
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "refuse_account_authority_without_audience" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
+  }
+
+  expect_failures = [var.v2_settings]
+}
