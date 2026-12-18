@@ -130,19 +130,35 @@ resource "google_storage_managed_folder_iam_member" "runtime_ingestion_input" {
   member         = google_service_account.runtime.member
 }
 
-# readSessionUser is for the Storage Read API. The workflows roles start the
-# dcp ingestion workflow and read its definition first, and the provider has
-# no per-workflow IAM resource.
+# readSessionUser is for the Storage Read API.
 resource "google_project_iam_member" "runtime" {
   for_each = toset([
     "roles/bigquery.jobUser",
     "roles/bigquery.readSessionUser",
-    "roles/workflows.invoker",
-    "roles/workflows.viewer",
   ])
 
   project = var.project_id
   role    = each.key
+  member  = google_service_account.runtime.member
+}
+
+# dcp-tools reads the ingestion workflow's definition, then starts it. The
+# predefined Workflows roles also cancel executions and send callbacks, and the
+# provider has no per-workflow IAM resource.
+resource "google_project_iam_custom_role" "ingestion_workflow_starter" {
+  project     = var.project_id
+  role_id     = "pipelinesIngestionWorkflowStarter"
+  title       = "Pipelines ingestion workflow starter"
+  description = "workflows.workflows.get and workflows.executions.create, for starting the dcp ingestion workflow."
+  permissions = [
+    "workflows.workflows.get",
+    "workflows.executions.create",
+  ]
+}
+
+resource "google_project_iam_member" "runtime_ingestion_workflow_starter" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.ingestion_workflow_starter.id
   member  = google_service_account.runtime.member
 }
 
