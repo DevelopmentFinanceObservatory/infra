@@ -21,6 +21,8 @@ override_data {
 
 variables {
   platform_psc_service_attachment_uri = "projects/test/regions/northamerica-northeast1/serviceAttachments/test"
+  datasets_takedown_image             = "example.invalid/dfo-apis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  datasets_takedown_operators         = ["group:operators@example.invalid"]
   platform_dns_name                   = "test.northamerica-northeast1.sql.goog"
   token_verify_keys_version           = "7"
   datasets_service_token_audience     = "https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app"
@@ -49,7 +51,9 @@ run "mount_component_readers" {
     condition = (
       !contains(keys(local.v2_component_write_env), "DFO_V2_COMPONENT_WRITES") &&
       local.v2_component_maintenance_env.DFO_EDGE_PURGE_DATASET_FILES == "false" &&
-      local.v2_component_maintenance_env.DFO_TAKEDOWN_COMPONENTS == "true"
+      local.v2_component_maintenance_env.DFO_TAKEDOWN_COMPONENTS == "true" &&
+      length(google_secret_manager_secret_iam_member.datasets_edge_purge) == 0 &&
+      { for env in google_cloud_run_v2_job.datasets_takedown[0].template[0].template[0].containers[0].env : env.name => env.value }["DFO_EDGE_PURGE_DATASET_FILES"] == "false"
     )
     error_message = "The readers overlay must leave writes paused and keep the v2 takedown away from the edge."
   }

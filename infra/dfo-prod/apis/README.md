@@ -63,3 +63,9 @@ Set `datasets_service_token_audience` to the bare Cloud Run API origin used by c
 ## Step 6 component rollout
 
 The v2 Graph and component groups, component writes and the component takedown walk are independently disabled by default. Mount the readers after the Step 6 migrations. Keep recovery and the daily hold reconciliation running when pausing writes. Drain pending and running `component_pass` operations before rolling worker code back past the component pass runner.
+
+## Component and dataset takedown Job
+
+Set `datasets_takedown_image` to the verified dfo-apis digest and `datasets_takedown_operators` to the authorized operator groups or users before setting `takedown_components`. Run `datasets-maintenance admin takedown` or `admin withdraw` with argument overrides on `dfo-prod-datasets-takedown`. The Job uses the runtime DML role in both stores and can replace revoked objects in the two Datasets buckets. Update the digest when the takedown code changes.
+
+In production publish a zone-specific Cache Purge token outside Terraform to `dfo-prod-cloudflare-datasets-purge`. Set `datasets_edge_purge_token_version` to its numeric version and `datasets_edge_purge_zone_id` to the zone in the edge stack. Only the dedicated takedown runtime can access it. After activating the walk, the ordinary maintenance Job fails a dataset takedown at purge preflight before writing withdrawals. Use the dedicated Job and retry a failed purge there with the same arguments.
