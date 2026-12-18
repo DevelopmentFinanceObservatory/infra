@@ -85,6 +85,6 @@ datasets_reference_gate_accepts_uri = "gs://dev-fin-observatory-datasets-pinned/
 # search-ft's deploy/serve/Dockerfile and must be pushed before apply. model is
 # the id that image's /health reports.
 parser_service = {
-  image = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve:exp8-D-all-Q8_0"
-  model = "exp8-D-all-Q8_0+exp8-D-all-65k-Q8_0"
+  image = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve:exp9-D-all-Q8_0"
+  model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }
