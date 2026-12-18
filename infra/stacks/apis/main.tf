@@ -372,7 +372,11 @@ module "apis_service" {
     var.datasets_recipe_write_fence ? { DATASETS_RECIPE_WRITE_FENCE = "true" } : {},
     # The analysis route refuses a derived root whose recipe is not at
     # version 2, once var.datasets_analysis_refuse_unmigrated_recipes is true.
-    var.datasets_analysis_refuse_unmigrated_recipes ? { DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES = "true" } : {}
+    var.datasets_analysis_refuse_unmigrated_recipes ? { DATASETS_ANALYSIS_REFUSE_UNMIGRATED_RECIPES = "true" } : {},
+    # The search query parser's URL, model id and call timeout, once
+    # var.parser_service is set (parser_service.tf). Unset, dfo-apis reads
+    # every raw_text query with the Gemini fallback.
+    local.parser_service_env
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.apis_deployer.email}"]

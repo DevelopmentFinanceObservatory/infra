@@ -370,6 +370,44 @@ The deployer holds `roles/run.developer` on the Job, so the deploy pipeline can 
 
 The pool id and the apis repository's id reach this stack as `github_wif_pool_id` and `dfo_apis_repository_id` defaults copied from the `foundation` stack. The apis repo needs two repository secrets for the eval workflows, because they run on pull requests and cannot read the `dev` environment's `WIF_PROVIDER` and `WIF_SA`. `EVAL_WIF_SA` takes the `eval_reader_service_account_email` output. `EVAL_WIF_PROVIDER` takes the `foundation` stack's `workload_identity_provider` output, `projects/41292283861/locations/global/workloadIdentityPools/github-pool/providers/github`.
 
+## Search query parser
+
+`parser_service.tf` declares `dfo-dev-search-parser`, a Cloud Run service that reads raw_text search queries with a fine-tuned FunctionGemma pair: the full model and a slice of it with a 65,536-token vocabulary, each in its own llama-server behind one HTTP app. The image is built from search-ft's `deploy/serve/Dockerfile` and pushed by hand to the `search-parser` Artifact Registry repository, which the same file declares, and `parser_service.image` in `env.auto.tfvars` names it. Terraform owns the image, so a new image rolls the service on apply.
+
+The service runs gen2 with 4 vCPU, 4 GiB, concurrency 8, one to two instances, request-based CPU and startup CPU boost, and an HTTP startup probe on `/health`, which answers 200 once both llama-servers do. Its runtime account, `dfo-dev-search-parser-run`, holds no roles. The apis runtime account holds `roles/run.invoker` on the service and sends an ID token minted from the metadata server with each call.
+
+`main.tf` sets `SEARCH_PARSER_SERVICE_URL` on the apis service from the parser service's URL, with `SEARCH_PARSER_SERVICE_MODEL` and `SEARCH_PARSER_SERVICE_TIMEOUT_S` from the same variable. dfo-apis falls back to Gemini on any failed or slow parse, and a run of failures opens its breaker. With `parser_service` null the stack declares none of this and leaves the URL unset, which sends every raw_text query to the Gemini fallback.
+
+`parser_service` gates this in two steps, since the service's first revision needs an image and the image needs the repository. Null declares nothing. Set with no `image`, it declares only the repository. Set with an `image`, it declares the service, its account, the invoker grant and the apis env. Prod and v2 leave it null. To bring the service up in dev:
+
+1. Apply this stack with `parser_service` holding only `model`, as `env.auto.tfvars` has it. The apply creates `northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser`, the `parser_repository` output.
+2. From the search-ft repository root, with the model files under `models/`, build the image for Cloud Run's platform and push it. The Dockerfile's defaults name the exp8 pair, so the build args select exp9, and the image's `/health` then reports the model id in `env.auto.tfvars`.
+
+   ```bash
+   gcloud auth configure-docker northamerica-northeast1-docker.pkg.dev
+   docker buildx build --platform linux/amd64 -f deploy/serve/Dockerfile \
+     --build-arg FULL_MODEL=models/gguf/exp9-D-all-Q8_0.gguf \
+     --build-arg FAST_MODEL=models/sliced/gguf/exp9-D-all-65k-Q8_0.gguf \
+     --build-arg FULL_TOKENIZER=models/exp9-D-all/merged/tokenizer.json \
+     --build-arg KEPT_IDS=models/sliced/exp9-D-all-65k/old_to_new.json \
+     -t northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve:exp9-D-all-Q8_0 \
+     --push .
+   gcloud artifacts docker images describe \
+     northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve:exp9-D-all-Q8_0 \
+     --format='value(image_summary.digest)'
+   ```
+
+3. Set `parser_service.image` in `env.auto.tfvars` to the digest path, `northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve@sha256:<digest>`, so a retagged image cannot change the service. Deploy a dfo-apis build that reads `SEARCH_PARSER_SERVICE_URL` to dev first (DevelopmentFinanceObservatory/apis#952).
+4. Apply again. The apply creates `dfo-dev-search-parser` from the image and sets the three `SEARCH_PARSER_SERVICE_*` variables on `dfo-dev-apis`, which rolls it.
+5. Run the canary. `/health` on the `parser_service_url` output answers 200 with the model id, and after a few raw_text searches against dev the apis logs show ReadRecords with `parser:exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0`, alongside any Gemini fallback reads. Only fallback reads mean the apis service is not reaching the parser.
+
+   ```bash
+   curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
+     "$(terraform -chdir=infra/dfo-dev/apis output -raw parser_service_url)/health"
+   ```
+
+A later image follows steps 2 to 4 with a new tag, and the model id in `model` changes with the model pair.
+
 ## Deploy order
 
 The apis service's readiness depends on the origin catalogue existing. The deploy workflow points `dfo-dev-origin-catalogue-candidate` at the new image (`gcloud run jobs update --image`) and runs a verify, a build and a verify execution on it (`gcloud run jobs execute --wait`, the same calls it runs against the migrate Jobs) before the datasets worker and the apis service move to the new image, since both raise at startup when no catalogue loads. Right after traffic moves, it moves the scheduled `dfo-dev-origin-catalogue` to the new image. In the reverse order a service revision that raises at startup races a Job that has not yet produced an artifact.
