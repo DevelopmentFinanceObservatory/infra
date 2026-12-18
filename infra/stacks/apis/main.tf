@@ -45,8 +45,8 @@ resource "google_project_service" "cloudscheduler" {
 
 # Every alert policy in this stack notifies the one channel
 # var.alert_notification_channel names, a Slack channel made by hand in the
-# console, so this stack holds no address. With the variable null, as in dev,
-# the policies record incidents in Cloud Monitoring and notify no one.
+# console, so this stack holds no address. With the variable null, the
+# policies record incidents in Cloud Monitoring and notify no one.
 data "google_monitoring_notification_channel" "alerts" {
   count = var.alert_notification_channel == null ? 0 : 1
 

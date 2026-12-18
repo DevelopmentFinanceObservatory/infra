@@ -40,6 +40,11 @@ allow_unauthenticated = false
 # alert policies. The deployed dfo-apis image carries graph_release.job.
 graph_release_enabled = true
 
+# A Cloud Monitoring Slack channel made by hand in the dev-fin-observatory
+# console (README.md "Alert notifications"). Plan fails until it exists.
+# Every apis alert policy notifies it.
+alert_notification_channel = "one-data-platform-alerts"
+
 # The release job verifies these against the candidate image before traffic moves.
 graph_reader_formats = { release = 6, catalogue = 8 }
 

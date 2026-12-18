@@ -310,7 +310,7 @@ Add bucket readers to the optional `eval_runs_viewers` object in `dfo-dev-apis-p
 
 ## Alert notifications
 
-Every alert policy in this stack notifies the channel whose display name `alert_notification_channel` holds, looked up in `main.tf` with a `google_monitoring_notification_channel` data source. Plan fails unless exactly one channel in the project has that name. Prod sets it to `one-data-platform-alerts`, a Slack channel made by hand in the console, as "Alerts" in `infra/dfo-prod/apis/README.md` describes, so the stack holds no address. Dev leaves it null, since dev has no channel, and its policies record incidents in Cloud Monitoring without notifying anyone.
+Every alert policy in this stack notifies the channel whose display name `alert_notification_channel` holds, looked up in `main.tf` with a `google_monitoring_notification_channel` data source. Plan fails unless exactly one channel in the project has that name. Dev and prod both set it to `one-data-platform-alerts`, a Slack channel made by hand in each project's console, as "Alerts" in `infra/dfo-prod/apis/README.md` describes, so the stack holds no address. The notification names the project, which tells dev from prod.
 
 ## Search failure alert
 
