@@ -90,12 +90,10 @@ resource "google_service_account" "runtime" {
   description  = "Runs the DFO pipelines: Dagster+ in prod with a key, developers in dev by impersonation."
 }
 
-# The dcp artifacts bucket is where ingestion stages each import bundle.
 resource "google_storage_bucket_iam_member" "runtime_object_user" {
   for_each = {
-    landing             = google_storage_bucket.landing.name
-    exports             = google_storage_bucket.exports.name
-    ingestion_artifacts = var.ingestion_artifacts_bucket_name
+    landing = google_storage_bucket.landing.name
+    exports = google_storage_bucket.exports.name
   }
 
   bucket = each.value
@@ -114,6 +112,22 @@ resource "google_storage_bucket_iam_member" "runtime_bucket_viewer" {
   bucket = each.value
   role   = "roles/storage.bucketViewer"
   member = google_service_account.runtime.member
+}
+
+# Ingestion syncs each bundle under dcp's ingestion_input_path. The rest of the
+# bucket holds the dcp workflow's own staging and outputs. force_destroy lets a
+# rollback remove the folder while its objects stay in the bucket.
+resource "google_storage_managed_folder" "ingestion_input" {
+  bucket        = var.ingestion_artifacts_bucket_name
+  name          = "ingestion/input/"
+  force_destroy = true
+}
+
+resource "google_storage_managed_folder_iam_member" "runtime_ingestion_input" {
+  bucket         = google_storage_managed_folder.ingestion_input.bucket
+  managed_folder = google_storage_managed_folder.ingestion_input.name
+  role           = "roles/storage.objectUser"
+  member         = google_service_account.runtime.member
 }
 
 # readSessionUser is for the Storage Read API. The workflows roles start the
