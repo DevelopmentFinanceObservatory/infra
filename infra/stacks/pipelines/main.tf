@@ -90,12 +90,10 @@ resource "google_service_account" "runtime" {
   description  = "Runs the DFO pipelines: Dagster+ in prod with a key, developers in dev by impersonation."
 }
 
-# The dcp artifacts bucket is where ingestion stages each import bundle.
 resource "google_storage_bucket_iam_member" "runtime_object_user" {
   for_each = {
-    landing             = google_storage_bucket.landing.name
-    exports             = google_storage_bucket.exports.name
-    ingestion_artifacts = var.ingestion_artifacts_bucket_name
+    landing = google_storage_bucket.landing.name
+    exports = google_storage_bucket.exports.name
   }
 
   bucket = each.value
@@ -103,19 +101,64 @@ resource "google_storage_bucket_iam_member" "runtime_object_user" {
   member = google_service_account.runtime.member
 }
 
-# readSessionUser is for the Storage Read API. The workflows roles start the
-# dcp ingestion workflow and read its definition first, and the provider has
-# no per-workflow IAM resource.
+# gcsfs reads a bucket's metadata to tell an empty bucket from a missing one,
+# and tries to create the bucket when it cannot.
+resource "google_storage_bucket_iam_member" "runtime_bucket_viewer" {
+  for_each = {
+    landing = google_storage_bucket.landing.name
+    exports = google_storage_bucket.exports.name
+  }
+
+  bucket = each.value
+  role   = "roles/storage.bucketViewer"
+  member = google_service_account.runtime.member
+}
+
+# Ingestion syncs each bundle under dcp's ingestion_input_path. The rest of the
+# bucket holds the dcp workflow's own staging and outputs. force_destroy lets a
+# rollback remove the folder while its objects stay in the bucket.
+resource "google_storage_managed_folder" "ingestion_input" {
+  bucket        = var.ingestion_artifacts_bucket_name
+  name          = "ingestion/input/"
+  force_destroy = true
+}
+
+resource "google_storage_managed_folder_iam_member" "runtime_ingestion_input" {
+  bucket         = google_storage_managed_folder.ingestion_input.bucket
+  managed_folder = google_storage_managed_folder.ingestion_input.name
+  role           = "roles/storage.objectUser"
+  member         = google_service_account.runtime.member
+}
+
+# readSessionUser is for the Storage Read API.
 resource "google_project_iam_member" "runtime" {
   for_each = toset([
     "roles/bigquery.jobUser",
     "roles/bigquery.readSessionUser",
-    "roles/workflows.invoker",
-    "roles/workflows.viewer",
   ])
 
   project = var.project_id
   role    = each.key
+  member  = google_service_account.runtime.member
+}
+
+# dcp-tools reads the ingestion workflow's definition, then starts it. The
+# predefined Workflows roles also cancel executions and send callbacks, and the
+# provider has no per-workflow IAM resource.
+resource "google_project_iam_custom_role" "ingestion_workflow_starter" {
+  project     = var.project_id
+  role_id     = "pipelinesIngestionWorkflowStarter"
+  title       = "Pipelines ingestion workflow starter"
+  description = "workflows.workflows.get and workflows.executions.create, for starting the dcp ingestion workflow."
+  permissions = [
+    "workflows.workflows.get",
+    "workflows.executions.create",
+  ]
+}
+
+resource "google_project_iam_member" "runtime_ingestion_workflow_starter" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.ingestion_workflow_starter.id
   member  = google_service_account.runtime.member
 }
 
@@ -127,4 +170,27 @@ resource "google_bigquery_dataset_iam_member" "runtime_data_editor" {
   dataset_id = each.value.dataset_id
   role       = "roles/bigquery.dataEditor"
   member     = google_service_account.runtime.member
+}
+
+# The developers who run the pipelines against this environment as the
+# runtime account, read from the hand-made <namespace>-pipelines-principals
+# secret.
+module "principals" {
+  source = "../../modules/principals-secret"
+
+  project_id = var.project_id
+  namespace  = var.namespace
+  stack      = "pipelines"
+}
+
+locals {
+  principals = module.principals.principals
+}
+
+resource "google_service_account_iam_member" "runtime_impersonator" {
+  for_each = toset(nonsensitive(keys(local.principals.runtime_impersonators)))
+
+  service_account_id = google_service_account.runtime.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = local.principals.runtime_impersonators[each.key]
 }

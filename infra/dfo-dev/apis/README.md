@@ -222,7 +222,7 @@ When `graph_publish_documents` is on, both catalogue jobs get 4 GiB to open the 
 
 The Job reads the mixer at `DATASETS_GRAPH_BASE_URL` and the UN System Data Commons at `UN_GRAPH_BASE_URL` over the default route. `DATASETS_GRAPH_TOKEN` is unset for the reason given under Datasets API environment. `var.un_graph_base_url` sets `UN_GRAPH_BASE_URL` on the Job, the apis service and the datasets worker alike, the one name dfo-apis reads for the UN deployment, because a build records UN rows and the places the UN front door refuses from the deployment it read.
 
-Two alert policies watch the job. The first has two conditions. The job logs `origin_catalogue_publish_stale` when an identity has gone unpublished for more than one cycle, including while `IngestionLock` holds it off, and when the published build is older than a week plus one run and one cycle. The stale condition sums that log metric over 15 minutes. The failed-execution condition reads Cloud Run's `completed_execution_count` for `result="failed"`, which a refusal, a failed read or an OOM kill produces. Every run that exits 0 logs `origin_catalogue_job_heartbeat` last, with the published build and its age. The second policy, which auto-closes after a week, fires when no heartbeat arrives for 9000 seconds. Each 15-minute execution is its own run, and one that finds the build lease held returns and heartbeats. The window exceeds the 7200-second timeout plus one cycle, so one hung or timed-out build cannot open the alert on its own. A Scheduler that stops starting the job logs nothing and fails nothing, so only the heartbeat's absence shows it. Pausing the Scheduler opens that incident once heartbeats have started. The first policy auto-closes after an hour.
+Two alert policies watch the job. The first has three conditions. The job logs `origin_catalogue_publish_stale` when an identity has gone unpublished for more than one cycle, including while `IngestionLock` holds it off, and when the published build is older than a week plus one run and one cycle. The stale condition sums that log metric over 15 minutes. The failed-execution condition reads Cloud Run's `completed_execution_count` for `result="failed"`, which a refusal, a failed read or an OOM kill produces. Every run that exits 0 logs `origin_catalogue_job_heartbeat` last, with the published build and its age. The second policy, which auto-closes after a week, fires when no heartbeat arrives for 9000 seconds. Each 15-minute execution is its own run, and one that finds the build lease held returns and heartbeats. The window exceeds the 7200-second timeout plus one cycle, so one hung or timed-out build cannot open the alert on its own. A Scheduler that stops starting the job logs nothing and fails nothing, so only the heartbeat's absence shows it. Pausing the Scheduler opens that incident once heartbeats have started. The first policy auto-closes after an hour. The third condition fires when a build reuses the published UN tables after a failed UN read (`origin_catalogue_job_un_carried_forward` or `origin_catalogue_job_un_retry_failed`) twice in 6 hours, since those builds publish and exit 0. Its incident closes up to 6 hours after the UN read recovers.
 
 `ORIGIN_CATALOGUE_URI` is set on the apis service (`main.tf`) and the datasets worker (`datasets_worker.tf`), and both runtime accounts hold `roles/storage.objectViewer` on the bucket. Both raise at startup when no published catalogue loads.
 
@@ -276,9 +276,11 @@ CI owns the service image. For a format change disable warm startup and document
 
 ### Graph release monitoring
 
+A gate finding ends the builder's tick `gate_failed`, and later ticks with the same inputs skip the build and end `inputs_failed`. Both exit 0, so Cloud Run shows every execution as succeeded. The gate condition of `graph_release_stale` counts both outcomes over an hour, so one incident stays open across rebuilds and closes an hour after the last blocked tick. `graph_release_no_progress` fires when no tick has ended `inputs_built`, `published` or `release_unchanged` for 6 hours. It covers the states that log no other signal, such as a held pointer or an import that never completes.
+
 The apis service and the datasets worker load the release in process and log two events that neither stops the service. `graph_release_refused` is logged at `ERROR`, once per release id, when an instance declines a release it cannot serve and keeps the one it holds. `graph_release_recheck_failed` is logged at `WARNING` on every failed or skipped recheck of the pointer, about once a minute per instance while it fails. Two log metrics count them across both services, and one policy, `graph_release_serving`, watches both. The refused condition fires on any occurrence. The recheck condition fires when the metric stays above zero for 10 minutes. A separate policy, `graph_release_memory`, fires when the p99 of Cloud Run's `container/memory/utilizations` over 5 minutes exceeds 80% on either service, since a swap holds the serving release and the incoming one in memory together. A fifth policy, `graph_release_blind_spots`, is a notice. The builder's `graph_release_published` line carries `blind_spots.shared` and `blind_spots.unread`, counts of variables outside the release in its own families. A release with either above zero still publishes and serves, so a log metric counts those publishes and the policy fires on any occurrence. Its documentation text says that serving may miss members if the origin catalogue does not list them, and points to `deploy/graph-release.md` step 6 in dfo-apis.
 
-The serving, memory and blind-spot policies are disabled while `graph_release_enabled` is false, and their incidents auto-close after an hour.
+Every graph release policy is disabled while `graph_release_enabled` is false. Incidents auto-close after an hour, except those of the not-running and no-progress policies, which auto-close after 7 days.
 
 The apis service has 4 GiB of memory for the coverage index and its temporary reload copies.
 
@@ -311,6 +313,8 @@ Add bucket readers to the optional `eval_runs_viewers` object in `dfo-dev-apis-p
 ## Alert notifications
 
 Every alert policy in this stack notifies the channel whose display name `alert_notification_channel` holds, looked up in `main.tf` with a `google_monitoring_notification_channel` data source. Plan fails unless exactly one channel in the project has that name. Prod sets it to `one-data-platform-alerts`, a Slack channel made by hand in the console, as "Alerts" in `infra/dfo-prod/apis/README.md` describes, so the stack holds no address. Dev leaves it null, since dev has no channel, and its policies record incidents in Cloud Monitoring without notifying anyone.
+
+The graph release stale, not-running, no-progress and serving policies and the two origin catalogue policies repeat the notification every 24 hours while an incident stays open (`alert_renotify_interval` in `main.tf`). A failed search catalogue build notifies once: without the tick the job runs again only after a publish or a deploy.
 
 ## Search failure alert
 
@@ -367,6 +371,47 @@ The deployer holds `roles/run.developer` on the Job, so the deploy pipeline can 
 `eval_reader.tf` gives the apis repo's search eval workflows a read-only identity, `dfo-dev-apis-eval-reader`. It holds `roles/storage.objectViewer` on the origin catalogue and graph release buckets and no project role. It also holds `roles/run.invoker` on `dfo-dev-apis` and on the Data Commons service, so the eval jobs call the service with an ID token minted as this account, and `roles/iam.serviceAccountOpenIdTokenCreator` on itself, which the IAM Credentials `generateIdToken` call needs when the job's credentials are this account's own. Any GitHub Actions run in `DevelopmentFinanceObservatory/apis` may impersonate it through the shared pool, matched on `attribute.repository_id`, since pull requests, pushes and the nightly schedule all run the eval. The pool's mapping carries no event attribute, and changing that mapping risks every GitHub run's access to GCP.
 
 The pool id and the apis repository's id reach this stack as `github_wif_pool_id` and `dfo_apis_repository_id` defaults copied from the `foundation` stack. The apis repo needs two repository secrets for the eval workflows, because they run on pull requests and cannot read the `dev` environment's `WIF_PROVIDER` and `WIF_SA`. `EVAL_WIF_SA` takes the `eval_reader_service_account_email` output. `EVAL_WIF_PROVIDER` takes the `foundation` stack's `workload_identity_provider` output, `projects/41292283861/locations/global/workloadIdentityPools/github-pool/providers/github`.
+
+## Search query parser
+
+`parser_service.tf` declares `dfo-dev-search-parser`, a Cloud Run service that reads raw_text search queries with a fine-tuned FunctionGemma pair: the full model and a slice of it with a 65,536-token vocabulary, each in its own llama-server behind one HTTP app. The image is built from DevelopmentFinanceObservatory/search-parser's `deploy/serve/Dockerfile` and pushed by hand to the `search-parser` Artifact Registry repository, which the same file declares, and `parser_service.image` in `env.auto.tfvars` names it. Terraform owns the image, so a new image rolls the service on apply.
+
+The service runs gen2 with 4 vCPU, 4 GiB, concurrency 8, one to two instances, request-based CPU and startup CPU boost, and an HTTP startup probe on `/health`, which answers 200 once both llama-servers do. Its runtime account, `dfo-dev-search-parser-run`, holds no roles. The apis runtime account holds `roles/run.invoker` on the service and sends an ID token minted from the metadata server with each call.
+
+`main.tf` sets `SEARCH_PARSER_SERVICE_URL` on the apis service from the parser service's URL, with `SEARCH_PARSER_SERVICE_MODEL` and `SEARCH_PARSER_SERVICE_TIMEOUT_S` from the same variable. dfo-apis falls back to Gemini on any failed or slow parse, and a run of failures opens its breaker. With `parser_service` null the stack declares none of this and leaves the URL unset, which sends every raw_text query to the Gemini fallback.
+
+`parser_service` gates this in two steps, since the service's first revision needs an image and the image needs the repository. Null declares nothing. Set with no `image`, it declares only the repository. Set with an `image`, it declares the service, its account, the invoker grant and the apis env. Prod and v2 leave it null. To bring the service up in dev:
+
+1. Apply this stack with `parser_service` holding only `model`. The apply creates `northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser`, the `parser_repository` output.
+
+2. From the root of a DevelopmentFinanceObservatory/search-parser checkout, with the model files under `models/`, build the image for Cloud Run's platform and push it. The Dockerfile's defaults name the exp8 pair, so the build args select exp9, and the image's `/health` then reports the model id in `env.auto.tfvars`.
+
+   ```bash
+   gcloud auth configure-docker northamerica-northeast1-docker.pkg.dev
+   docker buildx build --platform linux/amd64 -f deploy/serve/Dockerfile \
+     --build-arg FULL_MODEL=models/gguf/exp9-D-all-Q8_0.gguf \
+     --build-arg FAST_MODEL=models/sliced/gguf/exp9-D-all-65k-Q8_0.gguf \
+     --build-arg FULL_TOKENIZER=models/exp9-D-all/merged/tokenizer.json \
+     --build-arg KEPT_IDS=models/sliced/exp9-D-all-65k/old_to_new.json \
+     -t northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve:exp9-D-all-Q8_0 \
+     --push .
+   gcloud artifacts docker images describe \
+     northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve:exp9-D-all-Q8_0 \
+     --format='value(image_summary.digest)'
+   ```
+
+3. Set `parser_service.image` in `env.auto.tfvars` to the digest path, `northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve@sha256:<digest>`, so a retagged image cannot change the service. Deploy a dfo-apis build that reads `SEARCH_PARSER_SERVICE_URL` to dev first (DevelopmentFinanceObservatory/apis#952).
+
+4. Apply again. The apply creates `dfo-dev-search-parser` from the image and sets the three `SEARCH_PARSER_SERVICE_*` variables on `dfo-dev-apis`, which rolls it.
+
+5. Run the canary. `/health` on the `parser_service_url` output answers 200 with the model id, and after a few raw_text searches against dev the apis logs show ReadRecords with `parser:exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0`, alongside any Gemini fallback reads. Only fallback reads mean the apis service is not reaching the parser.
+
+   ```bash
+   curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
+     "$(terraform -chdir=infra/dfo-dev/apis output -raw parser_service_url)/health"
+   ```
+
+A later image follows steps 2 to 4 with a new tag, and the model id in `model` changes with the model pair.
 
 ## Deploy order
 
