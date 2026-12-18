@@ -399,7 +399,9 @@ Publish the environment's public ES256 JWKS out of band to `dfo-dev-token-verify
 
 ## Workload grants
 
-Set `datasets_service_token_audience` to the bare Cloud Run API origin used by callers to mint their Google ID token. The website, AI and replay clients forward the token as `x-dfo-service-token` for application checks as well as using Cloud Run IAM. While `datasets_principal_source` is `secret`, compare each allowed caller and operation against `service_account` and `principal_grants` in request logs. Include publish, pin, live refresh, verify and share import wherever those callers are deployed. Record successful comparisons and a refusal for the wrong caller before switching authority to `account`. Legacy bearer mounts remain available during rollback. The `component_accounts` grant requires account mode and is exclusive to the website workload.
+Set `datasets_service_token_audience` to the bare Cloud Run API origin used by callers to mint their Google ID token. The website, AI and replay clients forward the token as `x-dfo-service-token` for application checks as well as using Cloud Run IAM. While `datasets_principal_source` is `secret`, compare each allowed caller and operation against `service_account` and `principal_grants` in request logs. Include publish, pin, live refresh and verify wherever those callers are deployed. Record successful comparisons and a refusal for the wrong caller before switching authority to `account`. Legacy bearer mounts remain available during rollback. The `component_accounts` grant requires account mode and is exclusive to the website workload.
+
+The legacy share migration Job uses the website runtime account and a separate bearer secret. Workload authority grants that account no `share_import` right. Before switching to `account`, finish the legacy migration, retire the website share migration Job and the API's `PUT /api/presentation/shares/{share_id}/import` route, and verify neither can run. Perform that retirement in its scheduled release.
 
 ## Step 6 component rollout
 
