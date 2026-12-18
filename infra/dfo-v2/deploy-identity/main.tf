@@ -52,7 +52,9 @@ resource "google_iam_workload_identity_pool_provider" "apis" {
     "assertion.repository_id == '${local.repository_id}'",
     "assertion.ref == '${local.ref}'",
     "assertion.environment == 'v2'",
-    "assertion.event_name == 'push'",
+    # A push deploys the v2 tip. A dispatch from the v2 tip rolls back to an
+    # ancestor named in its target_sha input, with the tip's workflow.
+    "assertion.event_name in ['push', 'workflow_dispatch']",
     "assertion.workflow_ref == '${local.workflows}/deploy-v2.yml@${local.ref}'",
     "assertion.job_workflow_ref == '${local.workflows}/deploy.yml@${local.ref}'",
   ])

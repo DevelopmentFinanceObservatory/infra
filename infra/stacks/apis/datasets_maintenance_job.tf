@@ -254,6 +254,39 @@ resource "google_cloud_run_v2_job_iam_member" "datasets_maintenance_deployer_run
   member   = "serviceAccount:${data.google_service_account.apis_deployer.email}"
 }
 
+# On a rollback to the datasets v2 floor the deployer pauses the enabled
+# schedules of this Job after the rollback preflight (apis
+# .github/scripts/deploy_quiesce.sh), resumes them when the rollback stops
+# before traffic moves, and reads the Cloud SQL instance's state before the
+# build (deploy_database_state.sh). It also reads the preflight execution it
+# started and its task, and waits until no maintenance execution runs: gcloud
+# lists executions and tasks at the project, where the job-scoped
+# roles/run.developer does not reach. Cloud Scheduler has no per-job IAM
+# either, so the role is project-scoped; it carries no create, update, delete
+# or run permission, no read of service or job configuration, and no Cloud
+# SQL login or Data API access.
+resource "google_project_iam_custom_role" "apis_deployer_quiesce" {
+  project     = var.project_id
+  role_id     = "dfoApisDeployerQuiesce"
+  title       = "Pause and resume Cloud Scheduler jobs, read Cloud Run executions and Cloud SQL instance state"
+  description = "cloudscheduler.jobs list, pause and enable, run.executions get and list, run.tasks.list, and cloudsql.instances.get, for the apis deployer's floor rollback."
+  permissions = [
+    "cloudscheduler.jobs.enable",
+    "cloudscheduler.jobs.list",
+    "cloudscheduler.jobs.pause",
+    "cloudsql.instances.get",
+    "run.executions.get",
+    "run.executions.list",
+    "run.tasks.list",
+  ]
+}
+
+resource "google_project_iam_member" "apis_deployer_quiesce" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.apis_deployer_quiesce.id
+  member  = "serviceAccount:${data.google_service_account.apis_deployer.email}"
+}
+
 output "datasets_maintenance_job_name" {
   description = "Name of the maintenance Job. Run a task by hand with `gcloud run jobs execute <name> --args=<task>`."
   value       = google_cloud_run_v2_job.datasets_maintenance.name
