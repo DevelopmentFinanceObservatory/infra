@@ -41,6 +41,10 @@ Use the native v2 configuration with `-var-file=step6.tfvars` after the readonly
 
 The isolated gateway uses this project's `dfo-v2-token-signing-key` version as `DFO_TOKEN_SIGNING_KEY`, with the same issuer and audience as the API verifier. Set its `SEARCH_API_BASE` to the Cloud Run API origin and enable `V2_VISITOR_TOKENS_ENABLED` before the consumer flags. After account authority is verified, `V2_COMPONENT_ACCOUNTS_ENABLED` runs the lifecycle operations. Use `V2_VERSIONS_ENABLED` for the gateway and `V2_GRAPH_ENABLED` and `V2_COMPONENTS_ENABLED` for their readers. A gateway is a rehearsal prerequisite supplied separately.
 
+Rehearse a downgrade to the previous image before enabling account callbacks, executing a withdrawal or admitting writes. On separate isolated copies, delete an account with no components, withdraw a mapped page and create a native component. Pause writes on each copy. Check the rollback refusal after each case, including after cleanup. Verify that the current reader still hides the withdrawn page and that repair still runs.
+
+Get release approval before the first operation that can close this rollback window. Account moves and deletions can record a fence even without component writes. A withdrawal can require the new reader. After any such change, keep compatible readers and recovery workers serving while freezing new writes. Never clear a fence or withdrawal to pass the downgrade check.
+
 Compare available grants with the secret-based callers before setting `datasets_principal_source=account`. Confirm token issuance, account operations, both store migrations, a worker round trip, repair and the takedown walk before layering `-var-file=step6-writes.tfvars`. Confirm the owner of a keyed SDK create through the gateway. Pause durable writes by dropping the writes overlay before draining the workers. Leave reads, recovery and takedown on so issued identifiers remain readable and stale work settles. Before an incompatible worker downgrade, confirm there are no pending or running `component_pass` operations.
 
 ## Component and dataset takedown Job

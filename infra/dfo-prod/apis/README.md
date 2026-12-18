@@ -64,6 +64,10 @@ The legacy share migration Job uses the website runtime account and a separate b
 
 ## Step 6 component rollout
 
+Rehearse a downgrade to the previous image before enabling account callbacks, executing a withdrawal or admitting writes. On separate isolated copies, delete an account with no components, withdraw a mapped page and create a native component. Pause writes on each copy. Check the rollback refusal after each case, including after cleanup. Verify that the current reader still hides the withdrawn page and that repair still runs.
+
+Get release approval before the first operation that can close this rollback window. Account moves and deletions can record a fence even without component writes. A withdrawal can require the new reader. After any such change, keep compatible readers and recovery workers serving while freezing new writes. Never clear a fence or withdrawal to pass the downgrade check.
+
 The v2 Graph and component groups, component writes and the component takedown walk are independently disabled by default. Mount the readers after the Step 6 migrations. Keep recovery and the daily hold reconciliation running when pausing writes. Drain pending and running `component_pass` operations before rolling worker code back past the component pass runner.
 
 Set `dfo_emit_v2_paths` after the equivalent destination readers serve those links. This setting reaches the API service, worker and maintenance Job together so the same version's artifacts agree on their links. `dfo_admission` defaults to `modules`. Use `classes` after the admission comparison passes.
