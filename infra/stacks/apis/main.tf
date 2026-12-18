@@ -386,14 +386,14 @@ module "apis_service" {
   # Combined cap across old and new revisions during a rollout, so the
   # platform stack's max_connections budget holds at the cap.
   service_max_instances = 5
-  cpu                   = "1"
+  cpu                   = var.apis_cpu
 
   # The coverage-backed Search/Datasets surfaces keep an Arrow index in
   # memory and can temporarily hold both the old and new index during a
   # recheck. The prior 1Gi limit is below measured reload and broad-lookup
   # peaks at the current corpus size. Revisit after the serving index stops
   # rebuilding on unchanged stamps and has a bounded memory profile.
-  memory = "4Gi"
+  memory = var.apis_memory
 
   timeout_seconds = 300
 
