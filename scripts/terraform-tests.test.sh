@@ -33,11 +33,18 @@ dfo-v2/apis:tests/step6 step6.tfvars'
 READONLY='dfo-v2/apis:tests/readonly
 dfo-v2/apis:tests/drain'
 
-# An environment root initialises against its committed lock file. A module
-# commits none, so its init writes one, which is removed again after the run.
+# Each run initialises into a data directory of this script's own, so a
+# parallel script initialising the same root cannot leave it a half-written
+# .terraform. The directories go when the script exits. An environment root
+# initialises against its committed lock file. A module commits none, so its
+# init writes one, which is removed again after the run.
+DATA="$(mktemp -d)"
+trap 'rm -rf "$DATA"' EXIT
 init() {
+    TF_DATA_DIR="$DATA/$(basename "$(dirname "$PWD")")-$(basename "$PWD")"
+    export TF_DATA_DIR
     if [ -f .terraform.lock.hcl ]; then
-        [ -d .terraform ] || terraform init -backend=false -lockfile=readonly -input=false -no-color >/dev/null
+        terraform init -backend=false -lockfile=readonly -input=false -no-color >/dev/null
     else
         trap 'rm -f .terraform.lock.hcl' EXIT
         terraform init -backend=false -input=false -no-color >/dev/null
