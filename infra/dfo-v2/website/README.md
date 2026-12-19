@@ -22,7 +22,7 @@ Apply ../foundation, ../platform, ../apis, ../deploy-identity and ../ai first. P
 
 Only a caller with `roles/run.invoker` on the service reaches it. The members of the `invokers` object in `dfo-v2-apis-principals` get the invoker and viewer roles here too (access.tf), and open it with `gcloud run services proxy dfo-v2-website --region=northamerica-northeast1 --project=v2-fin-observatory`. The runtime account `dfo-v2-website-run@v2-fin-observatory.iam.gserviceaccount.com` invokes the API through the stack's own grant. Its Studio and `/mcp` proxies reach `dfo-v2-ai`, which is public behind its bearer tokens (../ai/README.md, "Public endpoint").
 
-The deployer `dfo-website-deployer` pushes to the `dfo-website` repository this root creates, and the stack grants it the service and the migrate Job.
+The deployer `dfo-website-deployer` pushes to the `dfo-website` repository this root creates, and the stack grants it the service and the migrate Job. The repository's cleanup policies (access.tf) keep the 10 most recent images and delete tagged images older than 30 days.
 
 ## Environment handoff
 
