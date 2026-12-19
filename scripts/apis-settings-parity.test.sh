@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Three checks on the apis v2 settings.
+# Four checks on the apis v2 settings.
 #
 # Overlay keys, with no terraform needed: every tfvars file under
 # infra/dfo-*/apis that sets v2_settings names exactly the keys of
@@ -12,6 +12,10 @@
 # that file's value. OFF is this repository's record of those defaults, and
 # the container check below makes each tfvars value the one every container
 # renders.
+#
+# Website origin, with no terraform needed: a tfvars file that mounts /v2
+# search or datasets lists its environment's website origin in
+# dfo_cors_origins.
 #
 # Container parity, with terraform: every Cloud Run container in the apis
 # stack that runs the application image carries every entry of the plan's
@@ -39,7 +43,7 @@
 # provider, so set TF_PLUGIN_CACHE_DIR to reuse one.
 #
 # checks.yml runs it whole on every pull request through scripts/run-tests.sh,
-# with terraform installed. Without terraform on PATH only the first two
+# with terraform installed. Without terraform on PATH only the first three
 # checks run. To run it by hand:
 #   scripts/apis-settings-parity.test.sh
 set -euo pipefail
@@ -121,6 +125,38 @@ done
 echo "off values: checked $roots roots against $(echo "$OFF" | wc -l | tr -d ' ') keys, $on_roots of them on"
 [ "$roots" -gt 0 ] || { echo "FAIL: no apis env.auto.tfvars found"; exit 1; }
 [ "$off_failed" -eq 0 ] || exit 1
+
+# The website's origin, with no terraform needed: a tfvars file under
+# infra/dfo-*/apis whose v2_settings turns DFO_V2_MOUNT_SEARCH or
+# DFO_V2_MOUNT_DATASETS on must set dfo_cors_origins, in the same file, to a
+# list holding the website_url of its environment's website root. The
+# website's v2 pages post to /v2 through its gateway, which forwards the
+# browser's Origin, and the API refuses a /v2 POST from an Origin that list
+# lacks.
+mount_on() {
+    awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 }
+        inside && ($1 == "DFO_V2_MOUNT_SEARCH" || $1 == "DFO_V2_MOUNT_DATASETS") && $3 == "\"true\"" { found = 1 }
+        END { exit found ? 0 : 1 }' "$1"
+}
+origin_files=0
+origin_failed=0
+for f in "$ROOT"/infra/dfo-*/apis/*.tfvars; do
+    mount_on "$f" || continue
+    origin_files=$((origin_files + 1))
+    site="$(dirname "$(dirname "$f")")/website/env.auto.tfvars"
+    origin="$(sed -n 's/^website_url *= *"\(.*\)".*$/\1/p' "$site" 2>/dev/null | head -n1)"
+    list="$(sed -n 's/^dfo_cors_origins *= *"\(.*\)".*$/\1/p' "$f" | head -n1)"
+    if [ -z "$origin" ]; then
+        echo "FAIL: ${site#"$ROOT"/} sets no website_url for ${f#"$ROOT"/} to list"
+        origin_failed=1
+    elif ! tr ',' '\n' <<<"$list" | sed 's/^ *//; s/ *$//' | grep -qxF "$origin"; then
+        echo "FAIL: ${f#"$ROOT"/} mounts /v2 search or datasets and its dfo_cors_origins does not list $origin"
+        origin_failed=1
+    fi
+done
+echo "website origin: checked $origin_files files that mount /v2 search or datasets"
+[ "$origin_files" -gt 0 ] || { echo "FAIL: no apis tfvars file mounts /v2 search or datasets"; exit 1; }
+[ "$origin_failed" -eq 0 ] || exit 1
 
 if ! command -v terraform >/dev/null; then
     echo "skip apis settings parity: terraform not on PATH"

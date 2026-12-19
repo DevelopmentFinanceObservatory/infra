@@ -38,7 +38,8 @@ resource "google_project_service" "required" {
 }
 
 # These names are inputs to the shared roots. No dev or production
-# identity inherits a binding, and no CI workflow can assume these accounts.
+# identity inherits a binding. Only dfo-ai-deployer is assumable from CI, by
+# the ai repository's v2 deploy through ../deploy-identity.
 resource "google_service_account" "support" {
   for_each     = toset(["dfo-infra-applier", "dfo-infra-planner", "dfo-ai-deployer"])
   account_id   = each.key

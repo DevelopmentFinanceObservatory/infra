@@ -86,9 +86,13 @@ variable "search_jev_traffic_pct" {
 
 # Comma-separated browser-origin allowlist for CORS, applied platform-wide
 # across every surface this service mounts. Empty means no CORS headers
-# are added at all — a wildcard is never used. This stays empty until the
-# in-container Search API is retired and the Data Commons service's
-# browser-side prototypes start calling this service cross-origin.
+# are added at all, and a wildcard is never used. It is also the first-party
+# list each /v2 route that takes a browser write checks a request's Origin
+# against, refusing any other 403. The website's gateway forwards the
+# browser's Origin, so a plan that mounts /v2 search or datasets for the
+# website lists the website's origin: dfo-prod/apis/v2-on.tfvars and
+# dfo-v2/apis/consumers.tfvars do, and scripts/apis-settings-parity.test.sh
+# checks it. The default renders keep it empty.
 variable "dfo_cors_origins" {
   description = "Comma-separated allowlist of browser origins permitted to call the API cross-origin, applied platform-wide across every mounted surface. Empty disables CORS headers entirely; never set to a wildcard."
   type        = string

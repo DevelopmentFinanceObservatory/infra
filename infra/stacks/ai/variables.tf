@@ -115,3 +115,15 @@ variable "studio_tool_transport" {
     error_message = "studio_tool_transport must be null, \"in_process\" or \"loopback\"."
   }
 }
+
+variable "langfuse_tracing_enabled" {
+  description = "Mounts the Langfuse key pair (the <namespace>-langfuse-public-key and -secret-key secrets, created by hand) and the Langfuse settings on the service, so the harness exports traces. False reads neither secret and the harness exports nothing. The export Job (langfuse_export.tf) reads the same secrets, so it needs this on."
+  type        = bool
+  default     = true
+  nullable    = false
+
+  validation {
+    condition     = var.langfuse_tracing_enabled || !var.langfuse_export_enabled
+    error_message = "langfuse_export_enabled needs langfuse_tracing_enabled, since the export Job reads the same Langfuse keys."
+  }
+}

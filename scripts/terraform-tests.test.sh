@@ -7,7 +7,10 @@
 # Most run with no arguments; VAR_FILES below names the overlay a directory
 # plans with, and the dfo-v2 apis readonly and drain directories run through
 # that root's tests/readonly.sh, which also inspects their plans. A new
-# directory runs without being named here.
+# directory runs without being named here. Every root that holds a
+# tests/v2.sh runs it after its terraform test directories; it inspects the
+# mocked plan for what the tests' assertions cannot read. Each root in
+# V2_ROOTS must hold one, so a deleted tests/v2.sh fails the run.
 #
 # It prints each directory with terraform's summary line and fails when any
 # run fails or no directory is found. Init downloads providers, so set
@@ -91,6 +94,26 @@ while IFS= read -r root; do
         bash tests/readonly.sh >/dev/null && echo "$root: tests/readonly.sh passed (readonly and drain)"
     ) || { echo "FAIL: $root tests/readonly.sh"; failed=1; }
 done <<<"$readonly_roots"
+
+# The roots whose tests/v2.sh must exist, so deleting one fails the run.
+V2_ROOTS='dfo-v2/ai
+dfo-v2/website'
+while IFS= read -r root; do
+    [ -f "$ROOT/infra/$root/tests/v2.sh" ] || { echo "FAIL: $root has no tests/v2.sh"; failed=1; }
+done <<<"$V2_ROOTS"
+v2_roots="$(find "$ROOT/infra" -name .terraform -prune -o -path '*/tests/v2.sh' -print | sort)"
+while IFS= read -r script; do
+    [ -n "$script" ] || continue
+    root="${script#"$ROOT"/infra/}"
+    root="${root%/tests/v2.sh}"
+    ran=$((ran + 1))
+    (
+        cd "$ROOT/infra/$root"
+        init
+        out="$(bash tests/v2.sh 2>&1)" || { tail -n 20 <<<"$out"; exit 1; }
+        echo "$root: tests/v2.sh passed"
+    ) || { echo "FAIL: $root tests/v2.sh"; failed=1; }
+done <<<"$v2_roots"
 
 echo "ran $ran terraform test runs"
 [ "$ran" -gt 0 ] || { echo "FAIL: no terraform test ran"; exit 1; }

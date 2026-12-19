@@ -94,3 +94,43 @@ run "reject_outside_isolated_project" {
   }
   expect_failures = [var.v2_settings]
 }
+
+# consumers.tfvars planned without readonly.tfvars: each consumer mount on
+# native data (use_dev_mixer false) must fail the plan on its own, so a mount
+# dropped from the guard's list fails its run.
+
+run "reject_consumer_mount_service_without_readonly" {
+  command = plan
+  variables {
+    datasets_recover_schedule_enabled = true
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_MOUNT_SERVICE = "true" })
+  }
+  expect_failures = [output.consumer_mounts]
+}
+
+run "reject_consumer_mount_datasets_without_readonly" {
+  command = plan
+  variables {
+    datasets_recover_schedule_enabled = true
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_MOUNT_DATASETS = "true" })
+  }
+  expect_failures = [output.consumer_mounts]
+}
+
+run "reject_consumer_mount_jobs_without_readonly" {
+  command = plan
+  variables {
+    datasets_recover_schedule_enabled = true
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_MOUNT_JOBS = "true" })
+  }
+  expect_failures = [output.consumer_mounts]
+}
+
+run "reject_consumer_mount_search_without_readonly" {
+  command = plan
+  variables {
+    datasets_recover_schedule_enabled = true
+    v2_settings                       = merge(var.v2_settings, { DFO_V2_MOUNT_SEARCH = "true" })
+  }
+  expect_failures = [output.consumer_mounts]
+}

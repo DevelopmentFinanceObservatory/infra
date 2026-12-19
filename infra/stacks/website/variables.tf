@@ -294,3 +294,15 @@ variable "alert_notification_channel" {
   type        = string
   default     = null
 }
+
+variable "sign_in_providers" {
+  description = "Social sign-in providers the service mounts, each as a <website name>-<provider>-client-id and -client-secret pair that the owner registers by hand (sign_in_providers.tf). The plan fails while a listed provider's secrets are missing. Empty mounts none, and /login offers no social sign-in."
+  type        = list(string)
+  default     = ["google", "github", "microsoft"]
+  nullable    = false
+
+  validation {
+    condition     = length(setsubtract(var.sign_in_providers, ["google", "github", "microsoft"])) == 0 && length(distinct(var.sign_in_providers)) == length(var.sign_in_providers)
+    error_message = "sign_in_providers must list distinct providers from google, github and microsoft."
+  }
+}

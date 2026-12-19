@@ -44,11 +44,15 @@ data "google_secret_manager_secret" "gemini" {
 
 # The Langfuse key pair the harness exports traces with. Like the Gemini key,
 # these two secrets are created outside terraform and only referenced here.
+# With var.langfuse_tracing_enabled false neither is read and the service
+# mounts no Langfuse setting, so the harness exports no traces.
 data "google_secret_manager_secret" "langfuse_public_key" {
+  count     = var.langfuse_tracing_enabled ? 1 : 0
   secret_id = "${var.namespace}-langfuse-public-key"
 }
 
 data "google_secret_manager_secret" "langfuse_secret_key" {
+  count     = var.langfuse_tracing_enabled ? 1 : 0
   secret_id = "${var.namespace}-langfuse-secret-key"
 }
 
@@ -78,11 +82,8 @@ module "ai_service" {
   container_port      = 8080
   retained_secret_ids = var.gemini_api_key_retained_secret_ids
 
-  secret_env_vars = {
+  secret_env_vars = merge({
     GOOGLE_API_KEY = { secret_id = data.google_secret_manager_secret.gemini.secret_id }
-    # Both Langfuse mounts read `latest`; see the `ai` stack README's "Langfuse tracing" section.
-    LANGFUSE_PUBLIC_KEY = { secret_id = data.google_secret_manager_secret.langfuse_public_key.secret_id }
-    LANGFUSE_SECRET_KEY = { secret_id = data.google_secret_manager_secret.langfuse_secret_key.secret_id }
     # No version pin, unlike the two below: this stack doesn't own the
     # version resource, so this mount always reads whatever the `apis` stack
     # most recently rotated to. A rotation there reaches this service only
@@ -110,7 +111,13 @@ module "ai_service" {
       # Pinned rather than latest so warm and new instances can never disagree during a rotation; the pin moves with the version resource, rolling the service in the same apply.
       version = google_secret_manager_secret_version.mcp_api_token.version
     }
-  }
+    },
+    # Both Langfuse mounts read `latest`; see the `ai` stack README's "Langfuse tracing" section.
+    var.langfuse_tracing_enabled ? {
+      LANGFUSE_PUBLIC_KEY = { secret_id = data.google_secret_manager_secret.langfuse_public_key[0].secret_id }
+      LANGFUSE_SECRET_KEY = { secret_id = data.google_secret_manager_secret.langfuse_secret_key[0].secret_id }
+    } : {},
+  )
 
   env_vars = merge({
     DFO_APIS_URL            = var.dfo_apis_url
@@ -122,10 +129,8 @@ module "ai_service" {
     DFO_SITE_ORIGIN = var.site_origin
     # The combined MCP server's service-wide ceiling on tool calls, one bucket
     # per instance shared by every outside caller (harness.combined_mcp).
-    COMBINED_MCP_REQUESTS_PER_S  = "20"
-    COMBINED_MCP_BURST           = "60"
-    LANGFUSE_BASE_URL            = local.langfuse_base_url
-    LANGFUSE_TRACING_ENVIRONMENT = local.langfuse_tracing_environment
+    COMBINED_MCP_REQUESTS_PER_S = "20"
+    COMBINED_MCP_BURST          = "60"
 
     # Selects the engine that answers a live studio turn: "orchestrator" is one
     # agent calling tools itself, "graph" is the workflow graph. The harness
@@ -146,6 +151,10 @@ module "ai_service" {
     # How Studio's planner, compiler and execute node reach data-mcp and analysis-mcp.
     # Unset leaves the harness default, loopback HTTP on the in-container mounts.
     var.studio_tool_transport != null ? { STUDIO_TOOL_TRANSPORT = var.studio_tool_transport } : {},
+    var.langfuse_tracing_enabled ? {
+      LANGFUSE_BASE_URL            = local.langfuse_base_url
+      LANGFUSE_TRACING_ENVIRONMENT = local.langfuse_tracing_environment
+    } : {},
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.ai_deployer.email}"]

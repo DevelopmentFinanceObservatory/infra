@@ -106,8 +106,8 @@ resource "google_bigquery_dataset_access" "langfuse_export_writer" {
 # mounts.
 resource "google_secret_manager_secret_iam_member" "langfuse_export_secret_access" {
   for_each = var.langfuse_export_enabled ? {
-    public = data.google_secret_manager_secret.langfuse_public_key.secret_id
-    secret = data.google_secret_manager_secret.langfuse_secret_key.secret_id
+    public = data.google_secret_manager_secret.langfuse_public_key[0].secret_id
+    secret = data.google_secret_manager_secret.langfuse_secret_key[0].secret_id
   } : {}
 
   project   = var.project_id
@@ -177,7 +177,7 @@ resource "google_cloud_run_v2_job" "langfuse_export" {
           name = "LANGFUSE_PUBLIC_KEY"
           value_source {
             secret_key_ref {
-              secret  = data.google_secret_manager_secret.langfuse_public_key.secret_id
+              secret  = data.google_secret_manager_secret.langfuse_public_key[0].secret_id
               version = "latest"
             }
           }
@@ -187,7 +187,7 @@ resource "google_cloud_run_v2_job" "langfuse_export" {
           name = "LANGFUSE_SECRET_KEY"
           value_source {
             secret_key_ref {
-              secret  = data.google_secret_manager_secret.langfuse_secret_key.secret_id
+              secret  = data.google_secret_manager_secret.langfuse_secret_key[0].secret_id
               version = "latest"
             }
           }
