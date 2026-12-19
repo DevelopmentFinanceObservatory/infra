@@ -1,8 +1,3 @@
-# Read from env.auto.tfvars and any -var-file the run passes.
-variable "v2_settings" {
-  type = map(string)
-}
-
 mock_provider "google" {
   mock_data "google_project" {
     defaults = { number = "533754688761" }
@@ -28,6 +23,40 @@ override_resource {
     email  = "dfo-prod-datasets-takedown@prod-fin-observatory.iam.gserviceaccount.com"
     member = "serviceAccount:dfo-prod-datasets-takedown@prod-fin-observatory.iam.gserviceaccount.com"
   }
+}
+
+# Every setting off and no owner value, so each run tests the stack from the
+# off state whatever env.auto.tfvars holds. A run that needs another value
+# sets it.
+variables {
+  v2_settings = {
+    DFO_V2_MOUNT_SERVICE      = "false"
+    DFO_V2_MOUNT_DATASETS     = "false"
+    DFO_V2_MOUNT_JOBS         = "false"
+    DFO_V2_MOUNT_SEARCH       = "false"
+    DFO_V2_MOUNT_GRAPH        = "false"
+    DFO_V2_MOUNT_COMPONENTS   = "false"
+    DFO_V2_COMPONENT_WRITES   = "false"
+    DFO_V2_IDENTITY           = "false"
+    DFO_V2_KEEPING            = "false"
+    DFO_V2_DEFINITION_ROWS    = "false"
+    DFO_V2_ANSWER_MEMO        = "false"
+    DFO_V2_LIVE_SLOT_PASS     = "false"
+    DFO_V2_ANSWER_SHARES      = "false"
+    DFO_EMIT_V2_PATHS         = "false"
+    DFO_TAKEDOWN_COMPONENTS   = "false"
+    DFO_SEARCH_CACHE_LAYERS   = "all"
+    DFO_ADMISSION             = "modules"
+    DATASETS_PRINCIPAL_SOURCE = "secret"
+  }
+  token_verify_keys_version                      = null
+  datasets_service_token_audience                = null
+  datasets_takedown_image                        = null
+  datasets_takedown_operators                    = []
+  datasets_edge_purge_token_version              = null
+  datasets_edge_purge_zone_id                    = null
+  datasets_recover_schedule_enabled              = false
+  datasets_reconcile_slot_holds_schedule_enabled = false
 }
 
 run "default_takedown_is_inactive" {

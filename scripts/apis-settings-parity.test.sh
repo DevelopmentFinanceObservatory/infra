@@ -160,6 +160,19 @@ check='
 '
 
 
+# Each root initialises into a data directory of this run's own, so a
+# parallel script initialising the same root cannot leave this one a
+# half-written .terraform. The directories go when the script exits.
+DATA="$(mktemp -d)"
+trap 'rm -rf "$DATA"' EXIT
+# Run in the root's directory: point TF_DATA_DIR at the root's data directory,
+# initialising it on first use.
+use_data_dir() {
+    TF_DATA_DIR="$DATA/$(basename "$(dirname "$PWD")")-$(basename "$PWD")"
+    export TF_DATA_DIR
+    [ -d "$TF_DATA_DIR" ] || terraform init -backend=false -lockfile=readonly -input=false -no-color >/dev/null
+}
+
 failed=0
 run() {
     local dir="$1"
@@ -167,7 +180,7 @@ run() {
     echo "== ${dir#"$ROOT"/} $*"
     (
         cd "$dir"
-        [ -d .terraform ] || terraform init -backend=false -lockfile=readonly -input=false -no-color >/dev/null
+        use_data_dir
         terraform test -json -verbose "$@" | jq -rn --argjson excluded "$EXCLUDED" "$check"
     ) || { echo "FAIL: ${dir#"$ROOT"/} $*"; failed=1; }
 }
@@ -184,6 +197,7 @@ run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings -var-file=readonly.
 echo "== infra/dfo-prod/apis v2-on.tfvars placeholders"
 (
     cd "$ROOT/infra/dfo-prod/apis"
+    use_data_dir
     out="$(terraform test -test-directory=tests/settings -var-file=v2-on.tfvars -no-color 2>&1)" && {
         echo "FAIL: v2-on.tfvars passed validation with its placeholders"
         exit 1
