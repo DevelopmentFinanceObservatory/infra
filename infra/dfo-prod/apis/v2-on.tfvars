@@ -29,6 +29,12 @@ v2_settings = {
 datasets_recover_schedule_enabled              = true
 datasets_reconcile_slot_holds_schedule_enabled = true
 
+# The website's origin (../website website_url). The website's v2 switches
+# make its pages post to /v2 through its gateway, which forwards the browser's
+# Origin, and the API refuses a /v2 POST from an Origin this list lacks. The
+# same list is the CORS allow-list the API answers every mounted surface with.
+dfo_cors_origins = "https://developmentfinance.org"
+
 # The published Secret Manager version of dfo-prod-token-verify-keys, the
 # public ES256 JWKS. DFO_V2_MOUNT_COMPONENTS needs it.
 token_verify_keys_version = "OWNER: numeric version"

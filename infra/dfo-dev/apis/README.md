@@ -26,7 +26,7 @@ The Datasets API reads its graph endpoint from `DATASETS_GRAPH_BASE_URL` and its
 
 The Graph API reads its DCP endpoint from `GRAPH_DCP_BASE_URL`, pointed at the same `dfo-dev` Data Commons service and carrying the same `/core/api` root as the two Datasets variables above, since `materialise.graph.LiveGraphReader` appends `/v2/node` and `/v2/observation` onto it the same way the Datasets clients append their own paths.
 
-`DFO_CORS_ORIGINS` is a comma-separated browser-origin allowlist applied platform-wide across every surface this service mounts, and starts empty: empty means no CORS headers are added, and a wildcard is never used. It gains the Data Commons service's origin once the in-container engine is retired and that service's browser-side prototypes start calling this service cross-origin.
+`DFO_CORS_ORIGINS` is a comma-separated browser-origin allowlist applied platform-wide across every surface this service mounts, and starts empty: empty means no CORS headers are added, and a wildcard is never used. It is also the list the `/v2` POST routes check a request's `Origin` against. Dev holds no v2 turn-on set yet. The tfvars file that turns the `/v2` mounts on here sets `dfo_cors_origins` to the dev website's origin, `https://dfo-dev-website-staging-zms5lj4zhq-nn.a.run.app` (../website `website_url`), beside them.
 
 ## Ownership split with the `dfo-apis` repo
 
@@ -456,7 +456,7 @@ Get release approval before the first operation that can close this rollback win
 
 The v2 Graph and component groups, component writes and the component takedown walk are independently disabled by default. Mount the readers after the Step 6 migrations. Keep recovery and the daily hold reconciliation running when pausing writes. Drain pending and running `component_pass` operations before rolling worker code back past the component pass runner.
 
-`env.auto.tfvars` lists every v2 setting this stack renders for the API in `v2_settings`, each with its value, and the API service carries the map as its environment. Set `DFO_EMIT_V2_PATHS` to `true` after the equivalent destination readers serve those links. That setting reaches the API service, worker and maintenance Job together so the same version's artifacts agree on their links. `DFO_ADMISSION` stays `modules` until the admission comparison passes, then `classes`.
+`env.auto.tfvars` lists every v2 setting this stack renders for the API in `v2_settings`, each with its value, and the API service carries the map as its environment. Set `DFO_EMIT_V2_PATHS` to `true` after the equivalent destination readers serve those links. That setting reaches the API service, worker and maintenance Job together so the same version's artifacts agree on their links. `DFO_ADMISSION` stays `modules` until the admission comparison passes, then `classes`. `dfo_cors_origins` must list the website's origin before the website's v2 switches go on: the site's pages post to `/v2/search/resolve` and `/v2/datasets/{id}/versions` through its `/v2` gateway, which forwards the browser's `Origin`, and the API refuses a `/v2` POST from an `Origin` the list lacks. The same list is the CORS allow-list the API's middleware answers every mounted surface with, so each origin on it can call every surface from a browser, not only `/v2`. `scripts/apis-settings-parity.test.sh` fails any apis tfvars file that mounts `/v2` search or datasets without its environment's website origin on the list.
 
 ## Component and dataset takedown Job
 
