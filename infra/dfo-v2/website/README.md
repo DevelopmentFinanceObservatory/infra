@@ -16,17 +16,31 @@ The root links every stack file except these six, and replaces a seventh:
 
 ## Order
 
-Apply ../foundation, ../platform, ../apis, ../deploy-identity and ../ai first. Pass the platform outputs `psc_service_attachment_uri` and `dns_name` as `TF_VAR_platform_psc_service_attachment_uri` and `TF_VAR_platform_dns_name`. The root builds its own network path to the database on `10.101.1.0/24`, because the stack builds it in main.tf beside the service.
+Apply ../foundation, ../platform, ../apis, ../deploy-identity and ../ai first. Pass the platform outputs `psc_service_attachment_uri` and `dns_name` as `TF_VAR_platform_psc_service_attachment_uri` and `TF_VAR_platform_dns_name`. The root builds its own network path to the database on `10.101.1.0/24`, because the stack builds it in main.tf beside the service. The operator who plans and applies needs permission to impersonate `dfo-infra-applier@v2-fin-observatory.iam.gserviceaccount.com` (`roles/iam.serviceAccountTokenCreator` on it), since sql_provider.tf runs the database provisioning scripts as that account.
 
 ## Access
 
 Only a caller with `roles/run.invoker` on the service reaches it. The members of the `invokers` object in `dfo-v2-apis-principals` get the invoker and viewer roles here too (access.tf), and open it with `gcloud run services proxy dfo-v2-website --region=northamerica-northeast1 --project=v2-fin-observatory`. The runtime account `dfo-v2-website-run@v2-fin-observatory.iam.gserviceaccount.com` invokes the API through the stack's own grant. Its Studio and `/mcp` proxies reach `dfo-v2-ai`, which is public behind its bearer tokens (../ai/README.md, "Public endpoint").
+
+Component and guest journeys are out of reach on this deployment. The API refuses `DFO_V2_MOUNT_COMPONENTS` while `use_dev_mixer` is true, so ../apis/consumers.tfvars, layered on the read-only replay, leaves the components mount off. Through `gcloud run services proxy`, `Origin` stays the local address while `Host` becomes the service's, so `refuseCrossOrigin` answers guest registration (`POST /api/guest`), the docs playground and Library writes 403 `cross_origin`. Search, datasets, downloads, shares and Studio turns do not run that check.
+
+## Website v2 switches
+
+`website_v2` in env.auto.tfvars follows the mounts of ../apis/consumers.tfvars: service, datasets, jobs and search, with identity version 2 and keeping. It turns on three switches:
+
+- `versions_enabled` moves downloads onto `POST /v2/datasets/{id}/versions` and opens the site's `/v2/*` gateway.
+- `search_enabled` moves the search page onto `POST /v2/search/resolve`. It needs `versions_enabled` too.
+- `studio_seed_enabled` hands a v2 answer to Studio, which reads it back through routes 4 and 6 (search, and the definitions under the datasets mount with identity version 2).
+
+The rest stay off. `graph_enabled` needs the graph mount. `components_enabled`, `component_accounts_enabled`, `component_share_writes_enabled`, `component_share_redirects_enabled` and `download_citations_enabled` need the components mount, which the API refuses on the read-only replay. `visitor_tokens_enabled` needs a pinned signing key version. `tests/v2.tftest.hcl` and `tests/v2.sh` pin the set.
 
 The deployer `dfo-website-deployer` pushes to the `dfo-website` repository this root creates, and the stack grants it the service and the migrate Job. The repository's cleanup policies (access.tf) keep the 10 most recent images and delete tagged images older than 30 days.
 
 ## Environment handoff
 
 `scripts/handoff.sh` covers dev and production only, so set these by hand in the `v2` environment of `DevelopmentFinanceObservatory/website`, then check them with `gh variable list --repo DevelopmentFinanceObservatory/website --env v2`. The names are the ones dfo-website's `deploy/README.md` lists on its `v2` branch.
+
+The `v2` deploy runs only once the repository variable `DEPLOY_V2` (a repository variable, outside the environment) is `true`. Set it after the environment holds the values below; until then a push to `v2` skips the deploy.
 
 | GitHub name           | Kind   | Value                                                             | Source                                                        |
 | --------------------- | ------ | ----------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -51,4 +65,4 @@ terraform test
 bash tests/v2.sh
 ```
 
-The tests mock Google resources. `tests/v2.sh` checks the mocked plan: the service is private, has no warm instance, its subnet sits in the v2 block, only the migrate Job exists, and nothing from the left-out files is planned.
+The tests mock Google resources. `tests/v2.sh` checks the mocked plan: the service is private, has no warm instance, its subnet sits in the v2 block, only the migrate Job exists, nothing from the left-out files is planned, the three v2 switches above are the only ones on, no planned value names a dev or production resource, and the deployer's one registry grant is writer on `dfo-website`. `scripts/terraform-tests.test.sh` runs it in CI after the root's `terraform test`.

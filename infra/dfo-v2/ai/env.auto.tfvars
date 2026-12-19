@@ -8,8 +8,11 @@ apis_service_name                        = "dfo-v2-apis"
 datasets_first_party_principal_secret_id = "dfo-v2-datasets-first-party-principal"
 live_refresh_principal_secret_id         = "dfo-v2-live-refresh-principal"
 caller_principal_secret_id               = "dfo-v2-caller-principal"
+# A chart view's iframe loads the presentation files from the MCP host's
+# browser, which sends no bearer, so they come from this public service's own
+# open /mcp/presentation mount, not the private website.
+presentation_public_url = "https://dfo-v2-ai-950587840944.northamerica-northeast1.run.app/mcp/presentation"
 # The private v2 website (../website), deterministic Cloud Run URL.
-presentation_public_url           = "https://dfo-v2-website-950587840944.northamerica-northeast1.run.app/mcp/presentation"
 site_origin                       = "https://dfo-v2-website-950587840944.northamerica-northeast1.run.app"
 platform_postgres_instance_name   = "dfo-v2-platform-postgres"
 platform_postgres_connection_name = "v2-fin-observatory:northamerica-northeast1:dfo-v2-platform-postgres"

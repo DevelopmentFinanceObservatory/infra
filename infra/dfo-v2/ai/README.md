@@ -4,7 +4,7 @@ This root runs the shared ai stack in `v2-fin-observatory` as one service, `dfo-
 
 ## Order
 
-Apply ../foundation, ../platform, ../apis and ../deploy-identity first. The service and the maintenance Jobs send their egress onto the API root's `dfo-v2-apis-psc` subnet and use that root's endpoint and private zone for the database, so this root leaves out the stack's network.tf and builds no network. In its place, network.tf declares `module "psc_network"` from `shared-psc-network/`, which reads that network and subnet by name and gives the two outputs the stack's main.tf and harness_maintenance_jobs.tf read. The plan fails if ../apis has not built them. It reads the API root's principal secrets by id.
+Apply ../foundation, ../platform, ../apis and ../deploy-identity first. The service and the maintenance Jobs send their egress onto the API root's `dfo-v2-apis-psc` subnet and use that root's endpoint and private zone for the database, so this root leaves out the stack's network.tf and builds no network. In its place, network.tf declares `module "psc_network"` from `shared-psc-network/`, which reads that network and subnet by name and gives the two outputs the stack's main.tf and harness_maintenance_jobs.tf read. The plan fails if ../apis has not built them. It reads the API root's principal secrets by id. The operator who plans and applies needs permission to impersonate `dfo-infra-applier@v2-fin-observatory.iam.gserviceaccount.com` (`roles/iam.serviceAccountTokenCreator` on it), since sql_provider.tf runs the database provisioning scripts as that account.
 
 The service's images live in this root's own `dfo-ai` Docker repository (access.tf), and the ai deployer holds `roles/artifactregistry.writer` on that repository alone. It has no grant on `datacommons`, which holds the API's images. The repository's cleanup policies (access.tf) delete a tagged image once it is more than 30 days old, unless it is among the 10 most recent versions, which `keep-recent` keeps whatever their age. Untagged images match neither policy and stay. Every deploy pushes an image tagged with its commit, so an image older than 30 days survives only while fewer than ten newer deploys have run.
 
@@ -27,7 +27,14 @@ The harness's own tokens guard everything that reads data or spends model calls:
 - `/mcp/*` takes `MCP_API_TOKEN` (`dfo-v2-mcp-api-token`).
 - `POST /api/studio/refresh` takes `LIVE_REFRESH_PRINCIPAL`, which ../apis owns.
 
-Three things answer anyone without a token: the presentation theme stylesheets under `/mcp/presentation`, `/status/telemetry`, and `/healthz`. These give the service name, version and telemetry backend. `/healthz` reaches the app only on a path Cloud Run's front end does not answer itself.
+These paths answer anyone without a token:
+
+- the files under `/mcp/presentation`: the theme stylesheets, the chart renderer and its fonts, which a chart view's iframe loads from the MCP host's browser with no bearer;
+- `/docs`, `/docs/oauth2-redirect`, `/redoc` and `/openapi.json`, FastAPI's defaults, which give the route schema;
+- `/mcp/healthz`, the child servers' health;
+- `/status/telemetry` and `/healthz`, which give the service name, version and telemetry backend. `/healthz` reaches the app only on a path Cloud Run's front end does not answer itself.
+
+None of them runs a model or reads data, and the dev and production services answer the same paths. `presentation_public_url` points at this service's own `/mcp/presentation`, since the private website would refuse the iframe's requests.
 
 Testers read the two tokens through the reader objects of `dfo-v2-ai-principals`. The runtime account `dfo-v2-ai-run@v2-fin-observatory.iam.gserviceaccount.com` invokes the API through the stack's own grant.
 
@@ -48,6 +55,8 @@ A Job created after the first deploy, for example after a destroy, starts on the
 ## Environment handoff
 
 `scripts/handoff.sh` covers dev and production only, so set these by hand in the `v2` environment of `DevelopmentFinanceObservatory/ai`, then check them with `gh variable list --repo DevelopmentFinanceObservatory/ai --env v2`. The names are the ones dfo-ai's `deploy/README.md` lists on its `v2` branch.
+
+The `v2` deploy runs only once the repository variable `DEPLOY_V2` (a repository variable, outside the environment) is `true`. Set it after the environment holds the values below; until then a push to `v2` skips the deploy.
 
 | GitHub name                   | Kind   | Value                                                        | Source                                                         |
 | ----------------------------- | ------ | ------------------------------------------------------------ | -------------------------------------------------------------- |
@@ -72,4 +81,4 @@ terraform test
 bash tests/v2.sh
 ```
 
-The tests mock Google resources. `tests/v2.sh` checks the mocked plan: the root's one grant to `allUsers` or `allAuthenticatedUsers` is `roles/run.invoker` for `allUsers` on `dfo-v2-ai`, the service has no warm instance, uses the API root's network, mounts no Langfuse setting, and the root plans no network resource. It also checks the four Jobs by name, that nothing is imported, and that nothing is scheduled. `terraform test` checks each Job's image, retries, subnet and default arguments.
+The tests mock Google resources. `tests/v2.sh` checks the mocked plan: the root's one grant to `allUsers` or `allAuthenticatedUsers` is `roles/run.invoker` for `allUsers` on `dfo-v2-ai`, the service has no warm instance, uses the API root's network, mounts no Langfuse setting, and the root plans no network resource. It also checks the four Jobs by name, that nothing is imported, and that nothing is scheduled. It also checks that no planned value names a dev or production resource and that the deployer's one registry grant is writer on `dfo-ai`. `terraform test` checks each Job's image, retries, subnet and default arguments. `scripts/terraform-tests.test.sh` runs `tests/v2.sh` in CI after the root's `terraform test`.

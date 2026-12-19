@@ -5,7 +5,7 @@ project_id                        = "v2-fin-observatory"
 region                            = "northamerica-northeast1"
 namespace                         = "dfo-v2"
 tier                              = "production"
-deployer_service_account          = "dfo-website-deployer@v2-fin-observatory.iam.gserviceaccount.com" # ../deploy-identity output website_service_account
+deployer_service_account          = "dfo-website-deployer@v2-fin-observatory.iam.gserviceaccount.com" # ../deploy-identity output consumer_service_accounts.website
 cloudsql_login_role_id            = "dfoV2WebsiteCloudsqlLoginOnly"
 platform_postgres_instance_name   = "dfo-v2-platform-postgres"
 platform_postgres_connection_name = "v2-fin-observatory:northamerica-northeast1:dfo-v2-platform-postgres"
@@ -36,3 +36,17 @@ studio_prompt_enabled                    = true
 api_key_tag_secrets_version              = "1"
 # The `none` placeholder, which admits nobody.
 admin_emails_version = "1"
+
+# The website's v2 switches follow the API overlay's mounts
+# (../apis/consumers.tfvars: service, datasets, jobs and search, identity 2 and
+# keeping). Versions moves downloads onto /v2/datasets and opens the /v2
+# gateway, search moves the search page onto POST /v2/search/resolve and needs
+# versions, and the Studio seed hands a v2 answer to Studio, which reads it
+# through routes 4 and 6. Graph, components, component accounts, share writes,
+# share redirects and download citations need the graph or components mount,
+# which that overlay leaves off, and visitor tokens need a pinned signing key.
+website_v2 = {
+  versions_enabled    = true
+  search_enabled      = true
+  studio_seed_enabled = true
+}

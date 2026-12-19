@@ -53,6 +53,16 @@ run "private_service_without_extras" {
     condition     = length(data.google_secret_manager_secret.token_signing_key) == 0 && !contains(keys(local.token_signing_secret), "DFO_TOKEN_SIGNING_KEY")
     error_message = "With no version pinned the website reads no signing key."
   }
+
+  # The switch set follows the API overlay's mounts (env.auto.tfvars).
+  assert {
+    condition = { for name, on in var.website_v2 : name => on if on } == {
+      versions_enabled    = true
+      search_enabled      = true
+      studio_seed_enabled = true
+    }
+    error_message = "v2 turns on the versions, search and Studio seed switches and no other."
+  }
 }
 
 run "signing_key_is_the_api_roots" {

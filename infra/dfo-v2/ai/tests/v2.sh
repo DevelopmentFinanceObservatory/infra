@@ -5,8 +5,9 @@
 # allUsers as run.invoker on the ai service. It scales to zero, egresses onto
 # the API root's network and mounts no Langfuse setting. The root builds no
 # network of its own, creates the four harness maintenance Jobs, imports
-# nothing and schedules nothing. Extra arguments go to terraform test, for a
-# negative control.
+# nothing and schedules nothing. No planned value names a dev or production
+# resource, and the deployer's one registry grant is writer on this root's
+# dfo-ai. Extra arguments go to terraform test, for a negative control.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 terraform test -json -verbose "$@" |
@@ -32,5 +33,9 @@ terraform test -json -verbose "$@" |
           ($rc | map(select(.type == "google_cloud_run_v2_job")) | map(.change.after.name) | sort)
             == ["dfo-v2-ai-cited-frames-export", "dfo-v2-ai-conversion-restore", "dfo-v2-ai-plan-rewrite", "dfo-v2-ai-price-key-rewrite"],
           ($rc | map(select(.change.importing != null)) | length) == 0,
-          ($rc | map(select(.type == "google_cloud_scheduler_job")) | length) == 0
+          ($rc | map(select(.type == "google_cloud_scheduler_job")) | length) == 0,
+          ($rc | map(.change.after) | tostring | test("dfo-dev|dfo-prod|dev-fin|prod-fin") | not),
+          ($rc | map(select(.type | startswith("google_artifact_registry_repository_iam")))
+           | map({type, repository: .change.after.repository, role: .change.after.role}))
+            == [{type: "google_artifact_registry_repository_iam_member", repository: "dfo-ai", role: "roles/artifactregistry.writer"}]
         ] | all'
