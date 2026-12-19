@@ -399,6 +399,54 @@ variable "warm_before_ready" {
   }
 }
 
+variable "apis_cpu" {
+  description = "vCPU limit of each API instance. Cloud Run allows at most 4 GiB of memory on one vCPU and 8 GiB on two. The inline build slots follow it: one per vCPU, with one kept for signed-in callers from two vCPUs up."
+  type        = string
+  default     = "1"
+
+  validation {
+    condition     = contains(["1", "2", "4"], var.apis_cpu)
+    error_message = "Set apis_cpu to \"1\", \"2\" or \"4\"."
+  }
+}
+
+variable "apis_memory" {
+  description = "Memory limit of each API instance, in Mi or Gi. The coverage-backed Search and Datasets surfaces can hold the old and new index at once during a recheck, so the limit covers that peak. A graph release swap holds the old and new release in memory at once as well."
+  type        = string
+  default     = "4Gi"
+
+  validation {
+    condition     = can(regex("^[0-9]+(Mi|Gi)$", var.apis_memory))
+    error_message = "Give apis_memory in Mi or Gi, for example \"4Gi\"."
+  }
+
+  validation {
+    condition = try(
+      tonumber(regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[0]) * (regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[1] == "Gi" ? 1024 : 1) <= lookup({ "1" = 4096, "2" = 8192, "4" = 16384 }, var.apis_cpu, 0),
+      false
+    )
+    error_message = "Cloud Run allows at most 4 GiB of memory on one vCPU, 8 GiB on two and 16 GiB on four. Raise apis_cpu for more."
+  }
+}
+
+variable "apis_cpu_always_allocated" {
+  description = "Keep the API's CPU allocated between requests. warm_before_ready keeps it allocated as well."
+  type        = bool
+  default     = false
+}
+
+variable "apis_max_request_concurrency" {
+  description = "Most requests one API instance serves at once. Null leaves the service's live value in place, since the provider keeps a value it is not given. Production's API runs at 160, a value no file in this repository sets."
+  type        = number
+  default     = null
+}
+
+variable "apis_liveness_probe" {
+  description = "Restart an API instance whose GET /livez fails three checks in a row, 10 seconds apart. Turn on only for an image that serves /livez."
+  type        = bool
+  default     = false
+}
+
 variable "graph_bound_reads" {
   description = "Default foreground Search graph reads to 2.5 seconds after admission when the caller provides no explicit deadline. The request deadline always applies."
   type        = bool
@@ -419,18 +467,4 @@ variable "search_stream_accepted" {
   description = "Send accepted before generation refresh on Search streams."
   type        = bool
   default     = false
-}
-
-variable "v2_answer_memo" {
-  description = "Enable shared Search readings and answers for the isolated v2 measurement."
-  type        = bool
-  default     = false
-
-  validation {
-    condition = !var.v2_answer_memo || (
-      var.project_id == "v2-fin-observatory" && !var.allow_unauthenticated &&
-      var.search_measurement && (var.graph_release_enabled || var.use_dev_mixer) && var.graph_release_coverage && var.graph_release_origin
-    )
-    error_message = "The Step 1 memo requires a private v2 API with request metrics, published serving views and either an active release builder or the read-only dev mixer."
-  }
 }

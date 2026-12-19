@@ -56,11 +56,13 @@ resource "google_sql_database_instance" "platform" {
   settings {
     # A dedicated-core tier carrying Google's standard SLA: db-custom-1-3840
     # (one vCPU, 3.75 GB) in dev and db-custom-2-7680 (two vCPUs, 7.5 GB) in
-    # prod. ENTERPRISE keeps this stack on the lighter edition. Both are
-    # zonal, the default availability_type, which has no standby in a second
-    # zone.
+    # prod. ENTERPRISE keeps this stack on the lighter edition.
     tier    = var.tier
     edition = "ENTERPRISE"
+
+    # REGIONAL keeps a standby in a second zone and fails over to it. ZONAL
+    # has no standby, so a zone fault stops every reader of this instance.
+    availability_type = var.availability_type
 
     # The API-level deletion guard. The top-level deletion_protection
     # comment above says why both exist.

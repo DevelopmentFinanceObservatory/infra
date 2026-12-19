@@ -31,3 +31,6 @@ langfuse_export_enabled = true
 
 # Studio calls data-mcp and analysis-mcp inside the harness process.
 studio_tool_transport = "in_process"
+
+# The hand-made plan rewrite Job is imported into harness_maintenance_jobs.tf.
+adopt_hand_made_plan_rewrite_job = true

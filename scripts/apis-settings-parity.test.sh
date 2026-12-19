@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# Three checks on the apis v2 settings.
+#
+# Overlay keys, with no terraform needed: every tfvars file under
+# infra/dfo-*/apis that sets v2_settings names exactly the keys of
+# dfo-v2/apis/env.auto.tfvars, so an overlay that restates the map cannot drop
+# a key added later.
+#
+# Off values, with no terraform needed: each environment's env.auto.tfvars
+# sets every key to its value in OFF below, the value the application reads
+# when the variable is unset, or, in a root with a v2-on.tfvars, every key to
+# that file's value. OFF is this repository's record of those defaults, and
+# the container check below makes each tfvars value the one every container
+# renders.
+#
+# Container parity, with terraform: every Cloud Run container in the apis
+# stack that runs the application image carries every entry of the plan's
+# v2_settings input, read from the stack's v2_settings output, and of the
+# principal group in its v2_container_env output: each key present, each value
+# equal to the input's. No container may set a DFO_V2_* variable the map does
+# not name. In a plan whose principal source is account, every container must
+# also carry a non-empty DATASETS_SERVICE_TOKEN_AUDIENCE. It plans each apis root with mocked providers
+# (tests/settings in dfo-dev, dfo-prod and dfo-v2, where dfo-v2 adds an
+# account-mode run) and reads every
+# google_cloud_run_v2_service and google_cloud_run_v2_job from the plan, so a
+# new Job is covered without being named here. The dfo-v2 root also plans the
+# Step 6 runs with step6.tfvars, and the dfo-prod root plans v2-on.tfvars
+# with stand-in owner values (tests/v2on), so the takedown Job and the values
+# those overlays turn on are covered too.
+#
+# The search query parser service runs another repository's image and is the
+# one container left out (EXCLUDED below). The rehearsal root
+# (infra/dfo-v2/rehearsal) runs the application image on code defaults by
+# design and sits outside the apis stack, so no plan here reads it.
+#
+# It prints how many containers each plan covered and fails when a plan
+# covers none or no plan renders the map. A run that expects a validation
+# failure renders no map and is not counted. Init downloads the google
+# provider, so set TF_PLUGIN_CACHE_DIR to reuse one.
+#
+# checks.yml runs it whole on every pull request through scripts/run-tests.sh,
+# with terraform installed. Without terraform on PATH only the first two
+# checks run. To run it by hand:
+#   scripts/apis-settings-parity.test.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+EXCLUDED='["google_cloud_run_v2_service.parser"]'
+
+# The keys of the v2_settings block in one tfvars file, sorted, one per line.
+map_keys() {
+    awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 } inside { print $1 }' "$1" | sort
+}
+
+base="$ROOT/infra/dfo-v2/apis/env.auto.tfvars"
+base_keys="$(map_keys "$base")"
+[ -n "$base_keys" ] || { echo "FAIL: no v2_settings keys in ${base#"$ROOT"/}"; exit 1; }
+overlays=0
+overlay_failed=0
+for f in "$ROOT"/infra/dfo-*/apis/*.tfvars; do
+    grep -q '^v2_settings = {' "$f" || continue
+    overlays=$((overlays + 1))
+    if [ "$(map_keys "$f")" != "$base_keys" ]; then
+        echo "FAIL: ${f#"$ROOT"/} names other v2_settings keys than ${base#"$ROOT"/}:"
+        diff <(echo "$base_keys") <(map_keys "$f") || true
+        overlay_failed=1
+    fi
+done
+echo "overlay keys: checked $overlays files against $(echo "$base_keys" | wc -l | tr -d ' ') keys"
+[ "$overlays" -gt 0 ] || { echo "FAIL: no tfvars file sets v2_settings"; exit 1; }
+[ "$overlay_failed" -eq 0 ] || exit 1
+
+# Every v2 setting with the value the application reads when it is unset.
+OFF='DFO_V2_MOUNT_SERVICE=false
+DFO_V2_MOUNT_DATASETS=false
+DFO_V2_MOUNT_JOBS=false
+DFO_V2_MOUNT_SEARCH=false
+DFO_V2_MOUNT_GRAPH=false
+DFO_V2_MOUNT_COMPONENTS=false
+DFO_V2_COMPONENT_WRITES=false
+DFO_V2_IDENTITY=false
+DFO_V2_KEEPING=false
+DFO_V2_DEFINITION_ROWS=false
+DFO_V2_ANSWER_MEMO=false
+DFO_V2_LIVE_SLOT_PASS=false
+DFO_V2_ANSWER_SHARES=false
+DFO_EMIT_V2_PATHS=false
+DFO_TAKEDOWN_COMPONENTS=false
+DFO_SEARCH_CACHE_LAYERS=all
+DFO_ADMISSION=modules
+DATASETS_PRINCIPAL_SOURCE=secret'
+off_keys="$(echo "$OFF" | cut -d= -f1 | sort)"
+if [ "$off_keys" != "$base_keys" ]; then
+    echo "FAIL: OFF names other keys than ${base#"$ROOT"/}:"
+    diff <(echo "$base_keys") <(echo "$off_keys") || true
+    exit 1
+fi
+off_values() {
+    awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 }
+        inside { gsub(/"/, "", $3); print $1 "=" $3 }' "$1" | sort
+}
+# A root with a v2-on.tfvars turns v2 on by copying that file's map into its
+# env.auto.tfvars, so there the map may also equal v2-on.tfvars's whole. The
+# plans below hold the on values to every validation.
+roots=0
+on_roots=0
+off_failed=0
+for f in "$ROOT"/infra/dfo-*/apis/env.auto.tfvars; do
+    roots=$((roots + 1))
+    values="$(off_values "$f")"
+    [ "$values" = "$(echo "$OFF" | sort)" ] && continue
+    on="$(dirname "$f")/v2-on.tfvars"
+    if [ -f "$on" ] && [ "$values" = "$(off_values "$on")" ]; then
+        on_roots=$((on_roots + 1))
+        continue
+    fi
+    echo "FAIL: ${f#"$ROOT"/} sets v2_settings to neither the complete off map nor a complete v2-on.tfvars map:"
+    diff <(echo "$OFF" | sort) <(echo "$values") || true
+    off_failed=1
+done
+echo "off values: checked $roots roots against $(echo "$OFF" | wc -l | tr -d ' ') keys, $on_roots of them on"
+[ "$roots" -gt 0 ] || { echo "FAIL: no apis env.auto.tfvars found"; exit 1; }
+[ "$off_failed" -eq 0 ] || exit 1
+
+if ! command -v terraform >/dev/null; then
+    echo "skip apis settings parity: terraform not on PATH"
+    exit 0
+fi
+
+# Reads `terraform test -json -verbose` output on stdin. Prints one line per
+# plan and exits non-zero on any mismatch or on a plan with no containers.
+check='
+  [inputs | select(.type == "test_plan") | .test_plan
+   | select(.output_changes.v2_container_env != null)
+   | .output_changes.v2_settings.after as $settings
+   | (.output_changes.v2_container_env.after + $settings) as $want
+   | [.resource_changes[]
+      | select(.mode == "managed" and .change.after != null)
+      | select(.type == "google_cloud_run_v2_service" or .type == "google_cloud_run_v2_job")
+      | select(.address | sub("\\[[^]]*\\]$"; "") as $a | $excluded | index($a) | not)
+      | .address as $address
+      | (.change.after.template[0] | (.template[0] // .)).containers[]
+      | {address: $address,
+         env: ([.env[]? | {key: .name, value: .value}] | from_entries)}
+      | .env as $env
+      | .wrong = [($want | keys[] | select($env[.] != $want[.])),
+                  ($env | keys[] | . as $name
+                   | select(startswith("DFO_V2_") and ($settings | has($name) | not))
+                   | "\(.) set outside v2_settings"),
+                  (if $want.DATASETS_PRINCIPAL_SOURCE == "account"
+                      and (($env.DATASETS_SERVICE_TOKEN_AUDIENCE // "") == "")
+                   then "DATASETS_SERVICE_TOKEN_AUDIENCE empty in account mode" else empty end)]
+     ] as $containers
+   | {count: ($containers | length), source: $want.DATASETS_PRINCIPAL_SOURCE,
+      wrong: [$containers[] | select(.wrong | length > 0) | "\(.address): \(.wrong | join(", "))"]}]
+  | (.[] | "covered \(.count) containers (\(.source) authority)" + (if (.wrong | length) > 0 then "; mismatched " + (.wrong | join("; ")) else "" end)),
+    (if length == 0 or any(.[]; .count == 0 or (.wrong | length) > 0)
+     then error("v2 settings differ between apis containers, or a plan covered no containers")
+     else empty end)
+'
+
+
+# Each root initialises into a data directory of this run's own, so a
+# parallel script initialising the same root cannot leave this one a
+# half-written .terraform. The directories go when the script exits.
+DATA="$(mktemp -d)"
+trap 'rm -rf "$DATA"' EXIT
+# Run in the root's directory: point TF_DATA_DIR at the root's data directory,
+# initialising it on first use.
+use_data_dir() {
+    TF_DATA_DIR="$DATA/$(basename "$(dirname "$PWD")")-$(basename "$PWD")"
+    export TF_DATA_DIR
+    [ -d "$TF_DATA_DIR" ] || terraform init -backend=false -lockfile=readonly -input=false -no-color >/dev/null
+}
+
+failed=0
+run() {
+    local dir="$1"
+    shift
+    echo "== ${dir#"$ROOT"/} $*"
+    (
+        cd "$dir"
+        use_data_dir
+        terraform test -json -verbose "$@" | jq -rn --argjson excluded "$EXCLUDED" "$check"
+    ) || { echo "FAIL: ${dir#"$ROOT"/} $*"; failed=1; }
+}
+
+run "$ROOT/infra/dfo-dev/apis" -test-directory=tests/settings
+run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/settings
+run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings
+run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/step6 -var-file=step6.tfvars
+run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
+run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings -var-file=readonly.tfvars -var-file=consumers.tfvars
+
+# dfo-prod/apis/v2-on.tfvars holds placeholders for the values only the owner
+# supplies. Planned as committed, each one must fail its own validation.
+echo "== infra/dfo-prod/apis v2-on.tfvars placeholders"
+(
+    cd "$ROOT/infra/dfo-prod/apis"
+    use_data_dir
+    out="$(terraform test -test-directory=tests/settings -var-file=v2-on.tfvars -no-color 2>&1)" && {
+        echo "FAIL: v2-on.tfvars passed validation with its placeholders"
+        exit 1
+    }
+    missing=0
+    for v in token_verify_keys_version datasets_service_token_audience datasets_takedown_image \
+        datasets_takedown_operators datasets_edge_purge_token_version datasets_edge_purge_zone_id; do
+        line="$(grep -n "^$v " v2-on.tfvars | cut -d: -f1)"
+        if [ -z "$line" ] || ! grep -q "on v2-on.tfvars line $line:" <<<"$out"; then
+            echo "FAIL: no validation failure for $v"
+            missing=1
+        fi
+    done
+    [ "$missing" -eq 0 ] && echo "refused all 6 placeholders"
+    exit "$missing"
+) || failed=1
+
+exit "$failed"

@@ -156,6 +156,14 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
         command = ["python"]
         args    = ["-m", "search.catalogue.job"]
 
+        # Every v2 setting and the principal group, identical to the API service's.
+        dynamic "env" {
+          for_each = local.v2_container_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
         # A build peaks near 1.2 GB resident. It loads the coverage index and
         # the origin catalogue the apis service holds, so the limits match
         # the service's and grow with the same data. One CPU suffices because

@@ -103,12 +103,39 @@ datasets_analysis_refuse_unmigrated_recipes = true
 datasets_reference_gate_accepts_uri = "gs://prod-fin-observatory-datasets-pinned/reference-gate/accepts-20261204T130834Z.txt#1796389717747232"
 
 
-# Step 6 starts with legacy readers and module admission. Compare the
-# workload audience in secret mode before any authority change.
-datasets_principal_source = "secret"
-dfo_admission             = "modules"
-dfo_emit_v2_paths         = false
-v2_mount_graph            = false
-v2_mount_components       = false
-v2_component_writes       = false
-takedown_components       = false
+# Every v2 setting this stack renders for the API, all off. Step 6 starts with legacy readers
+# and module admission. Compare the workload audience in secret mode before
+# any authority change.
+v2_settings = {
+  DFO_V2_MOUNT_SERVICE      = "false"
+  DFO_V2_MOUNT_DATASETS     = "false"
+  DFO_V2_MOUNT_JOBS         = "false"
+  DFO_V2_MOUNT_SEARCH       = "false"
+  DFO_V2_MOUNT_GRAPH        = "false"
+  DFO_V2_MOUNT_COMPONENTS   = "false"
+  DFO_V2_COMPONENT_WRITES   = "false"
+  DFO_V2_IDENTITY           = "false"
+  DFO_V2_KEEPING            = "false"
+  DFO_V2_DEFINITION_ROWS    = "false"
+  DFO_V2_ANSWER_MEMO        = "false"
+  DFO_V2_LIVE_SLOT_PASS     = "false"
+  DFO_V2_ANSWER_SHARES      = "false"
+  DFO_EMIT_V2_PATHS         = "false"
+  DFO_TAKEDOWN_COMPONENTS   = "false"
+  DFO_SEARCH_CACHE_LAYERS   = "all"
+  DFO_ADMISSION             = "modules"
+  DATASETS_PRINCIPAL_SOURCE = "secret"
+}
+
+# What the v2 mounts, components, visitor tokens, account authority and
+# takedown read, all off. Turning v2 on replaces these values and the map
+# above with those in v2-on.tfvars, with the owner's value for each
+# placeholder there.
+token_verify_keys_version                      = null
+datasets_service_token_audience                = null
+datasets_takedown_image                        = null
+datasets_takedown_operators                    = []
+datasets_edge_purge_token_version              = null
+datasets_edge_purge_zone_id                    = null
+datasets_recover_schedule_enabled              = false
+datasets_reconcile_slot_holds_schedule_enabled = false

@@ -89,3 +89,25 @@ parser_service = {
   image = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve@sha256:9aad2a5ef92e7d369d226137f1835836d592c234c8c0bb8f61425a2d1f5f37a0"
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }
+
+# Every v2 setting this stack renders for the API, all off.
+v2_settings = {
+  DFO_V2_MOUNT_SERVICE      = "false"
+  DFO_V2_MOUNT_DATASETS     = "false"
+  DFO_V2_MOUNT_JOBS         = "false"
+  DFO_V2_MOUNT_SEARCH       = "false"
+  DFO_V2_MOUNT_GRAPH        = "false"
+  DFO_V2_MOUNT_COMPONENTS   = "false"
+  DFO_V2_COMPONENT_WRITES   = "false"
+  DFO_V2_IDENTITY           = "false"
+  DFO_V2_KEEPING            = "false"
+  DFO_V2_DEFINITION_ROWS    = "false"
+  DFO_V2_ANSWER_MEMO        = "false"
+  DFO_V2_LIVE_SLOT_PASS     = "false"
+  DFO_V2_ANSWER_SHARES      = "false"
+  DFO_EMIT_V2_PATHS         = "false"
+  DFO_TAKEDOWN_COMPONENTS   = "false"
+  DFO_SEARCH_CACHE_LAYERS   = "all"
+  DFO_ADMISSION             = "modules"
+  DATASETS_PRINCIPAL_SOURCE = "secret"
+}

@@ -11,20 +11,6 @@ variable "datasets_service_token_audience" {
   }
 }
 
-variable "datasets_principal_source" {
-  description = "Authority for Datasets and Presentation grants. Compare every configured workload grant in secret mode before changing to account mode."
-  type        = string
-  default     = "secret"
-
-  validation {
-    condition = (
-      var.datasets_principal_source == "secret" ||
-      (var.datasets_principal_source == "account" && var.datasets_service_token_audience != null)
-    )
-    error_message = "Use secret or account. Account mode requires datasets_service_token_audience."
-  }
-}
-
 variable "isolated_service_accounts" {
   description = "Dedicated v2 project workload accounts. Only the website may perform component account operations or read the token signing key."
   type = object({
@@ -86,11 +72,15 @@ locals {
     share_import       = []
     component_accounts = compact([local.datasets_website_account])
   }
-  datasets_service_token_env = var.datasets_service_token_audience == null ? {} : {
-    DATASETS_PRINCIPAL_SOURCE       = var.datasets_principal_source
-    DATASETS_PRINCIPAL_ACCOUNTS     = jsonencode(local.datasets_grant_accounts)
-    DATASETS_SERVICE_TOKEN_AUDIENCE = var.datasets_service_token_audience
-  }
+  # The principal source and what account mode needs travel as one group, so a
+  # container never holds the source without the audience and accounts.
+  datasets_principal_env = merge(
+    { DATASETS_PRINCIPAL_SOURCE = var.v2_settings.DATASETS_PRINCIPAL_SOURCE },
+    var.datasets_service_token_audience == null ? {} : {
+      DATASETS_PRINCIPAL_ACCOUNTS     = jsonencode(local.datasets_grant_accounts)
+      DATASETS_SERVICE_TOKEN_AUDIENCE = var.datasets_service_token_audience
+    },
+  )
 }
 
 # The dev and prod caller stacks own their own invoker grants. The isolated

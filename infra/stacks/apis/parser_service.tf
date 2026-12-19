@@ -5,9 +5,8 @@
 # the service is an accelerator the apis service can lose.
 #
 # Declared directly rather than through ../../modules/cloud-run-service: that
-# module leaves request concurrency at Cloud Run's default of 80 and the
-# execution environment unset, and hands the image to a CI deployer through
-# lifecycle.ignore_changes. No repository deploys this image, so Terraform
+# module leaves the execution environment unset and hands the image to a CI
+# deployer through lifecycle.ignore_changes. No repository deploys this image, so Terraform
 # owns it here and an image change rolls the service on apply.
 #
 # Gated on var.parser_service in two steps, since the service's first
