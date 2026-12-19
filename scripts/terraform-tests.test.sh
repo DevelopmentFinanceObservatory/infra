@@ -8,8 +8,9 @@
 # plans with, and the dfo-v2 apis readonly and drain directories run through
 # that root's tests/readonly.sh, which also inspects their plans. A new
 # directory runs without being named here. Every root that holds a
-# tests/v2.sh also runs it, after its terraform test directories; it inspects
-# the mocked plan for what the tests' assertions cannot read.
+# tests/v2.sh runs it after its terraform test directories; it inspects the
+# mocked plan for what the tests' assertions cannot read. Each root in
+# V2_ROOTS must hold one, so a deleted tests/v2.sh fails the run.
 #
 # It prints each directory with terraform's summary line and fails when any
 # run fails or no directory is found. Init downloads providers, so set
@@ -94,6 +95,12 @@ while IFS= read -r root; do
     ) || { echo "FAIL: $root tests/readonly.sh"; failed=1; }
 done <<<"$readonly_roots"
 
+# The roots whose tests/v2.sh must exist, so deleting one fails the run.
+V2_ROOTS='dfo-v2/ai
+dfo-v2/website'
+while IFS= read -r root; do
+    [ -f "$ROOT/infra/$root/tests/v2.sh" ] || { echo "FAIL: $root has no tests/v2.sh"; failed=1; }
+done <<<"$V2_ROOTS"
 v2_roots="$(find "$ROOT/infra" -name .terraform -prune -o -path '*/tests/v2.sh' -print | sort)"
 while IFS= read -r script; do
     [ -n "$script" ] || continue

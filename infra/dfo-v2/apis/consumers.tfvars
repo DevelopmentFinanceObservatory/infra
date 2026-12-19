@@ -26,3 +26,11 @@ v2_settings = {
 }
 
 datasets_recover_schedule_enabled = true
+
+# The browser origins a /v2 POST may come from (routes 4 and 8 and /v2/mcp
+# refuse any other Origin 403), which the website's gateway forwards: the v2
+# website, and the local address `gcloud run services proxy` serves it on for
+# testers. The same list is the CORS allow-list the API answers every mounted
+# surface with.
+dfo_cors_origins = "https://dfo-v2-website-950587840944.northamerica-northeast1.run.app,http://localhost:8080,http://127.0.0.1:8080"
+

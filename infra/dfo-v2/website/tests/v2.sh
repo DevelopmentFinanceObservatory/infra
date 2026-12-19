@@ -5,12 +5,21 @@
 # scales to zero, its network sits in the v2 block, and none of the
 # resources this root leaves out are planned. No planned value names a dev
 # or production resource, and the deployer's one registry grant is writer on
-# this root's dfo-website. Extra arguments go to terraform test, for a
-# negative control.
+# this root's dfo-website.
+#
+# The versions and search switches make the site's pages post to its /v2
+# gateway, which forwards the browser's Origin, and the API refuses a /v2
+# POST from an Origin its DFO_CORS_ORIGINS does not list. So while either
+# switch is on, ../apis/consumers.tfvars, the overlay this website runs
+# against, must list the service's own origin (BETTER_AUTH_URL).
+#
+# Extra arguments go to terraform test, for a negative control.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-terraform test -json -verbose "$@" |
-    jq -n -e '
+plan="$(mktemp)"
+trap 'rm -f "$plan"' EXIT
+terraform test -json -verbose "$@" >"$plan"
+jq -n -e '
       [inputs | select(.type == "test_plan") | .test_plan.resource_changes
        | map(select(.mode == "managed"))] | first as $rc
       | ($rc | map(select(.type == "google_cloud_run_v2_service")) | .[0].change.after.template[0]) as $t
@@ -39,4 +48,21 @@ terraform test -json -verbose "$@" |
           ($rc | map(select(.type | startswith("google_artifact_registry_repository_iam")))
            | map({type, repository: .change.after.repository, role: .change.after.role}))
             == [{type: "google_artifact_registry_repository_iam_member", repository: "dfo-website", role: "roles/artifactregistry.writer"}]
-        ] | all'
+        ] | all' <"$plan"
+
+# The service's v2 switches that post through the gateway, and its own origin.
+read -r gated origin < <(jq -n -r '
+  [inputs | select(.type == "test_plan") | .test_plan.resource_changes[]
+   | select(.mode == "managed" and .type == "google_cloud_run_v2_service")] | first
+  | .change.after.template[0].containers[0].env as $env
+  | ([$env[] | select((.name == "V2_VERSIONS_ENABLED" or .name == "V2_SEARCH_ENABLED") and .value == "true")] | length | tostring)
+    + " " + ([$env[] | select(.name == "BETTER_AUTH_URL") | .value] | first // "")' <"$plan")
+[ -n "$origin" ] || { echo "FAIL: the planned service sets no BETTER_AUTH_URL" >&2; exit 1; }
+if [ "$gated" -gt 0 ]; then
+    list="$(sed -n 's/^dfo_cors_origins *= *"\(.*\)"$/\1/p' ../apis/consumers.tfvars)"
+    [ -n "$list" ] || { echo "FAIL: ../apis/consumers.tfvars sets no dfo_cors_origins" >&2; exit 1; }
+    tr ',' '\n' <<<"$list" | sed 's/^ *//; s/ *$//' | grep -qxF "$origin" || {
+        echo "FAIL: ../apis/consumers.tfvars dfo_cors_origins does not list $origin" >&2
+        exit 1
+    }
+fi

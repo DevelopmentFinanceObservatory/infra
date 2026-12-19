@@ -57,6 +57,13 @@ run "service_without_langfuse" {
     )
     error_message = "The service reads the API root's subnet by name and region."
   }
+
+  # A chart view's iframe loads these files from the MCP host's browser with
+  # no bearer, so they come from this public service, never the private site.
+  assert {
+    condition     = var.presentation_public_url == "https://${module.ai_service.service_name}-950587840944.${var.region}.run.app/mcp/presentation"
+    error_message = "presentation_public_url is this service's own /mcp/presentation."
+  }
 }
 
 # harness_maintenance_jobs.tf on v2: four Jobs created, none imported, each on
