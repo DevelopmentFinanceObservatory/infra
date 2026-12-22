@@ -103,3 +103,8 @@ datasets_reference_gate_accepts_uri = "gs://prod-fin-observatory-datasets-pinned
 # at most 4 GiB of memory on one vCPU.
 apis_cpu    = "2"
 apis_memory = "8Gi"
+
+# Cloud Run calls GET /internal/refresh on every API instance each minute, so
+# release and catalogue swaps run with CPU allocated. Set this to false before
+# rolling back to an image without the route.
+apis_refresh_probe = true
