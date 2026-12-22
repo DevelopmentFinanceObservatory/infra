@@ -341,3 +341,9 @@ variable "apis_memory" {
     error_message = "Cloud Run allows at most 4 GiB of memory on one vCPU. Set apis_cpu to \"2\" for more."
   }
 }
+
+variable "apis_cpu_idle" {
+  description = "Whether Cloud Run throttles the API service's CPU between requests. The service loads new graph releases and origin catalogue builds on background threads, which stall under throttling and keep two releases in memory while they do. false keeps CPU allocated and bills each instance for its whole lifetime."
+  type        = bool
+  default     = true
+}

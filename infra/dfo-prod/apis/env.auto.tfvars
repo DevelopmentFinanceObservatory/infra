@@ -103,3 +103,7 @@ datasets_reference_gate_accepts_uri = "gs://prod-fin-observatory-datasets-pinned
 # at most 4 GiB of memory on one vCPU.
 apis_cpu    = "2"
 apis_memory = "8Gi"
+
+# Keep CPU allocated between requests, so a graph release swap builds its views
+# at full speed on a quiet instance and frees the replaced release sooner.
+apis_cpu_idle = false

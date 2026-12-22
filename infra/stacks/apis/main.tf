@@ -383,7 +383,7 @@ module "apis_service" {
   timeout_seconds = 300
 
   startup_cpu_boost = true
-  cpu_idle          = true
+  cpu_idle          = var.apis_cpu_idle
 
   allow_unauthenticated = var.allow_unauthenticated
 
@@ -428,9 +428,10 @@ resource "google_cloud_run_v2_service_iam_member" "apis_viewer" {
 
 # dfo-apis's deploy workflow calls the service once the new revision serves,
 # to warm it: the Search, Skills and Graph surfaces build the skills index
-# and the Graph schema beside serving, and Cloud Run throttles the CPU of an
-# instance with no request in flight, so a revision nobody calls stalls those
-# builds until the first readers arrive and pay for them. The grant names
+# and the Graph schema beside serving. Where var.apis_cpu_idle is true, Cloud
+# Run throttles the CPU of an instance with no request in flight, so a revision
+# nobody calls stalls those builds until the first readers arrive and pay for
+# them. The grant names
 # this one service. The workflow authenticates as the deployer through WIF
 # and mints the ID token through the IAM Credentials generateIdToken call as
 # the deployer itself, which needs iam.serviceAccounts.getOpenIdToken on the
