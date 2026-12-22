@@ -316,3 +316,28 @@ variable "datasets_analysis_refuse_unmigrated_recipes" {
   type        = bool
   default     = false
 }
+
+variable "apis_cpu" {
+  description = "vCPU limit of each API instance. Cloud Run allows at most 4 GiB of memory on one vCPU and 8 GiB on two."
+  type        = string
+  default     = "1"
+}
+
+variable "apis_memory" {
+  description = "Memory limit of each API instance, in Mi or Gi. The coverage-backed Search and Datasets surfaces can hold the old and new index at once during a recheck, so the limit covers that peak."
+  type        = string
+  default     = "4Gi"
+
+  validation {
+    condition     = can(regex("^[0-9]+(Mi|Gi)$", var.apis_memory))
+    error_message = "Give apis_memory in Mi or Gi, for example \"4Gi\"."
+  }
+
+  validation {
+    condition = var.apis_cpu != "1" || try(
+      tonumber(regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[0]) * (regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[1] == "Gi" ? 1024 : 1) <= 4096,
+      false
+    )
+    error_message = "Cloud Run allows at most 4 GiB of memory on one vCPU. Set apis_cpu to \"2\" for more."
+  }
+}
