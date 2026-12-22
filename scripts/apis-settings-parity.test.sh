@@ -132,18 +132,18 @@ echo "off values: checked $roots roots against $(echo "$OFF" | wc -l | tr -d ' '
 [ "$off_failed" -eq 0 ] || exit 1
 
 # The settings where v2 differs from production's on map, one "KEY reason" a
-# line. A listed key whose values agree fails too, so no line outlives its
-# reason.
+# line, or empty when the maps agree. A listed key whose values agree fails
+# too, so no line outlives its reason.
 V2_DIFFERS='DFO_V2_DEFINITION_ROWS needs a clean repair-definition-rows dry run first (dfo-v2/apis/README.md)
 DFO_V2_LIVE_SLOT_PASS needs one reconcile-slot-holds run first (dfo-v2/apis/README.md)'
 differing="$(diff <(off_values "$ROOT/infra/dfo-prod/apis/v2-on.tfvars") <(off_values "$ROOT/infra/dfo-v2/apis/consumers.tfvars") |
     sed -n 's/^[<>] \([^=]*\)=.*/\1/p' | sort -u)" || true
-if [ "$differing" != "$(cut -d' ' -f1 <<<"$V2_DIFFERS" | sort)" ] || grep -qvE '^[A-Z0-9_]+ .+' <<<"$V2_DIFFERS"; then
+if [ "$differing" != "$(cut -d' ' -f1 <<<"$V2_DIFFERS" | sort)" ] || grep -qvE '^([A-Z0-9_]+ .+)?$' <<<"$V2_DIFFERS"; then
     echo "FAIL: V2_DIFFERS must name, with a reason, exactly the keys where dfo-v2/apis/consumers.tfvars differs from dfo-prod/apis/v2-on.tfvars:"
     diff <(cut -d' ' -f1 <<<"$V2_DIFFERS" | sort) <(echo "$differing") || true
     exit 1
 fi
-echo "production's map: v2 differs in $(echo "$V2_DIFFERS" | wc -l | tr -d ' ') listed settings"
+echo "production's map: v2 differs in $(grep -c . <<<"$V2_DIFFERS") listed settings"
 
 # The website's origin, with no terraform needed: a tfvars file under
 # infra/dfo-*/apis whose v2_settings turns DFO_V2_MOUNT_SEARCH or

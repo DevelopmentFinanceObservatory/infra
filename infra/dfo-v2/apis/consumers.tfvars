@@ -63,11 +63,3 @@ dfo_public_site_url = "https://dfo-v2-website-950587840944.northamerica-northeas
 # testers. The same list is the CORS allow-list the API answers every mounted
 # surface with.
 dfo_cors_origins = "https://dfo-v2-website-950587840944.northamerica-northeast1.run.app,http://localhost:8080,http://127.0.0.1:8080"
-
-# Lets the API's runtime account, which the maintenance Job runs as, read the
-# analysis frames of ../ai (roles/storage.objectViewer on
-# v2-fin-observatory-ai-materialisation-store). The cutover rehearsal's
-# `admin cited-frames-gate` and `admin backfill-cited-frames` runs read them,
-# and nothing else needs the grant. ../ai creates the bucket, so it applies
-# first. Delete this setting once the rehearsal no longer needs those runs.
-datasets_backfill_reads_ai_frames = true

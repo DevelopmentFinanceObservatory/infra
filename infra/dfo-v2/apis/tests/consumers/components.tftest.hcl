@@ -135,10 +135,34 @@ run "consumers" {
     error_message = "Account authority must give each v2 workload its exact grants."
   }
 
+  assert {
+    condition     = length(google_storage_bucket_iam_member.datasets_backfill_ai_frames_viewer) == 0
+    error_message = "The overlay must leave the frame bucket grant off."
+  }
+
   # ../ai and ../website own these bindings.
   assert {
     condition     = length(google_cloud_run_v2_service_iam_member.isolated_service_invoker) == 0
     error_message = "Registering the ai and website accounts must plan no second copy of their invoker grants."
+  }
+}
+
+# The undo of the apply that turns components on.
+run "writes_off" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DFO_V2_COMPONENT_WRITES = "false" })
+  }
+
+  assert {
+    condition = (
+      contains(output.consumer_mounts, "DFO_V2_MOUNT_COMPONENTS") &&
+      length(google_cloud_run_v2_job.datasets_takedown) == 1 &&
+      contains(keys(google_cloud_scheduler_job.datasets_maintenance), "recover") &&
+      contains(keys(google_cloud_scheduler_job.datasets_maintenance), "reconcile-slot-holds")
+    )
+    error_message = "Turning component writes off must keep the readers, the takedown Job and both schedules."
   }
 }
 
@@ -234,6 +258,10 @@ run "reject_public_api" {
 
 run "ai_frames_grant" {
   command = plan
+
+  variables {
+    datasets_backfill_reads_ai_frames = true
+  }
 
   assert {
     condition = (

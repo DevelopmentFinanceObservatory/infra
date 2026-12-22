@@ -40,7 +40,7 @@ Testers read the two tokens through the reader objects of `dfo-v2-ai-principals`
 
 ## Harness v2 switches
 
-`harness_v2` in env.auto.tfvars follows the mounts of ../apis/consumers.tfvars and sets three variables on the service:
+`harness_v2` in env.auto.tfvars follows the mounts of ../apis/consumers.tfvars, which `tests/v2.sh` checks, and sets three variables on the service:
 
 - `V2_GRAPH_ENABLED` reads graph nodes and names through the API's `/internal/graph/` routes, which the graph mount serves.
 - `V2_PRESENTATION_ENABLED` reads the Presentation catalogue from `/internal/presentation/catalogue` at startup. The service fails to start while the API does not answer it.

@@ -12,7 +12,7 @@ Run `terraform validate`, `terraform test`, and `bash tests/readonly.sh` after i
 2. Plan with `-var-file=readonly.tfvars` and the real v2 platform outputs. Confirm all application data, jobs, and buckets remain in v2. On the private dev mixer, grant invocation to the API, worker, search catalogue job, and both builders, and revision reads to the API, worker, and graph release job. Grant the graph release job `roles/spanner.databaseReader` on `dfo-dev-dc-db`. Grant the origin catalogue job the same role, `roles/spanner.viewer` on `dfo-dev-dc-instance`, `roles/bigquery.connectionUser` on `dfo_dev_dc_spanner_connection`, and `roles/bigquery.jobUser` on `dev-fin-observatory`, where its queries run. Confirm there is no other dev grant. Apply only the reviewed plan.
 3. Before deploying, stage the approved origin build and the graph manifest and parts in the respective v2 buckets. Verify content hashes, formats, and the graph manifest's serving revision against the private mixer at 100% traffic. Publish each `current.json` pointer last. Then run both image verifiers against those pointers. Match the builder and declaration hashes with the dev exclusion list empty, including IATI. Stop on any failure. The deployment workflow tries to build if verification fails, and the v2 jobs then build from dev's Spanner database and mixer. Check that deployment verifies both publications and builds its own search catalogue.
 4. Verify migrations, authenticated probes, the worker, and the deployed maintenance image. Refresh the plan with the same file to activate cleanup. Leave all publication schedules paused. Measure with the memo off, then add `-var-file=memo.tfvars` after the same file for the enabled run. Record mixer revision and release identity before and after each run. Discard a comparison if either changed unexpectedly.
-5. Omit the memo override to drain. Coordinate a deployment freeze, stop callers, revoke temporary operator invocation, wait for workers, settle claims, empty the memo, and verify cleanup. Keep the read-only file in place. After all rows and claims are settled, add `-var-file=drain.tfvars` last. Review the removal of exactly 13 dev IAM memberships: eight on the mixer, three on Spanner, and two for BigQuery. Verify all three service minimums (API, worker and parser) drop to zero and all schedules pause. Retain both files for subsequent plans. Verify traffic follows the zero-minimum revisions, remove stale candidate tags, and confirm actual instance counts reach zero. Disable temporary provider versions, confirm no traffic remains, and stop the v2 Cloud SQL instance with activation policy NEVER. Freeze platform applies until an approved restart, as the normal plan can restart SQL. Verify the stopped state, retained storage costs, backup expiry, and bucket soft-delete periods. Keep deletion protection until the disposal owner reviews the separate store removal plan. Follow the rollback checks in the [gate record](../README.md#evidence-required-before-measurement).
+5. Omit the memo override to drain. Coordinate a deployment freeze, stop callers, revoke temporary operator invocation, wait for workers, settle claims, empty the memo, and verify cleanup. After all rows and claims are settled, plan with `-var-file=readonly.tfvars -var-file=consumers.tfvars -var-file=drain.tfvars`, in that order. If `consumers.tfvars` was never applied, leave it out. Review the removal of exactly 13 dev IAM memberships: eight on the mixer, three on Spanner, and two for BigQuery. Verify all three service minimums (API, worker and parser) drop to zero and all schedules pause. Retain the same files for subsequent plans. Verify traffic follows the zero-minimum revisions, remove stale candidate tags, and confirm actual instance counts reach zero. Disable temporary provider versions, confirm no traffic remains, and stop the v2 Cloud SQL instance with activation policy NEVER. Freeze platform applies until an approved restart, as the normal plan can restart SQL. Verify the stopped state, retained storage costs, backup expiry, and bucket soft-delete periods. Keep deletion protection until the disposal owner reviews the separate store removal plan. Follow the rollback checks in the [gate record](../README.md#evidence-required-before-measurement).
 
 ## Consumer mounts
 
@@ -64,7 +64,13 @@ Without `readonly.tfvars`, consumer_mounts.tf fails the plan: every `/v2` mount 
 
 ### Cited frames grant
 
-`datasets_backfill_reads_ai_frames` gives `dfo-v2-apis-run` `roles/storage.objectViewer` on `v2-fin-observatory-ai-materialisation-store`, the frame bucket ../ai creates. The cutover rehearsal's `admin cited-frames-gate` and `admin backfill-cited-frames` runs on the maintenance Job read it. No other part of the overlay needs it.
+`datasets_backfill_reads_ai_frames` gives `dfo-v2-apis-run` `roles/storage.objectViewer` on `v2-fin-observatory-ai-materialisation-store`, the frame bucket ../ai creates. The cutover rehearsal's `admin cited-frames-gate` and `admin backfill-cited-frames` runs on the maintenance Job read it. Nothing else does, so the overlay leaves the grant off. ../ai creates the bucket, so apply it first. Plan with the grant only while one of those runs is due:
+
+```sh
+terraform plan -var-file=readonly.tfvars -var-file=consumers.tfvars -var=datasets_backfill_reads_ai_frames=true
+```
+
+After the last run, plan without the `-var` and apply. That plan removes the one grant.
 
 ### Operator inputs
 
@@ -104,22 +110,98 @@ publish('dfo-v2-token-signing-key', { kty, crv, x, y, d, kid });
 JS
 ```
 
-The number that ends each printed name is the version. Set `TF_VAR_token_verify_keys_version` on this root to the first and `TF_VAR_token_signing_key_version` on ../website to the second. If the second publish fails, run the block again and use the two versions of the run that completes. The key set it publishes holds the new key alone, so use it for the first pair. A rotation needs a set that also holds the old public key (Visitor token verification, below).
+The number that ends each printed name is the version. Export the first as `TF_VAR_token_verify_keys_version` for this root and the second as `TF_VAR_token_signing_key_version` for ../website. If the second publish fails, run the block again and use the two versions of the run that completes. The key set it publishes holds the new key alone, so use it for the first pair. A rotation needs a set that also holds the old public key (Visitor token verification, below).
+
+Check that both versions hold one pair. This needs an account that may read both secrets, keeps their values inside the Node process, and prints `same key pair`:
+
+```sh
+node --input-type=module <<'JS'
+import { spawnSync } from 'node:child_process';
+
+const read = (secret, version) => {
+    const run = spawnSync(
+        'gcloud',
+        ['secrets', 'versions', 'access', version, `--secret=${secret}`, '--project=v2-fin-observatory'],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    if (run.status !== 0) process.exit(1);
+    try {
+        return JSON.parse(run.stdout);
+    } catch {
+        console.error(`${secret}: not JSON`);
+        process.exit(1);
+    }
+};
+const { TF_VAR_token_verify_keys_version: verify = '', TF_VAR_token_signing_key_version: signing = '' } = process.env;
+const { keys = [] } = read('dfo-v2-token-verify-keys', verify);
+const { kid, x, y } = read('dfo-v2-token-signing-key', signing);
+const same = Boolean(kid) && keys.some((key) => key.kid === kid && key.x === x && key.y === y);
+console.log(same ? 'same key pair' : 'DIFFERENT key pairs');
+process.exit(same ? 0 : 1);
+JS
+```
+
+To undo a publish, disable both versions once no applied plan names them. An instance cannot start on a disabled version:
+
+```sh
+gcloud secrets versions disable "$TF_VAR_token_verify_keys_version" --secret=dfo-v2-token-verify-keys --project=v2-fin-observatory
+gcloud secrets versions disable "$TF_VAR_token_signing_key_version" --secret=dfo-v2-token-signing-key --project=v2-fin-observatory
+```
 
 ### Order
 
 On a new project, apply ../foundation, ../platform, ../dcp, this root with `readonly.tfvars` alone, ../deploy-identity, ../ai and ../website before turning components on. ../ai and ../website grant their own accounts access to resources this root creates, and ../website reads secrets ../ai creates. Those first two applies set their v2 switches to empty with `-var='harness_v2={}'` and `-var='website_v2={}'`.
 
-To turn components on where all three services run:
+To turn components on where all three services run, take these steps in order. The checks call the private services as you, so your account must be in the `invokers` of `dfo-v2-apis-principals`:
 
-1. Publish both key versions (Signing key pair, above). Check that the image the API runs is built from the `v2` branch, and that its deploy ran both stores' migrations.
-2. Apply this root with both files. Existing v1 charts, search, datasets and shares keep serving. Component routes answer, and the website and harness do not call them yet.
-3. Apply ../website. It signs visitor tokens and serves component pages. Studio still creates v1 charts, so no new chart becomes a component page.
-4. Apply ../ai. Studio and the public MCP server create charts as v2 components.
+```sh
+API=https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app
+WEBSITE=https://dfo-v2-website-950587840944.northamerica-northeast1.run.app
+ID_TOKEN="$(gcloud auth print-identity-token)"
+```
 
-Apply ../website before ../ai. In the other order the harness stores v2 components while the website cannot show or share them. To turn components off, reverse the order. Reverting this root first makes the harness fail its chart calls and the website its component pages.
+1. Rehearse the downgrade and get release approval ([Component writes and rollback](#component-writes-and-rollback)). The rehearsal runs on isolated copies and needs nothing from the apply.
+   - Check: the section's command refuses the previous image on each copy, and the approval is recorded.
+   - Undo: delete the copies.
+2. Publish the [signing key pair](#signing-key-pair), with the check and undo there.
+3. Confirm that all three services run images from their `v2` branches. The apis deploy migrates both stores before it moves traffic. This step changes nothing, so it has no undo.
+   - Check: each line reads `success` and the tip of that repository's `v2` branch.
 
-Account authority takes effect in step 2 for every caller. Both services send their Google ID token in `x-dfo-service-token` with each first-party call, so confirm both run images built from the `v2` branch first. A caller whose image sends only the shared secret loses its publish, pin and refresh grants.
+     ```sh
+     for repo in apis website ai; do
+       gh run list --repo "DevelopmentFinanceObservatory/$repo" --workflow deploy-v2.yml --branch v2 --limit 1 \
+         --json conclusion,headSha --jq '.[] | "\(.conclusion) \(.headSha)"'
+     done
+     ```
+
+4. Apply this root with both files. Existing v1 charts, search, datasets and shares keep serving. The website and harness do not call the component routes yet. Account authority starts here for every caller: one whose image sends only the shared secret, without its Google ID token in `x-dfo-service-token`, loses its publish, pin and refresh grants.
+   - Check: this prints a 401 problem with the code `unauthenticated`, since a component write needs a visitor. A 404 means no component mount, and a 405 means writes are off.
+
+     ```sh
+     curl -sS -w '\n%{http_code}\n' -X POST "$API/v2/components" \
+       -H "X-Serverless-Authorization: Bearer $ID_TOKEN" -H 'Content-Type: application/json' -d '{}'
+     ```
+
+   - Undo: keep both files, set `DFO_V2_COMPONENT_WRITES` to `"false"` in `consumers.tfvars` and apply. The check then prints 405. Leave the component mount, takedown and both schedules on, so issued ids stay readable. Removing the takedown Job needs a separate apply with `stateless_deletion_protection` off.
+5. Apply ../website. It signs visitor tokens and serves component pages. Studio still creates v1 charts.
+   - Check: this prints a 403 problem with the code `cross_origin`, since the request names no origin. A 404 means visitor tokens are off.
+
+     ```sh
+     curl -sS -w '\n%{http_code}\n' -X POST "$WEBSITE/api/guest" -H "X-Serverless-Authorization: Bearer $ID_TOKEN"
+     ```
+
+   - Undo: apply ../website with `-var='website_v2={versions_enabled=true,search_enabled=true,studio_seed_enabled=true}'`. The check then prints 404.
+6. Apply ../ai. Studio and the public MCP server create charts as v2 components.
+   - Check: ask Studio for a new chart, then run this. It prints 201.
+
+     ```sh
+     gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="dfo-v2-apis" httpRequest.requestMethod="POST" httpRequest.requestUrl:"/v2/components" httpRequest.status=201' \
+       --project=v2-fin-observatory --freshness=10m --limit=1 --format='value(httpRequest.status)'
+     ```
+
+   - Undo: apply ../ai with `-var='harness_v2={}'`. New charts are v1 again.
+
+Undo in reverse, from step 6 to step 4. Otherwise the harness stores components that the website cannot show, or calls writes that the API refuses. Pass an undo's `-var` on every later plan until you redo the step. If you merge the step 4 undo, also list `DFO_V2_COMPONENT_WRITES` with its reason in `V2_DIFFERS` (Settings that need a Job run first, above).
 
 ## Dedicated backend prerequisites
 
@@ -142,15 +224,34 @@ The API runtime reads `/var/run/dfo-tokens/verify-keys.json`, the version of `df
 
 `consumers.tfvars` sets `datasets_service_token_audience` to the API's bare Cloud Run origin, for which the website and ai services mint their Google ID token. They send it as `x-dfo-service-token` for the application checks, beside the token Cloud Run IAM checks. Under account authority the ai account holds the publish and refresh grants, and the website account the pin, refresh and `component_accounts` grants. No v2 caller holds the verify or share import grant.
 
-Request logs carry `service_account` and `principal_grants` for each first-party call. After the apply, check that each caller's operations pass and that a call from any other account is refused.
+Request logs carry `service_account` and `principal_grants` for each first-party call. After the apply, check that the lines for the ai and website accounts name their grants. Then check that another account is refused. The deployer may invoke this service and holds no grant. Send its token, which needs `roles/iam.serviceAccountTokenCreator` on it:
+
+```sh
+API=https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app
+OTHER_TOKEN="$(gcloud auth print-identity-token --audiences="$API" --include-email \
+  --impersonate-service-account=dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com)"
+curl -sS -w '\n%{http_code}\n' "$API/internal/presentation/catalogue" \
+  -H "X-Serverless-Authorization: Bearer $OTHER_TOKEN" -H "x-dfo-service-token: $OTHER_TOKEN"
+```
+
+It prints a 403 problem with the code `forbidden`. A 401 means the API could not verify the token as an account, so the check proves nothing.
 
 `isolated_service_accounts` names the accounts and grants them no IAM role. The ai and website roots own their accounts' `roles/run.invoker` on this service (`ai_apis_invoker` and `website_apis_invoker`), and the website root owns its account's access to `dfo-v2-token-signing-key`, so each binding has one Terraform owner. A replay account, which no other v2 root holds, would get its invoker role here (`isolated_service_invoker`).
 
 ## Component writes and rollback
 
-Rehearse a downgrade to the previous image before enabling account callbacks, executing a withdrawal or admitting writes. On separate isolated copies, delete an account with no components, withdraw a mapped page and create a native component. Pause writes on each copy. Check the rollback refusal after each case, including after cleanup. Verify that the current reader still hides the withdrawn page and that repair still runs.
+Rehearse a downgrade to the previous image before the apply that turns components on, which enables account callbacks, withdrawals and writes together. On separate isolated copies, delete an account with no components, withdraw a mapped page and create a native component. Pause writes on each copy. Check the rollback refusal after each case, including after cleanup. Verify that the current reader still hides the withdrawn page and that repair still runs.
 
-Get release approval before the first operation that can close this rollback window. Account moves and deletions can record a fence even without component writes. A withdrawal can require the new reader. After any such change, keep compatible readers and recovery workers serving while freezing new writes. Never clear a fence or withdrawal to pass the downgrade check.
+Run the check from an apis checkout at the current image's commit, with `PREVIOUS_COMMIT` the previous image's commit and the `PRESENTATION_STORE_*` settings naming the copy:
+
+```sh
+python3 .github/scripts/migration_manifests.py "$PREVIOUS_COMMIT" manifests
+uv run python -m dfo_apis.presentation.store.migrate verify-compatible --other-manifest manifests/presentation.json
+```
+
+It must exit 3. Its `refused` lines include `component_subjects_present` for the deleted account, `component_withdrawals_present` for the withdrawn page, and `v2_components_present` for the native component. A previous image that already has the migration a code guards is not refused for it.
+
+Get release approval before that apply, since any of the three can close this rollback window. Account moves and deletions can record a fence even without component writes. A withdrawal can require the new reader. After any such change, keep compatible readers and recovery workers serving while freezing new writes. Never clear a fence or withdrawal to pass the downgrade check.
 
 To pause durable writes, set `DFO_V2_COMPONENT_WRITES` to `"false"` in `consumers.tfvars` and apply. Leave reads, recovery and takedown on so issued identifiers remain readable and stale work settles. Before an incompatible worker downgrade, confirm there are no pending or running `component_pass` operations.
 
