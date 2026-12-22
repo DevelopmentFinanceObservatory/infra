@@ -179,7 +179,7 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
        --format='value(spec.template.spec.containers[0].image)'
      ```
 
-4. Apply this root with both files. Existing v1 charts, search, datasets and shares keep serving. The website and harness do not call the component routes yet. Account authority starts here for every caller: one whose image sends only the shared secret, without its Google ID token in `x-dfo-service-token`, loses its publish, pin and refresh grants.
+4. Apply this root with both files, and `-var-file=catalogue-schedule.tfvars` last if the origin catalogue schedule is on, since a plan without it pauses the schedule. Existing v1 charts, search, datasets and shares keep serving. The website and harness do not call the component routes yet. Account authority starts here for every caller: one whose image sends only the shared secret, without its Google ID token in `x-dfo-service-token`, loses its publish, pin and refresh grants.
    - Check: this prints a 401 problem with the code `unauthenticated`, since a component write needs a visitor. A 404 means no component mount, and a 405 means writes are off.
 
      ```sh
@@ -206,7 +206,7 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
 
    - Undo: apply ../ai with `-var='harness_v2={}'`. New charts are v1 again.
 
-Undo in reverse, from step 6 to step 4. Otherwise the harness stores components that the website cannot show, or calls writes that the API refuses. Pass an undo's `-var` on every later plan until you redo the step. To merge the step 4 undo, list `DFO_V2_COMPONENT_WRITES` with its reason in `V2_DIFFERS` (Settings that need a Job run first, above), change its value in `tests/consumers/components.tftest.hcl`, and merge the switch values of the step 5 and 6 undos with it, since their tests require writes.
+Undo in reverse, from step 6 to step 4. Otherwise the harness stores components that the website cannot show, or calls writes that the API refuses. Pass an undo's `-var` on every later plan until you redo the step. To merge the step 4 undo, list `DFO_V2_COMPONENT_WRITES` with its reason in `V2_DIFFERS` (Settings that need a Job run first, above), change its value in `tests/consumers/components.tftest.hcl`, and merge the switch values of the step 5 and 6 undos with it, since their tests require writes. Those tests, `tests/v2.sh` in ../website and ../ai and ../website/tests/v2.tftest.hcl, require every switch on, so change them with the values.
 
 ## Dedicated backend prerequisites
 
