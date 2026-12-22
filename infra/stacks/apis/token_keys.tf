@@ -17,8 +17,9 @@ resource "google_secret_manager_secret" "token_verify_keys" {
   }
 }
 
-# The isolated API root has no website stack. Its key is populated separately
-# and access is granted only to the explicitly selected website runtime.
+# In v2 this root creates the website's signing key container beside the
+# verifier's. The value is published by hand, and the v2 website root reads the
+# secret and grants its own runtime account access.
 resource "google_secret_manager_secret" "isolated_token_signing_key" {
   count     = var.namespace == "dfo-v2" ? 1 : 0
   secret_id = "${var.namespace}-token-signing-key"

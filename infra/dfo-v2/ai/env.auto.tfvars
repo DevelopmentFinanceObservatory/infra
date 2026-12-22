@@ -26,6 +26,15 @@ langfuse_tracing_enabled = false
 external_mint_concurrency = 3
 studio_tool_transport     = "in_process"
 
+# The harness's v2 switches follow the mounts of ../apis/consumers.tfvars. Its
+# startup reads the Presentation catalogue from the API, so apply this root
+# after that overlay.
+harness_v2 = {
+  graph_enabled        = true
+  presentation_enabled = true
+  components_enabled   = true
+}
+
 # v2 holds no hand-made plan rewrite Job, so harness_maintenance_jobs.tf creates
 # all four Jobs and imports nothing.
 adopt_hand_made_plan_rewrite_job = false

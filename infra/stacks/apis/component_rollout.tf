@@ -72,10 +72,8 @@ variable "v2_settings" {
   }
 
   validation {
-    condition = lookup(var.v2_settings, "DFO_V2_MOUNT_COMPONENTS", "false") != "true" || (
-      !var.use_dev_mixer && var.token_verify_keys_version != null
-    )
-    error_message = "Mount the components after leaving readonly replay and publishing the verifier key set."
+    condition     = lookup(var.v2_settings, "DFO_V2_MOUNT_COMPONENTS", "false") != "true" || var.token_verify_keys_version != null
+    error_message = "Mount the components after publishing the verifier key set and setting token_verify_keys_version."
   }
 
   validation {
@@ -101,12 +99,11 @@ variable "v2_settings" {
 
   validation {
     condition = lookup(var.v2_settings, "DFO_TAKEDOWN_COMPONENTS", "false") != "true" || (
-      !var.use_dev_mixer &&
       var.datasets_takedown_image != null &&
       length(var.datasets_takedown_operators) > 0 &&
       (var.namespace != "dfo-prod" || (var.datasets_edge_purge_token_version != null && var.datasets_edge_purge_zone_id != null))
     )
-    error_message = "Takedown requires native data, a dedicated Job image and operators, and in production a Cloudflare token version and zone."
+    error_message = "Takedown requires datasets_takedown_image and datasets_takedown_operators, and in production a Cloudflare token version and zone."
   }
 
   validation {

@@ -23,6 +23,9 @@ override_data {
 variables {
   platform_psc_service_attachment_uri = "projects/test/regions/northamerica-northeast1/serviceAttachments/test"
   platform_dns_name                   = "test.northamerica-northeast1.sql.goog"
+  datasets_takedown_image             = "example.invalid/dfo-apis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  datasets_takedown_operators         = ["group:operators@example.invalid"]
+  token_verify_keys_version           = "7"
 }
 
 run "drain" {

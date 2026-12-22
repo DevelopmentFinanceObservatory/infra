@@ -40,8 +40,9 @@ run "configure_tokens_and_notice_without_retiring" {
 
   variables {
     website_v2 = {
-      versions_enabled       = true
-      visitor_tokens_enabled = true
+      versions_enabled           = true
+      visitor_tokens_enabled     = true
+      component_accounts_enabled = true
     }
     token_signing_key_version = "7"
     guest_issue_daily_max     = 8
@@ -69,7 +70,18 @@ run "refuse_visitor_tokens_without_signer" {
   command = plan
 
   variables {
-    website_v2 = { visitor_tokens_enabled = true }
+    website_v2 = { visitor_tokens_enabled = true, component_accounts_enabled = true }
+  }
+
+  expect_failures = [var.website_v2]
+}
+
+run "refuse_visitor_tokens_without_component_accounts" {
+  command = plan
+
+  variables {
+    website_v2                = { visitor_tokens_enabled = true }
+    token_signing_key_version = "7"
   }
 
   expect_failures = [var.website_v2]

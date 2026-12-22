@@ -38,15 +38,19 @@ api_key_tag_secrets_version              = "1"
 admin_emails_version = "1"
 
 # The website's v2 switches follow the API overlay's mounts
-# (../apis/consumers.tfvars: service, datasets, jobs and search, identity 2 and
-# keeping). Versions moves downloads onto /v2/datasets and opens the /v2
-# gateway, search moves the search page onto POST /v2/search/resolve and needs
-# versions, and the Studio seed hands a v2 answer to Studio, which reads it
-# through routes 4 and 6. Graph, components, component accounts, share writes,
-# share redirects and download citations need the graph or components mount,
-# which that overlay leaves off, and visitor tokens need a pinned signing key.
+# (../apis/consumers.tfvars). README.md, "Website v2 switches", says what each
+# needs. The visitor token and download citation switches sign with a key, so
+# the plan fails until the operator supplies its version as
+# TF_VAR_token_signing_key_version.
 website_v2 = {
-  versions_enabled    = true
-  search_enabled      = true
-  studio_seed_enabled = true
+  versions_enabled                  = true
+  search_enabled                    = true
+  studio_seed_enabled               = true
+  graph_enabled                     = true
+  components_enabled                = true
+  component_accounts_enabled        = true
+  component_share_writes_enabled    = true
+  component_share_redirects_enabled = true
+  download_citations_enabled        = true
+  visitor_tokens_enabled            = true
 }

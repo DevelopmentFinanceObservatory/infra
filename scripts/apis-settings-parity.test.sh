@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Four checks on the apis v2 settings.
+# Five checks on the apis v2 settings.
 #
 # Overlay keys, with no terraform needed: every tfvars file under
 # infra/dfo-*/apis that sets v2_settings names exactly the keys of
@@ -12,6 +12,10 @@
 # that file's value. OFF is this repository's record of those defaults, and
 # the container check below makes each tfvars value the one every container
 # renders.
+#
+# Production's map, with no terraform needed: dfo-v2/apis/consumers.tfvars sets
+# every key to its value in dfo-prod/apis/v2-on.tfvars, apart from the keys
+# V2_DIFFERS below names with a reason, so v2 tests what production runs.
 #
 # Website origin, with no terraform needed: a tfvars file that mounts /v2
 # search or datasets lists its environment's website origin in
@@ -27,9 +31,10 @@
 # (tests/settings in dfo-dev, dfo-prod and dfo-v2, where dfo-v2 adds an
 # account-mode run) and reads every
 # google_cloud_run_v2_service and google_cloud_run_v2_job from the plan, so a
-# new Job is covered without being named here. The dfo-v2 root also plans the
-# Step 6 runs with step6.tfvars, and the dfo-prod root plans v2-on.tfvars
-# with stand-in owner values (tests/v2on), so the takedown Job and the values
+# new Job is covered without being named here. The dfo-v2 root also plans
+# readonly.tfvars with consumers.tfvars, the overlay it runs with
+# (tests/consumers), and the dfo-prod root plans v2-on.tfvars with stand-in
+# owner values (tests/v2on), so the takedown Job and the values
 # those overlays turn on are covered too.
 #
 # The search query parser service runs another repository's image and is the
@@ -43,7 +48,7 @@
 # provider, so set TF_PLUGIN_CACHE_DIR to reuse one.
 #
 # checks.yml runs it whole on every pull request through scripts/run-tests.sh,
-# with terraform installed. Without terraform on PATH only the first three
+# with terraform installed. Without terraform on PATH only the first four
 # checks run. To run it by hand:
 #   scripts/apis-settings-parity.test.sh
 set -euo pipefail
@@ -125,6 +130,20 @@ done
 echo "off values: checked $roots roots against $(echo "$OFF" | wc -l | tr -d ' ') keys, $on_roots of them on"
 [ "$roots" -gt 0 ] || { echo "FAIL: no apis env.auto.tfvars found"; exit 1; }
 [ "$off_failed" -eq 0 ] || exit 1
+
+# The settings where v2 differs from production's on map, one "KEY reason" a
+# line, or empty when the maps agree. A listed key whose values agree fails
+# too, so no line outlives its reason.
+V2_DIFFERS='DFO_V2_DEFINITION_ROWS needs a clean repair-definition-rows dry run first (dfo-v2/apis/README.md)
+DFO_V2_LIVE_SLOT_PASS needs one reconcile-slot-holds run first (dfo-v2/apis/README.md)'
+differing="$(diff <(off_values "$ROOT/infra/dfo-prod/apis/v2-on.tfvars") <(off_values "$ROOT/infra/dfo-v2/apis/consumers.tfvars") |
+    sed -n 's/^[<>] \([^=]*\)=.*/\1/p' | sort -u)" || true
+if [ "$differing" != "$(cut -d' ' -f1 <<<"$V2_DIFFERS" | sort)" ] || grep -qvE '^([A-Z0-9_]+ .+)?$' <<<"$V2_DIFFERS"; then
+    echo "FAIL: V2_DIFFERS must name, with a reason, exactly the keys where dfo-v2/apis/consumers.tfvars differs from dfo-prod/apis/v2-on.tfvars:"
+    diff <(cut -d' ' -f1 <<<"$V2_DIFFERS" | sort) <(echo "$differing") || true
+    exit 1
+fi
+echo "production's map: v2 differs in $(grep -c . <<<"$V2_DIFFERS") listed settings"
 
 # The website's origin, with no terraform needed: a tfvars file under
 # infra/dfo-*/apis whose v2_settings turns DFO_V2_MOUNT_SEARCH or
@@ -224,9 +243,8 @@ run() {
 run "$ROOT/infra/dfo-dev/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings
-run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/step6 -var-file=step6.tfvars
 run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
-run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings -var-file=readonly.tfvars -var-file=consumers.tfvars
+run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/consumers -var-file=readonly.tfvars -var-file=consumers.tfvars
 
 # dfo-prod/apis/v2-on.tfvars holds placeholders for the values only the owner
 # supplies. Planned as committed, each one must fail its own validation.

@@ -13,9 +13,12 @@
 # switch is on, ../apis/consumers.tfvars, the overlay this website runs
 # against, must list the service's own origin (BETTER_AUTH_URL).
 #
-# With the search switch on, the search page's Share button sends a v2 answer
-# to the API's share create, which refuses it 400 unless DFO_V2_ANSWER_SHARES
-# is on. So the same overlay must turn that on too.
+# Each switch that is on needs API settings, listed in NEEDS below, and the
+# same overlay must turn those on. Without DFO_V2_ANSWER_SHARES, for example,
+# the API refuses the search page's share create 400.
+#
+# The website's runtime account owns its accessor grant on the token signing
+# key and its invoker grant on the API here, one of each.
 #
 # Extra arguments go to terraform test, for a negative control.
 set -euo pipefail
@@ -69,7 +72,13 @@ jq -n -e '
             == ["dfo-v2-website-library-share-check", "dfo-v2-website-migrate"],
           # The switch set follows the mounts of the API overlay (env.auto.tfvars).
           ([$t.containers[0].env[] | select(.name | test("^V2_.*_ENABLED$")) | select(.value == "true") | .name] | sort)
-            == ["V2_SEARCH_ENABLED", "V2_STUDIO_SEED_ENABLED", "V2_VERSIONS_ENABLED"],
+            == ["V2_COMPONENTS_ENABLED", "V2_COMPONENT_ACCOUNTS_ENABLED", "V2_COMPONENT_SHARE_REDIRECTS_ENABLED",
+                "V2_COMPONENT_SHARE_WRITES_ENABLED", "V2_DOWNLOAD_CITATIONS_ENABLED", "V2_GRAPH_ENABLED",
+                "V2_SEARCH_ENABLED", "V2_STUDIO_SEED_ENABLED", "V2_VERSIONS_ENABLED", "V2_VISITOR_TOKENS_ENABLED"],
+          ($rc | map(select(.type == "google_secret_manager_secret_iam_member" and .change.after.secret_id == "dfo-v2-token-signing-key"))
+           | map(.change.after.role)) == ["roles/secretmanager.secretAccessor"],
+          ($rc | map(select(.type == "google_cloud_run_v2_service_iam_member" and .change.after.name == "dfo-v2-apis"))
+           | map(.change.after.role)) == ["roles/run.invoker"],
           ($rc | map(.change.after) | tostring | test("dfo-dev|dfo-prod|dev-fin|prod-fin") | not),
           ($rc | map(select(.type | startswith("google_artifact_registry_repository_iam")))
            | map({type, repository: .change.after.repository, role: .change.after.role}))
@@ -93,13 +102,35 @@ if [ "$gated" -gt 0 ]; then
     }
 fi
 
-search_on="$(jq -n -r '
+# <website switch> <the API setting it needs and its value>. The graph and
+# component switches need their mounts, and the token switches a verifier,
+# which the API requires with the component mount.
+NEEDS='V2_SEARCH_ENABLED DFO_V2_MOUNT_SEARCH true
+V2_SEARCH_ENABLED DFO_V2_ANSWER_SHARES true
+V2_VERSIONS_ENABLED DFO_V2_MOUNT_DATASETS true
+V2_VERSIONS_ENABLED DFO_V2_MOUNT_JOBS true
+V2_STUDIO_SEED_ENABLED DFO_V2_MOUNT_SEARCH true
+V2_STUDIO_SEED_ENABLED DFO_V2_MOUNT_DATASETS true
+V2_STUDIO_SEED_ENABLED DFO_V2_IDENTITY true
+V2_GRAPH_ENABLED DFO_V2_MOUNT_GRAPH true
+V2_COMPONENTS_ENABLED DFO_V2_MOUNT_COMPONENTS true
+V2_VISITOR_TOKENS_ENABLED DFO_V2_MOUNT_COMPONENTS true
+V2_COMPONENT_ACCOUNTS_ENABLED DATASETS_PRINCIPAL_SOURCE account
+V2_COMPONENT_SHARE_WRITES_ENABLED DFO_V2_COMPONENT_WRITES true
+V2_COMPONENT_SHARE_REDIRECTS_ENABLED DFO_V2_MOUNT_COMPONENTS true
+V2_DOWNLOAD_CITATIONS_ENABLED DFO_V2_COMPONENT_WRITES true'
+on="$(jq -n -r '
   [inputs | select(.type == "test_plan") | .test_plan.resource_changes[]
    | select(.mode == "managed" and .type == "google_cloud_run_v2_service")] | first
-  | [.change.after.template[0].containers[0].env[] | select(.name == "V2_SEARCH_ENABLED") | .value] | first // "false"' <"$plan")"
-if [ "$search_on" = true ]; then
-    grep -qE '^ *DFO_V2_ANSWER_SHARES *= *"true"' ../apis/consumers.tfvars || {
-        echo "FAIL: V2_SEARCH_ENABLED is on and ../apis/consumers.tfvars does not turn on DFO_V2_ANSWER_SHARES" >&2
+  | .change.after.template[0].containers[0].env[] | select(.name | test("^V2_.*_ENABLED$")) | select(.value == "true") | .name' <"$plan")"
+checked=0
+while read -r switch setting value; do
+    grep -qxF "$switch" <<<"$on" || continue
+    checked=$((checked + 1))
+    grep -qE "^ *$setting *= *\"$value\"" ../apis/consumers.tfvars || {
+        echo "FAIL: $switch is on and ../apis/consumers.tfvars does not set $setting to $value" >&2
         exit 1
     }
-fi
+done <<<"$NEEDS"
+echo "website switches: checked $checked API settings"
+[ "$checked" -gt 0 ] || { echo "FAIL: no website switch was checked against the API overlay" >&2; exit 1; }

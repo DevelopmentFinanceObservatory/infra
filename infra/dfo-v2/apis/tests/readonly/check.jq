@@ -93,10 +93,11 @@ def check_plan($memo):
             "Unexpected dev data or mixer reference")
     | true;
 
-[inputs | if .type == "test_plan" and (."@testrun" == "readonly" or ."@testrun" == "readonly_memo")
+# $runs names the runs whose plans to check, sorted.
+[inputs | if .type == "test_plan" and (."@testrun" as $run | $runs | index($run))
           then ."@testrun" as $run | .test_plan.resource_changes | check_plan($run == "readonly_memo") | $run
           elif .type == "diagnostic" and (.diagnostic.summary != "Invalid value for variable" or
                                            (."@testrun" // "" | startswith("reject_") | not))
           then .diagnostic | debug | empty
           else empty end]
-| check(sort == ["readonly", "readonly_memo"]; "Missing replay plans")
+| check(sort == $runs; "Missing replay plans")
