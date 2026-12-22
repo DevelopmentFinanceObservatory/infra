@@ -1,10 +1,10 @@
 # Mounts the /v2 service, datasets, jobs and search routes, with identity
 # version 2, keeping and the recover schedule, for a run of the consumers
 # against one v2 deployment. Layer it after readonly.tfvars. Identity version
-# 2 declares POST /v2/datasets, keeping lets a share write dispatch its pass
-# job, and recover re-dispatches a job whose instance died. Answer shares let
-# the website's search page share a v2 answer. Each overlay restates the whole
-# map, so the last one layered wins.
+# 2 declares POST /v2/datasets, keeping lets a snapshot share keep its
+# versions, and recover re-dispatches a job whose instance died. Answer shares
+# let the website's search page share a v2 answer. Each overlay restates the
+# whole map, so the last one layered wins.
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "true"
   DFO_V2_MOUNT_DATASETS     = "true"
