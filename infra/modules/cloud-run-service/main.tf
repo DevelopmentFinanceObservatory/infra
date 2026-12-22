@@ -146,6 +146,19 @@ resource "google_cloud_run_v2_service" "this" {
           content {}
         }
       }
+
+      dynamic "liveness_probe" {
+        for_each = var.liveness_http_probe != null ? [var.liveness_http_probe] : []
+        content {
+          period_seconds    = liveness_probe.value.period_seconds
+          timeout_seconds   = liveness_probe.value.timeout_seconds
+          failure_threshold = liveness_probe.value.failure_threshold
+
+          http_get {
+            path = liveness_probe.value.path
+          }
+        }
+      }
     }
 
     # Direct VPC egress onto a consumer's own PSC subnet, absent for ai
