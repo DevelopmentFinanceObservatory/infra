@@ -161,17 +161,22 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
 ```
 
 1. Rehearse the downgrade and get release approval ([Component writes and rollback](#component-writes-and-rollback)). The rehearsal runs on isolated copies and needs nothing from the apply.
-   - Check: the section's command refuses the previous image on each copy, and the approval is recorded.
+   - Check: the section's command gives the result the section states for each copy, and the approval is recorded.
    - Undo: delete the copies.
 2. Publish the [signing key pair](#signing-key-pair), with the check and undo there.
 3. Confirm that all three services run images from their `v2` branches. The apis deploy migrates both stores before it moves traffic. This step changes nothing, so it has no undo.
-   - Check: each line reads `success` and the tip of that repository's `v2` branch.
+   - Check: each line reads `success`, then the same commit twice: the one deployed and the tip of `v2`. `skipped`, or a line with no first word, means nothing was deployed. No rollback may have run since; the apis service names its image by commit.
 
      ```sh
      for repo in apis website ai; do
-       gh run list --repo "DevelopmentFinanceObservatory/$repo" --workflow deploy-v2.yml --branch v2 --limit 1 \
-         --json conclusion,headSha --jq '.[] | "\(.conclusion) \(.headSha)"'
+       slug="DevelopmentFinanceObservatory/$repo"
+       run="$(gh run list --repo "$slug" --workflow deploy-v2.yml --branch v2 --limit 1 --json databaseId --jq '.[].databaseId')"
+       gh run view "$run" --repo "$slug" --json headSha,jobs \
+         --jq '"\([.jobs[] | select(.name | test("^deploy")) | .conclusion] | join(" ")) \(.headSha)"' | tr '\n' ' '
+       gh api "repos/$slug/commits/v2" --jq .sha
      done
+     gcloud run services describe dfo-v2-apis --region=northamerica-northeast1 --project=v2-fin-observatory \
+       --format='value(spec.template.spec.containers[0].image)'
      ```
 
 4. Apply this root with both files. Existing v1 charts, search, datasets and shares keep serving. The website and harness do not call the component routes yet. Account authority starts here for every caller: one whose image sends only the shared secret, without its Google ID token in `x-dfo-service-token`, loses its publish, pin and refresh grants.
@@ -187,10 +192,10 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
    - Check: this prints a 403 problem with the code `cross_origin`, since the request names no origin. A 404 means visitor tokens are off.
 
      ```sh
-     curl -sS -w '\n%{http_code}\n' -X POST "$WEBSITE/api/guest" -H "X-Serverless-Authorization: Bearer $ID_TOKEN"
+     curl -sS -w '\n%{http_code}\n' -X POST "$WEBSITE/api/guest" -d '' -H "X-Serverless-Authorization: Bearer $ID_TOKEN"
      ```
 
-   - Undo: apply ../website with `-var='website_v2={versions_enabled=true,search_enabled=true,studio_seed_enabled=true}'`. The check then prints 404.
+   - Undo: apply ../website with `-var='website_v2={versions_enabled=true,search_enabled=true,studio_seed_enabled=true}'`. The check then prints 404. Charts stored as components stay in the API, and the website does not show them until you redo this step.
 6. Apply ../ai. Studio and the public MCP server create charts as v2 components.
    - Check: ask Studio for a new chart, then run this. It prints 201.
 
@@ -201,7 +206,7 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
 
    - Undo: apply ../ai with `-var='harness_v2={}'`. New charts are v1 again.
 
-Undo in reverse, from step 6 to step 4. Otherwise the harness stores components that the website cannot show, or calls writes that the API refuses. Pass an undo's `-var` on every later plan until you redo the step. If you merge the step 4 undo, also list `DFO_V2_COMPONENT_WRITES` with its reason in `V2_DIFFERS` (Settings that need a Job run first, above).
+Undo in reverse, from step 6 to step 4. Otherwise the harness stores components that the website cannot show, or calls writes that the API refuses. Pass an undo's `-var` on every later plan until you redo the step. To merge the step 4 undo, list `DFO_V2_COMPONENT_WRITES` with its reason in `V2_DIFFERS` (Settings that need a Job run first, above), change its value in `tests/consumers/components.tftest.hcl`, and merge the switch values of the step 5 and 6 undos with it, since their tests require writes.
 
 ## Dedicated backend prerequisites
 
@@ -255,7 +260,13 @@ python3 .github/scripts/migration_manifests.py "$PREVIOUS_COMMIT" manifests
 uv run python -m dfo_apis.presentation.store.migrate verify-compatible --other-manifest manifests/presentation.json
 ```
 
-It must exit 3. Its `refused` lines include `component_subjects_present` for the deleted account, `component_withdrawals_present` for the withdrawn page, and `v2_components_present` for the native component. A previous image that already has the migration a code guards is not refused for it.
+The result depends on the previous image. Each of these migrations guards one case, and `manifests/presentation.json` lists the ones that image holds:
+
+- `1000_v2_component.sql`: `v2_components_present`, for the native component.
+- `1001_component_write.sql`: `component_subjects_present`, for the deleted account.
+- `1003_component_withdrawal.sql`: `component_withdrawals_present`, for the withdrawn page.
+
+If the manifest lacks a migration, the command must exit 3 on that case's copy, with its code in a `refused` line. If it holds the migration, the code must not appear, and exit 0 means the previous image can still run after writes open. A `refused` line with any other code means it cannot.
 
 Get release approval before that apply, since any of the three can close this rollback window. Account moves and deletions can record a fence even without component writes. A withdrawal can require the new reader. After any such change, keep compatible readers and recovery workers serving while freezing new writes. Never clear a fence or withdrawal to pass the downgrade check.
 
