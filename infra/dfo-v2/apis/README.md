@@ -267,9 +267,9 @@ Each command checks a rollback, its default direction: whether the previous imag
 - `1001_component_write.sql`: `component_subjects_present`, for the deleted account.
 - `1003_component_withdrawal.sql`: `component_withdrawals_present`, for the withdrawn page.
 
-A takedown can also block the whole dataset, so that no new version of it is built or published. `manifests/datasets.json` guards that by `1029_v2_dataset_block.sql`: `dataset_blocks_present`.
+A takedown can also block the whole dataset, so that no new version of it is built or published. `manifests/datasets.json` guards that twice, while a block stands: by `1029_v2_dataset_block.sql`, `dataset_blocks_present`, and by the protection `dataset_blocks_in_api`, `dataset_blocks_in_api_present`, since an image with the migration alone can still build the blocked dataset through `/api`.
 
-Withdrawn data is guarded by code as well, for the withdrawn card and for the takedown. An image that hides withdrawn data states so, and both manifests list what it states under `honours`:
+Withdrawn data is guarded by code as well, for the withdrawn card and for the takedown. An image that hides withdrawn data states so, and both manifests list what it states under `honours`, beside `dataset_blocks_in_api`:
 
 - `withdrawn_versions_in_shares`: `share_withdrawals_present` and `share_revocations_present` from the Datasets store, for a version taken down, and `slot_withdrawals_present` from the Presentation store, for a component that an operator or its owner withdrew and that an old card or a share slot maps to.
 - `withdrawn_versions_in_components`: `component_card_withdrawals_present` and `component_card_revocations_present` from the Datasets store, for a version taken down, since a stored card holds its numbers too.
@@ -280,13 +280,13 @@ The `_revocations_present` codes appear only when the version replaced an old ve
 
 If a manifest lacks a migration or a protection, the command for that store must refuse on that case's copy, with its code in a `refused` line. If the manifest holds the migration or the protection, the code must not appear. The previous image can run after writes open only if both commands exit 0 on every copy.
 
-Get release approval before the apply that turns components on, since any of the four cases can close this rollback window. Account moves and deletions can record a fence even without component writes. A withdrawal can require the new reader. After any such change, keep compatible readers and recovery workers serving while freezing new writes. Never clear a fence or withdrawal to pass the downgrade check.
+Get release approval before the apply that turns components on, since any case above can close this rollback window. Account moves and deletions can record a fence even without component writes. A withdrawal can require the new reader. After any such change, keep compatible readers and recovery workers serving while freezing new writes. Never clear a fence or withdrawal to pass the downgrade check.
 
-The exit status names one code, and the `refused` lines name them all. A status from 20 to 43 stands for a code that no override passes. 10 stands for `slot_withdrawals_present` and 11 for `migration_digest_differs`, and both appear only when no code from 20 on refuses beside them. An image from before these statuses exits 3 for every refusal. Exit 4 means that the check did not run: fix the setting or the store that its `unchecked` line names.
+The exit status names one code, and the `refused` lines name them all. A status from 20 to 44 stands for a code that no override passes. 10 stands for `slot_withdrawals_present` and 11 for `migration_digest_differs`, and both appear only when no code from 20 on refuses beside them. An image from before these statuses exits 3 for every refusal. Exit 4 means that the check did not run: fix the setting or the store that its `unchecked` line names.
 
 On a refusal, keep the serving image, pause component writes as described below, and pick a target that holds the migration or states the protection. For `precondition_rows`, let the work that clears those rows end and check again. The table under "Compatibility check" in `deploy/README.md` of the apis repository gives the next step for each code.
 
-An image from before `9a682acbe` can show the numbers of a version that was taken down in the shares that hold it. Turning the component mounts off does not make such an image safe, since the takedown rows stay in the store. After the first takedown, or the first withdrawal of a component by an operator or its owner, go back only to an image that states all four protections above. The one exception is the `slot_withdrawals_present` case below.
+An image from before `9a682acbe` can show the numbers of a version that was taken down in the shares that hold it. Turning the component mounts off does not make such an image safe, since the takedown rows stay in the store. After the first takedown, or the first withdrawal of a component by an operator or its owner, go back only to an image that states every protection above. The one exception is the `slot_withdrawals_present` case below.
 
 To go back, dispatch **Deploy v2** with **rollback** selected and `target_sha` set to the full commit of the target, as "Roll back" in `deploy/README.md` of the apis repository describes. It checks the live stores before traffic moves.
 
