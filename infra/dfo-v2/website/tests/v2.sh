@@ -31,6 +31,7 @@ jq -n -e '
        | map(select(.mode == "managed"))] | first as $rc
       | ($rc | map(select(.type == "google_cloud_run_v2_service")) | .[0].change.after.template[0]) as $t
       | ($rc | map(.address)) as $addresses
+      | "dfo-v2-website-run@v2-fin-observatory.iam.gserviceaccount.com" as $runtime
       | [
           ($rc | map(select(.type == "google_cloud_run_v2_service")) | length) == 1,
           $t.scaling[0].min_instance_count == 0,
@@ -46,8 +47,29 @@ jq -n -e '
                             or .type == "google_secret_manager_secret" and .change.after.secret_id == "dfo-v2-token-signing-key"))
            | length) == 0,
           ($addresses | map(select(startswith("module.docs_publisher"))) | length) == 0,
+          # The Library share check Job runs as the runtime account and reads no secret.
+          ($rc | map(select(.address == "google_cloud_run_v2_job.website_library_share_check")
+                     | .change.after.template[0].template[0]
+                     | {account: .service_account, command: .containers[0].command,
+                        env: (.containers[0].env | map(.name) | sort), secrets: (.containers[0].env | map(select(.value == null)) | length)}))
+            == [{account: $runtime, command: ["node"], secrets: 0,
+                 env: ["SEARCH_API_BASE", "WEBSITE_DB_HOST", "WEBSITE_DB_INSTANCE_CONNECTION_NAME", "WEBSITE_DB_NAME", "WEBSITE_DB_USER"]}],
+          # Every storage grant this root plans: the runtime account reads the
+          # docs corpus and creates objects under one prefix of one bucket.
+          ($rc | map(select(.type | test("^google_storage_.*(iam|acl|access_control)"))
+                     | {type, member: .change.after.member, bucket: .change.after.bucket, role: .change.after.role,
+                        condition: (.change.after.condition | map(.expression))}) | sort_by(.bucket))
+            == [{type: "google_storage_bucket_iam_member", member: "serviceAccount:\($runtime)",
+                 bucket: "dfo-v2-docs-corpus-v2-fin-observatory", role: "roles/storage.objectViewer", condition: []},
+                {type: "google_storage_bucket_iam_member", member: "serviceAccount:\($runtime)",
+                 bucket: "v2-fin-observatory-datasets-working", role: "roles/storage.objectCreator",
+                 condition: ["resource.name.startsWith(\"projects/_/buckets/v2-fin-observatory-datasets-working/objects/website-identity-references/\")"]}],
+          # Its project roles, which would reach every bucket: Cloud SQL alone.
+          # The custom login role has no id until apply.
+          ($rc | map(select((.type | startswith("google_project_iam_")) and .change.after.member == "serviceAccount:\($runtime)")
+                     | .change.after.role // "unknown") | sort) == ["roles/cloudsql.client", "unknown"],
           ($rc | map(select(.type == "google_cloud_run_v2_job")) | map(.change.after.name) | sort)
-            == ["dfo-v2-website-migrate"],
+            == ["dfo-v2-website-library-share-check", "dfo-v2-website-migrate"],
           # The switch set follows the mounts of the API overlay (env.auto.tfvars).
           ([$t.containers[0].env[] | select(.name | test("^V2_.*_ENABLED$")) | select(.value == "true") | .name] | sort)
             == ["V2_COMPONENTS_ENABLED", "V2_COMPONENT_ACCOUNTS_ENABLED", "V2_COMPONENT_SHARE_REDIRECTS_ENABLED",

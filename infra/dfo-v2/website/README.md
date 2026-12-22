@@ -4,11 +4,11 @@ This root runs the shared website stack in `v2-fin-observatory` as one private s
 
 ## What this root leaves out
 
-The root links every stack file except these six, and replaces a seventh:
+The root links every stack file except these five, and replaces a sixth:
 
 - `docs_publisher.tf`: no docs corpus publisher. The `dfo-v2-docs-corpus-v2-fin-observatory` bucket exists, empty, and `/docs` answers 500 until an operator copies a corpus version and its `current.json` into it.
 - `docs_corpus_alert.tf` and `library_evergreen_alert.tf`: no log metrics, alert policies or uptime check.
-- `library_share_check.tf` and `library_share_check_schedule.tf`: no Library share check Job, trigger or alerts.
+- `library_share_check_schedule.tf`: no trigger or alerts for the Library share check Job, which runs here only by hand ("Stored-reference collector").
 - `share_migrate_job.tf`: no share migration Job and no access to `dfo-v2-share-import-principal`. The v2 deploy workflow moves neither Job. `share_import_principal_secret_id` stays in env.auto.tfvars only because the stack declares it with no default.
 - `token_keys.tf` is replaced by a local file that reads `dfo-v2-token-signing-key`, which ../apis creates, where the stack would create it. The service module grants the runtime account access to it.
 
@@ -66,6 +66,17 @@ The `v2` deploy runs only once the repository variable `DEPLOY_V2` (a repository
 | `MIGRATE_JOB_WEBSITE` | var    | `dfo-v2-website-migrate`                                          | this root's output `migrate_job_name`                         |
 
 The v2 deploy workflow reads no `SHARE_MIGRATE_JOB_WEBSITE`, `LIBRARY_SHARE_CHECK_JOB_WEBSITE` or `EXPORT_JOB_WEBSITE`, so leave all three unset.
+
+## Stored-reference collector
+
+The Library share check Job, `dfo-v2-website-library-share-check`, exists here to run the website's part of an identity snapshot, `node dist/collect-identity-references.cjs`, as the website's runtime account with its database settings and no secret. Nothing schedules it and no deploy moves its image, so point it at the service's image before each run. The part goes under `website-identity-references/` in `v2-fin-observatory-datasets-working`, the one place the runtime account may create objects (reference_parts.tf). It cannot read, list, overwrite or delete them, and the bucket deletes each part after 30 days. dfo-apis' `deploy/README.md` gives `RELEASE` and `RUN`. Without `--args`, an execution runs the Library share check.
+
+```sh
+IMAGE=$(gcloud run services describe dfo-v2-website --region=northamerica-northeast1 --project=v2-fin-observatory --format='value(spec.template.spec.containers[0].image)')
+gcloud run jobs update dfo-v2-website-library-share-check --region=northamerica-northeast1 --project=v2-fin-observatory --image="$IMAGE"
+gcloud run jobs execute dfo-v2-website-library-share-check --region=northamerica-northeast1 --project=v2-fin-observatory --wait \
+  --args="dist/collect-identity-references.cjs,--release,$RELEASE,--out,gs://v2-fin-observatory-datasets-working/website-identity-references/$RUN/website.jsonl"
+```
 
 ## Checks
 
