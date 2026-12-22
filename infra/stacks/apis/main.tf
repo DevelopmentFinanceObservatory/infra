@@ -385,6 +385,16 @@ module "apis_service" {
   startup_cpu_boost = true
   cpu_idle          = true
 
+  # The route swaps to a new graph release or origin catalogue build inside the
+  # probe's request, which holds the instance's CPU for the whole swap. It
+  # answers within 50 seconds, and answers 200 when a swap fails.
+  liveness_http_probe = var.apis_refresh_probe ? {
+    path              = "/internal/refresh"
+    period_seconds    = 60
+    timeout_seconds   = 60
+    failure_threshold = 5
+  } : null
+
   allow_unauthenticated = var.allow_unauthenticated
 
   # Direct VPC egress onto this stack's own PSC subnet (network.tf) — the path
