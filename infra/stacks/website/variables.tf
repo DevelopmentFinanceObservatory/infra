@@ -210,6 +210,13 @@ variable "website_v2" {
     condition     = !var.website_v2.visitor_tokens_enabled || var.token_signing_key_version != null
     error_message = "Visitor tokens require a pinned website signing key version."
   }
+
+  # A visitor token lets an account create components, which only the
+  # component account calls remove when the account is deleted.
+  validation {
+    condition     = !var.website_v2.visitor_tokens_enabled || var.website_v2.component_accounts_enabled
+    error_message = "Visitor tokens require component accounts, so that deleting an account removes its components."
+  }
 }
 
 variable "guest_issue_daily_max" {
