@@ -2,8 +2,9 @@
 # version 2, keeping and the recover schedule, for a run of the consumers
 # against one v2 deployment. Layer it after readonly.tfvars. Identity version
 # 2 declares POST /v2/datasets, keeping lets a share write dispatch its pass
-# job, and recover re-dispatches a job whose instance died. Each overlay
-# restates the whole map, so the last one layered wins.
+# job, and recover re-dispatches a job whose instance died. Answer shares let
+# the website's search page share a v2 answer. Each overlay restates the whole
+# map, so the last one layered wins.
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "true"
   DFO_V2_MOUNT_DATASETS     = "true"
@@ -17,7 +18,7 @@ v2_settings = {
   DFO_V2_DEFINITION_ROWS    = "false"
   DFO_V2_ANSWER_MEMO        = "false"
   DFO_V2_LIVE_SLOT_PASS     = "false"
-  DFO_V2_ANSWER_SHARES      = "false"
+  DFO_V2_ANSWER_SHARES      = "true"
   DFO_EMIT_V2_PATHS         = "false"
   DFO_TAKEDOWN_COMPONENTS   = "false"
   DFO_SEARCH_CACHE_LAYERS   = "all"

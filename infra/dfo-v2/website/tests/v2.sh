@@ -13,6 +13,10 @@
 # switch is on, ../apis/consumers.tfvars, the overlay this website runs
 # against, must list the service's own origin (BETTER_AUTH_URL).
 #
+# With the search switch on, the search page's Share button sends a v2 answer
+# to the API's share create, which refuses it 400 unless DFO_V2_ANSWER_SHARES
+# is on. So the same overlay must turn that on too.
+#
 # Extra arguments go to terraform test, for a negative control.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -63,6 +67,17 @@ if [ "$gated" -gt 0 ]; then
     [ -n "$list" ] || { echo "FAIL: ../apis/consumers.tfvars sets no dfo_cors_origins" >&2; exit 1; }
     tr ',' '\n' <<<"$list" | sed 's/^ *//; s/ *$//' | grep -qxF "$origin" || {
         echo "FAIL: ../apis/consumers.tfvars dfo_cors_origins does not list $origin" >&2
+        exit 1
+    }
+fi
+
+search_on="$(jq -n -r '
+  [inputs | select(.type == "test_plan") | .test_plan.resource_changes[]
+   | select(.mode == "managed" and .type == "google_cloud_run_v2_service")] | first
+  | [.change.after.template[0].containers[0].env[] | select(.name == "V2_SEARCH_ENABLED") | .value] | first // "false"' <"$plan")"
+if [ "$search_on" = true ]; then
+    grep -qE '^ *DFO_V2_ANSWER_SHARES *= *"true"' ../apis/consumers.tfvars || {
+        echo "FAIL: V2_SEARCH_ENABLED is on and ../apis/consumers.tfvars does not turn on DFO_V2_ANSWER_SHARES" >&2
         exit 1
     }
 fi

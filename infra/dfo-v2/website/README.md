@@ -29,7 +29,7 @@ Component and guest journeys are out of reach on this deployment. The API refuse
 `website_v2` in env.auto.tfvars follows the mounts of ../apis/consumers.tfvars: service, datasets, jobs and search, with identity version 2 and keeping. It turns on three switches:
 
 - `versions_enabled` moves downloads onto `POST /v2/datasets/{id}/versions` and opens the site's `/v2/*` gateway.
-- `search_enabled` moves the search page onto `POST /v2/search/resolve`. It needs `versions_enabled` too.
+- `search_enabled` moves the search page onto `POST /v2/search/resolve`. It needs `versions_enabled` too, and `DFO_V2_ANSWER_SHARES` on the API, without which the page's Share button is refused 400. `tests/v2.sh` fails when the overlay leaves that off.
 - `studio_seed_enabled` hands a v2 answer to Studio, which reads it back through routes 4 and 6 (search, and the definitions under the datasets mount with identity version 2).
 
 The rest stay off. `graph_enabled` needs the graph mount. `components_enabled`, `component_accounts_enabled`, `component_share_writes_enabled`, `component_share_redirects_enabled` and `download_citations_enabled` need the components mount, which the API refuses on the read-only replay. `visitor_tokens_enabled` needs a pinned signing key version. `tests/v2.tftest.hcl` and `tests/v2.sh` pin the set.
