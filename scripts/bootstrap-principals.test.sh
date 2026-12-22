@@ -181,6 +181,7 @@ F=dfo-test-foundation-principals
 A=dfo-test-ai-principals
 V=dfo-test-apis-principals
 T=dfo-test-telemetry-principals
+P=dfo-test-pipelines-principals
 G='"group:a@example.org"'
 G2='"group:b@example.org"'
 FE='"ingestion_operators": {}, "budget_alerts": {}'
@@ -234,6 +235,10 @@ refuses "telemetry missing analytics_developers" "$T" '{"readers": {}, "alerts":
 refuses "telemetry empty alerts" "$T" "{\"analytics_developers\": {}, \"readers\": {\"x\": $G}, \"alerts\": {}}" "alerts must hold at least 1 entry"
 refuses "telemetry prefixed alert" "$T" "{\"analytics_developers\": {}, \"readers\": {}, \"alerts\": {\"x\": $G}}" "each alerts value must be a bare email address"
 refuses "telemetry reader with no prefix" "$T" '{"analytics_developers": {}, "readers": {"x": "a@example.org"}, "alerts": {"x": "b@example.org"}}' "each readers value must be"
+
+accepts "pipelines" "$P" "{\"runtime_impersonators\": {\"dev-1\": \"user:dev1@example.org\", \"devs\": $G}}"
+accepts "pipelines with no impersonators" "$P" '{"runtime_impersonators": {}}'
+refuses "pipelines bare address" "$P" '{"runtime_impersonators": {"x": "a@example.org"}}' "each runtime_impersonators value must be"
 accepts "telemetry 4-character alert" "$T" '{"analytics_developers": {}, "readers": {}, "alerts": {"x": "a@bc"}}'
 refuses "telemetry 3-character alert" "$T" '{"analytics_developers": {}, "readers": {}, "alerts": {"x": "a@b"}}' "at least 4 characters"
 refuses "telemetry number alert" "$T" '{"analytics_developers": {}, "readers": {}, "alerts": {"x": 1234}}' "each alerts value must be"
