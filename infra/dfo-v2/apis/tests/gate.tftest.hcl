@@ -134,3 +134,20 @@ run "reject_consumer_mount_search_without_readonly" {
   }
   expect_failures = [output.consumer_mounts]
 }
+
+run "reject_consumer_mount_graph_without_readonly" {
+  command = plan
+  variables {
+    v2_settings = merge(var.v2_settings, { DFO_V2_MOUNT_GRAPH = "true" })
+  }
+  expect_failures = [output.consumer_mounts]
+}
+
+run "reject_consumer_mount_components_without_readonly" {
+  command = plan
+  variables {
+    token_verify_keys_version = "7"
+    v2_settings               = merge(var.v2_settings, { DFO_V2_MOUNT_COMPONENTS = "true" })
+  }
+  expect_failures = [output.consumer_mounts]
+}

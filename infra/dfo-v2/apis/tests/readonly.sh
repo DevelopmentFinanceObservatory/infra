@@ -3,7 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 terraform test -test-directory=tests/readonly -var-file=readonly.tfvars -json -verbose |
-    jq -n -e -f tests/readonly/check.jq
+    jq -n -e --argjson runs '["readonly", "readonly_memo"]' -f tests/readonly/check.jq
+
+# With every /v2 group and component writes on, the plan holds the same dev
+# grants, all read-only, and names no other dev resource.
+terraform test -test-directory=tests/consumers -var-file=readonly.tfvars -var-file=consumers.tfvars -json -verbose |
+    jq -n -e --argjson runs '["consumers"]' -f tests/readonly/check.jq
 
 terraform test -test-directory=tests/drain -var-file=readonly.tfvars -var-file=drain.tfvars -json -verbose |
     jq -ne '

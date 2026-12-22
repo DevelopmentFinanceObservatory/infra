@@ -12,7 +12,7 @@ variable "datasets_service_token_audience" {
 }
 
 variable "isolated_service_accounts" {
-  description = "Dedicated v2 project workload accounts. Only the website may perform component account operations or read the token signing key."
+  description = "The v2 project's workload accounts, which hold the application grants under account authority. Only the website may perform component account operations. Registering an account grants it no IAM role, except the replay account's invoker role."
   type = object({
     website = optional(string)
     ai      = optional(string)
@@ -24,7 +24,7 @@ variable "isolated_service_accounts" {
   validation {
     condition = (
       alltrue([for email in values(var.isolated_service_accounts) : email == null]) ||
-      (var.namespace == "dfo-v2" && !var.use_dev_mixer && !var.allow_unauthenticated &&
+      (var.namespace == "dfo-v2" && !var.allow_unauthenticated &&
         alltrue([
           for email in values(var.isolated_service_accounts) :
           email == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@${var.project_id}\\.iam\\.gserviceaccount\\.com$", email))
@@ -32,7 +32,7 @@ variable "isolated_service_accounts" {
         length(distinct(compact(values(var.isolated_service_accounts)))) == length(compact(values(var.isolated_service_accounts)))
       )
     )
-    error_message = "Set distinct workload accounts in this project only on private v2 with replay's dev mixer disabled."
+    error_message = "Set distinct workload accounts in this project only on private v2."
   }
 }
 
@@ -83,21 +83,17 @@ locals {
   )
 }
 
-# The dev and prod caller stacks own their own invoker grants. The isolated
-# stack can add narrowly scoped grants to its explicitly supplied accounts.
+# The ai and website stacks own their runtime accounts' invoker grants on this
+# service (ai_apis_invoker and website_apis_invoker) in every environment, and
+# the website stack grants its account the token signing key with the service
+# that mounts it. A second copy of either grant here would give one IAM
+# binding two Terraform owners. No other v2 root holds the replay account, so
+# its invoker grant sits here.
 resource "google_cloud_run_v2_service_iam_member" "isolated_service_invoker" {
-  for_each = toset(compact(values(var.isolated_service_accounts)))
+  for_each = toset(compact([var.isolated_service_accounts.replay]))
   project  = var.project_id
   location = var.region
   name     = module.apis_service.service_name
   role     = "roles/run.invoker"
   member   = "serviceAccount:${each.value}"
-}
-
-resource "google_secret_manager_secret_iam_member" "isolated_website_signing_key" {
-  count     = var.isolated_service_accounts.website == null ? 0 : 1
-  project   = var.project_id
-  secret_id = google_secret_manager_secret.isolated_token_signing_key[0].secret_id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${var.isolated_service_accounts.website}"
 }

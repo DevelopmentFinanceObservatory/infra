@@ -151,6 +151,8 @@ module "ai_service" {
     # How Studio's planner, compiler and execute node reach data-mcp and analysis-mcp.
     # Unset leaves the harness default, loopback HTTP on the in-container mounts.
     var.studio_tool_transport != null ? { STUDIO_TOOL_TRANSPORT = var.studio_tool_transport } : {},
+    # The harness's v2 switches. A switch that is off is left unset, which the harness reads as off.
+    { for switch, enabled in var.harness_v2 : "V2_${upper(switch)}" => "true" if enabled },
     var.langfuse_tracing_enabled ? {
       LANGFUSE_BASE_URL            = local.langfuse_base_url
       LANGFUSE_TRACING_ENVIRONMENT = local.langfuse_tracing_environment

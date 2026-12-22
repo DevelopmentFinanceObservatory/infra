@@ -23,6 +23,10 @@ terraform test -json -verbose "$@" |
           $t.containers[0].resources[0].limits == {"cpu": "2", "memory": "2Gi"},
           $t.vpc_access[0].network_interfaces[0].network == "projects/v2-fin-observatory/global/networks/dfo-v2-apis-psc",
           ([$t.containers[0].env[].name | select(startswith("LANGFUSE"))] | length) == 0,
+          # The switches follow the mounts of ../apis/consumers.tfvars.
+          ([$t.containers[0].env[] | select(.name | startswith("V2_")) | {name, value}] | sort_by(.name))
+            == [{name: "V2_COMPONENTS_ENABLED", value: "true"}, {name: "V2_GRAPH_ENABLED", value: "true"},
+                {name: "V2_PRESENTATION_ENABLED", value: "true"}],
           ($rc | map(select(.type | endswith("_iam_member") or endswith("_iam_binding"))
                      | select(.change.after.member == "allUsers" or .change.after.member == "allAuthenticatedUsers"
                               or ((.change.after.members // []) | any(. == "allUsers" or . == "allAuthenticatedUsers"))))

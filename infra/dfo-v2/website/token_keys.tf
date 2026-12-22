@@ -1,7 +1,7 @@
 # Replaces the stack's token_keys.tf, which creates <namespace>-token-signing-key.
-# In v2 the API root creates that secret (isolated_token_signing_key) and
-# grants the website runtime account named in its isolated_service_accounts
-# access, so this root only reads it.
+# In v2 the API root creates that secret (isolated_token_signing_key), so this
+# root reads it. The service module grants the website runtime account access,
+# as for every secret the service mounts.
 variable "token_signing_key_version" {
   description = "Numeric Secret Manager version of this website's ES256 private JWK. Null leaves signing unconfigured."
   type        = string

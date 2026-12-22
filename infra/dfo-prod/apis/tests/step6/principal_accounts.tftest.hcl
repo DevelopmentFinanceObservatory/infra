@@ -66,3 +66,36 @@ run "website_workload_cannot_import_legacy_shares" {
     error_message = "Account authority must allow website component account operations without a legacy import grant."
   }
 }
+
+run "refuse_components_without_verifier" {
+  command = plan
+
+  variables {
+    v2_settings = merge(var.v2_settings, { DFO_V2_MOUNT_COMPONENTS = "true" })
+  }
+
+  expect_failures = [var.v2_settings]
+}
+
+run "refuse_registered_accounts" {
+  command = plan
+
+  variables {
+    isolated_service_accounts = { website = "dfo-prod-website-run@prod-fin-observatory.iam.gserviceaccount.com" }
+  }
+
+  expect_failures = [var.isolated_service_accounts]
+}
+
+# Only the private v2 project mounts components beside another project's graph.
+run "refuse_components_on_the_dev_mixer" {
+  command = plan
+
+  variables {
+    use_dev_mixer             = true
+    token_verify_keys_version = "7"
+    v2_settings               = merge(var.v2_settings, { DFO_V2_MOUNT_COMPONENTS = "true" })
+  }
+
+  expect_failures = [var.use_dev_mixer]
+}

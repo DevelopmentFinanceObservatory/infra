@@ -116,6 +116,17 @@ variable "studio_tool_transport" {
   }
 }
 
+variable "harness_v2" {
+  description = "Which dfo-apis v2 operations the harness uses. graph_enabled reads graph nodes and names through /internal/graph, presentation_enabled reads the Presentation catalogue from /internal/presentation, and components_enabled stores charts as v2 components. Each needs the matching DFO_V2_MOUNT_* setting on the API first, and the live-refresh principal or, under account authority, the ai runtime account in the API's refresh grant."
+  type = object({
+    graph_enabled        = optional(bool, false)
+    presentation_enabled = optional(bool, false)
+    components_enabled   = optional(bool, false)
+  })
+  default  = {}
+  nullable = false
+}
+
 variable "langfuse_tracing_enabled" {
   description = "Mounts the Langfuse key pair (the <namespace>-langfuse-public-key and -secret-key secrets, created by hand) and the Langfuse settings on the service, so the harness exports traces. False reads neither secret and the harness exports nothing. The export Job (langfuse_export.tf) reads the same secrets, so it needs this on."
   type        = bool

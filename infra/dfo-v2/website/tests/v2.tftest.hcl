@@ -21,6 +21,7 @@ override_data {
 variables {
   platform_psc_service_attachment_uri = "projects/test/regions/northamerica-northeast1/serviceAttachments/test"
   platform_dns_name                   = "test.northamerica-northeast1.sql.goog"
+  token_signing_key_version           = "3"
 }
 
 run "private_service_without_extras" {
@@ -50,30 +51,27 @@ run "private_service_without_extras" {
   }
 
   assert {
-    condition     = length(data.google_secret_manager_secret.token_signing_key) == 0 && !contains(keys(local.token_signing_secret), "DFO_TOKEN_SIGNING_KEY")
-    error_message = "With no version pinned the website reads no signing key."
+    condition = (
+      data.google_secret_manager_secret.token_signing_key[0].secret_id == "dfo-v2-token-signing-key" &&
+      local.token_signing_secret.DFO_TOKEN_SIGNING_KEY.secret_id == data.google_secret_manager_secret.token_signing_key[0].secret_id &&
+      local.token_signing_secret.DFO_TOKEN_SIGNING_KEY.version == "3"
+    )
+    error_message = "The website mounts the signing key the API root creates, at the pinned version."
   }
 
   # The switch set follows the API overlay's mounts (env.auto.tfvars).
   assert {
-    condition = { for name, on in var.website_v2 : name => on if on } == {
-      versions_enabled    = true
-      search_enabled      = true
-      studio_seed_enabled = true
-    }
-    error_message = "v2 turns on the versions, search and Studio seed switches and no other."
+    condition     = alltrue(values(var.website_v2))
+    error_message = "v2 turns on every website switch."
   }
 }
 
-run "signing_key_is_the_api_roots" {
+run "refuse_visitor_tokens_without_key_version" {
   command = plan
 
   variables {
-    token_signing_key_version = "3"
+    token_signing_key_version = null
   }
 
-  assert {
-    condition     = local.token_signing_secret.DFO_TOKEN_SIGNING_KEY.secret_id == data.google_secret_manager_secret.token_signing_key[0].secret_id && data.google_secret_manager_secret.token_signing_key[0].secret_id == "dfo-v2-token-signing-key"
-    error_message = "The website mounts the signing key the API root creates."
-  }
+  expect_failures = [var.website_v2]
 }

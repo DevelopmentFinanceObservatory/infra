@@ -5,8 +5,8 @@
 # A directory is any one holding a *.tftest.hcl file. Its root is the
 # infra/<environment>/<stack> or infra/modules/<module> directory above it.
 # Most run with no arguments; VAR_FILES below names the overlay a directory
-# plans with, and the dfo-v2 apis readonly and drain directories run through
-# that root's tests/readonly.sh, which also inspects their plans. A new
+# plans with, and the dfo-v2 apis readonly, consumers and drain directories
+# run through that root's tests/readonly.sh, which also inspects their plans. A new
 # directory runs without being named here. Every root that holds a
 # tests/v2.sh runs it after its terraform test directories; it inspects the
 # mocked plan for what the tests' assertions cannot read. Each root in
@@ -30,10 +30,10 @@ if ! command -v terraform >/dev/null; then
 fi
 
 # <root>:<test directory> and the -var-file it plans with.
-VAR_FILES='dfo-prod/apis:tests/v2on v2-on.tfvars
-dfo-v2/apis:tests/step6 step6.tfvars'
+VAR_FILES='dfo-prod/apis:tests/v2on v2-on.tfvars'
 # Run by tests/readonly.sh in their root.
 READONLY='dfo-v2/apis:tests/readonly
+dfo-v2/apis:tests/consumers
 dfo-v2/apis:tests/drain'
 
 # Each run initialises into a data directory of this script's own, so a
@@ -91,7 +91,7 @@ while IFS= read -r root; do
     (
         cd "$ROOT/infra/$root"
         init
-        bash tests/readonly.sh >/dev/null && echo "$root: tests/readonly.sh passed (readonly and drain)"
+        bash tests/readonly.sh >/dev/null && echo "$root: tests/readonly.sh passed (readonly, consumers and drain)"
     ) || { echo "FAIL: $root tests/readonly.sh"; failed=1; }
 done <<<"$readonly_roots"
 

@@ -38,6 +38,16 @@ None of them runs a model or reads data, and the dev and production services ans
 
 Testers read the two tokens through the reader objects of `dfo-v2-ai-principals`. The runtime account `dfo-v2-ai-run@v2-fin-observatory.iam.gserviceaccount.com` invokes the API through the stack's own grant.
 
+## Harness v2 switches
+
+`harness_v2` in env.auto.tfvars follows the mounts of ../apis/consumers.tfvars and sets three variables on the service:
+
+- `V2_GRAPH_ENABLED` reads graph nodes and names through the API's `/internal/graph/` routes, which the graph mount serves.
+- `V2_PRESENTATION_ENABLED` reads the Presentation catalogue from `/internal/presentation/catalogue` at startup. The service fails to start while the API does not answer it.
+- `V2_COMPONENTS_ENABLED` stores charts as v2 components, which needs the components mount and component writes.
+
+Under the API's account authority these calls need this service's runtime account in `isolated_service_accounts.ai`, which that overlay sets. Apply ../apis with the overlay and ../website before this root. While `harness_v2` is empty the service renders none of the three and the harness uses the v1 routes. dev and production leave it empty.
+
 ## Harness maintenance Jobs
 
 harness_maintenance_jobs.tf creates `dfo-v2-ai-plan-rewrite`, `dfo-v2-ai-price-key-rewrite`, `dfo-v2-ai-conversion-restore` and `dfo-v2-ai-cited-frames-export`. The stack's own table in ../../dfo-dev/ai/README.md gives each Job's default command and the arguments an operator passes. Each default writes nothing: `--count`, `--help`, or a dry run that rolls back. Each Job sets `max_retries = 0`, and nothing executes or schedules it. They run as the service's runtime account on the API root's subnet.
@@ -81,4 +91,4 @@ terraform test
 bash tests/v2.sh
 ```
 
-The tests mock Google resources. `tests/v2.sh` checks the mocked plan: the root's one grant to `allUsers` or `allAuthenticatedUsers` is `roles/run.invoker` for `allUsers` on `dfo-v2-ai`, the service has no warm instance, uses the API root's network, mounts no Langfuse setting, and the root plans no network resource. It also checks the four Jobs by name, that nothing is imported, and that nothing is scheduled. It also checks that no planned value names a dev or production resource and that the deployer's one registry grant is writer on `dfo-ai`. `terraform test` checks each Job's image, retries, subnet and default arguments. `scripts/terraform-tests.test.sh` runs `tests/v2.sh` in CI after the root's `terraform test`.
+The tests mock Google resources. `tests/v2.sh` checks the mocked plan: the root's one grant to `allUsers` or `allAuthenticatedUsers` is `roles/run.invoker` for `allUsers` on `dfo-v2-ai`, the service has no warm instance, uses the API root's network, turns on the three v2 switches, mounts no Langfuse setting, and the root plans no network resource. It also checks the four Jobs by name, that nothing is imported, and that nothing is scheduled. It also checks that no planned value names a dev or production resource and that the deployer's one registry grant is writer on `dfo-ai`. `terraform test` checks each Job's image, retries, subnet and default arguments. `scripts/terraform-tests.test.sh` runs `tests/v2.sh` in CI after the root's `terraform test`.

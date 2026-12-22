@@ -21,7 +21,7 @@ search_graph_base       = "https://dfo-v2-dc-datacommons-service-950587840944.no
 datasets_graph_base_url = "https://dfo-v2-dc-datacommons-service-950587840944.northamerica-northeast1.run.app/core/api"
 datasets_sdmx_base_url  = "https://dfo-v2-dc-datacommons-service-950587840944.northamerica-northeast1.run.app/core/api"
 graph_dcp_base_url      = "https://dfo-v2-dc-datacommons-service-950587840944.northamerica-northeast1.run.app/core/api"
-# Used to render links. No public website is deployed for Step 1.
+# Used to render links. consumers.tfvars names the v2 website instead.
 dfo_public_site_url                       = "https://v2.invalid"
 stateless_deletion_protection             = true
 datasets_worker_min_instances             = 1
