@@ -89,3 +89,8 @@ parser_service = {
   image = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve@sha256:9aad2a5ef92e7d369d226137f1835836d592c234c8c0bb8f61425a2d1f5f37a0"
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }
+
+# Cloud Run calls GET /internal/refresh on every API instance each minute, so
+# release and catalogue swaps run with CPU allocated. Set this to false before
+# rolling back to an image without the route.
+apis_refresh_probe = true
