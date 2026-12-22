@@ -14,7 +14,7 @@ resource "google_cloud_scheduler_job" "datasets_maintenance" {
 }
 
 resource "google_cloud_scheduler_job" "origin_catalogue" {
-  paused = !var.graph_release_enabled
+  paused = var.replay_drained || !(var.graph_release_enabled || var.origin_catalogue_schedule_enabled)
 }
 
 resource "google_cloud_scheduler_job" "search_catalogue" {

@@ -35,3 +35,11 @@ run "drain" {
     error_message = "Drain must leave the memo off and preserve the replay endpoints."
   }
 }
+
+# tests/readonly.sh checks that every schedule stays paused in this plan too.
+run "drain_with_catalogue_schedule" {
+  command = plan
+  variables {
+    origin_catalogue_schedule_enabled = true
+  }
+}

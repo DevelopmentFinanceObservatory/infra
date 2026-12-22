@@ -59,6 +59,22 @@ run "bootstrap" {
   }
 }
 
+run "origin_catalogue_schedule" {
+  variables {
+    datasets_maintenance_bootstrap_image = "example.invalid/apis:deployed"
+    origin_catalogue_schedule_enabled    = true
+  }
+  command = plan
+  assert {
+    condition     = !google_cloud_scheduler_job.origin_catalogue.paused
+    error_message = "The switch must run the origin catalogue schedule."
+  }
+  assert {
+    condition     = google_cloud_scheduler_job.graph_release.paused && google_cloud_scheduler_job.search_catalogue[0].paused && google_cloud_scheduler_job.datasets_maintenance["render-ahead"].paused
+    error_message = "The switch must leave the graph release, search catalogue and render-ahead schedules paused."
+  }
+}
+
 run "measurement" {
   command = plan
   variables {
