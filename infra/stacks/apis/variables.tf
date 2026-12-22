@@ -341,3 +341,9 @@ variable "apis_memory" {
     error_message = "Cloud Run allows at most 4 GiB of memory on one vCPU. Set apis_cpu to \"2\" for more."
   }
 }
+
+variable "apis_refresh_probe" {
+  description = "Call the API's GET /internal/refresh on every instance each minute, so graph release and origin catalogue swaps run with CPU allocated. Set it only once the serving image has the route: five failures in a row restart the instance. Unset it before rolling back to an image without the route."
+  type        = bool
+  default     = false
+}
