@@ -29,6 +29,8 @@ Five inputs size each instance: `cpu` (default `"1"`), `memory` (default `"512Mi
 
 `startup_http_probe` (default null) replaces Cloud Run's TCP startup probe, which passes once the port opens, with an HTTP probe on `path`. With it null the module sets the TCP probe explicitly (240 s period and timeout, one try), since the provider would otherwise keep an HTTP probe set earlier. Cloud Run sends a new instance traffic, and throttles its CPU under `cpu_idle`, only after that path answers 200. The path must answer 200 on `bootstrap_image` too, or the first apply fails; the default `gcr.io/cloudrun/hello` answers 200 on every path.
 
+`liveness_http_probe` (default null) sets an HTTP liveness probe. Cloud Run calls `path` on each instance, idle ones included, and allocates CPU while the call is open, so a service can run periodic work inside it under `cpu_idle`. After `failure_threshold` failures in a row Cloud Run restarts the instance, so the serving image must answer `path` before the probe is set, and the probe must be removed before a rollback to an image without it.
+
 ## Session affinity
 
 `session_affinity` (default `false`) routes a client's repeat requests to the same instance for a consumer that keeps per-client state in memory. Cloud Run treats it as best-effort, so the consumer must still tolerate a request landing on another instance.
