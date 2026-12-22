@@ -195,7 +195,7 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
      curl -sS -w '\n%{http_code}\n' -X POST "$WEBSITE/api/guest" -d '' -H "X-Serverless-Authorization: Bearer $ID_TOKEN"
      ```
 
-   - Undo: apply ../website with `-var='website_v2={versions_enabled=true,search_enabled=true,studio_seed_enabled=true,component_accounts_enabled=true}'`. Keep `component_accounts_enabled` on: with it off, deleting an account leaves its components in the API, and they are public again when this step is redone. The check then prints 404. Charts stored as components stay in the API, and the website does not show them until you redo this step.
+   - Undo: apply ../website with `-var='website_v2={versions_enabled=true,search_enabled=true,studio_seed_enabled=true,component_accounts_enabled=true}'`. Keep `component_accounts_enabled` on: with it off, a guest who signs in keeps their pages apart from the account until it is on again, and the cookie that links the two lasts 30 days. Account deletion asks the API to remove the account's components either way, once a server has started with it on. The check then prints 404. Charts stored as components stay in the API, and the website does not show them until you redo this step.
 6. Apply ../ai. Studio and the public MCP server create charts as v2 components.
    - Check: ask Studio for a new chart, then run this. It prints 201.
 
@@ -251,26 +251,53 @@ It prints a 403 problem with the code `forbidden`. A 401 means the API could not
 
 ## Component writes and rollback
 
-Rehearse a downgrade to the previous image before the apply that turns components on, which enables account callbacks, withdrawals and writes together. On separate isolated copies, delete an account with no components, withdraw a mapped page and create a native component. Pause writes on each copy. Check the rollback refusal after each case, including after cleanup. Verify that the current reader still hides the withdrawn page and that repair still runs.
+Rehearse a downgrade to the previous image before the apply that turns components on, which enables account callbacks, withdrawals and writes together. On separate isolated copies, delete an account with no components, withdraw a mapped page and a card that a shared slot shows, create a native component, and take down a version that a shared card draws. Pause writes on each copy. Check the rollback refusal after each case, including after cleanup. Verify that the current reader still hides the withdrawn page and the shared card's numbers, and that repair still runs.
 
-Run the check from an apis checkout at the current image's commit, with `PREVIOUS_COMMIT` the previous image's commit and the `PRESENTATION_STORE_*` settings naming the copy:
+Run the check from an apis checkout at the commit of the newest image deployed here, which the two migration Jobs hold. After a rollback that image is newer than the one that serves. An older checkout does not know the protections added since, and can approve an image that shows withdrawn data. Set `PREVIOUS_COMMIT` to the previous image's commit, and point the `DATASET_STORE_*` and `PRESENTATION_STORE_*` settings at the copy:
 
 ```sh
 python3 .github/scripts/migration_manifests.py "$PREVIOUS_COMMIT" manifests
+uv run python -m dfo_apis.stores.database.migrate verify-compatible --other-manifest manifests/datasets.json
 uv run python -m dfo_apis.presentation.store.migrate verify-compatible --other-manifest manifests/presentation.json
 ```
 
-The result depends on the previous image. Each of these migrations guards one case, and `manifests/presentation.json` lists the ones that image holds:
+Each command checks a rollback, its default direction: whether the previous image can replace the newest one. The result depends on the previous image. The first three cases are each guarded by a migration, and `manifests/presentation.json` lists the ones that image holds:
 
 - `1000_v2_component.sql`: `v2_components_present`, for the native component.
 - `1001_component_write.sql`: `component_subjects_present`, for the deleted account.
 - `1003_component_withdrawal.sql`: `component_withdrawals_present`, for the withdrawn page.
 
-If the manifest lacks a migration, the command must exit 3 on that case's copy, with its code in a `refused` line. If it holds the migration, the code must not appear, and exit 0 means the previous image can still run after writes open. A `refused` line with any other code means it cannot.
+A takedown can also block the whole dataset, so that no new version of it is built or published. `manifests/datasets.json` guards that by `1029_v2_dataset_block.sql`: `dataset_blocks_present`.
 
-Get release approval before that apply, since any of the three can close this rollback window. Account moves and deletions can record a fence even without component writes. A withdrawal can require the new reader. After any such change, keep compatible readers and recovery workers serving while freezing new writes. Never clear a fence or withdrawal to pass the downgrade check.
+Withdrawn data is guarded by code as well, for the withdrawn card and for the takedown. An image that hides withdrawn data states so, and both manifests list what it states under `honours`:
 
-To pause durable writes, set `DFO_V2_COMPONENT_WRITES` to `"false"` in `consumers.tfvars` and apply. Leave reads, recovery and takedown on so issued identifiers remain readable and stale work settles. Before an incompatible worker downgrade, confirm there are no pending or running `component_pass` operations.
+- `withdrawn_versions_in_shares`: `share_withdrawals_present` and `share_revocations_present` from the Datasets store, for a version taken down, and `slot_withdrawals_present` from the Presentation store, for a component that an operator or its owner withdrew and that an old card or a share slot maps to.
+- `withdrawn_versions_in_components`: `component_card_withdrawals_present` and `component_card_revocations_present` from the Datasets store, for a version taken down, since a stored card holds its numbers too.
+- `withdrawn_components_and_inputs_in_shares`: `share_input_withdrawals_present` and `share_input_revocations_present` from the Datasets store, for a version taken down that a shared computed card reads, and `operator_withdrawals_present` from the Presentation store, for a component that an operator withdrew.
+- `withdrawn_inputs_at_computed_addresses`: `computed_address_withdrawals_present` and `computed_address_revocations_present` from the Datasets store, for a version taken down that a computed frame reads, since the frame's own address serves its numbers too.
+
+The `_revocations_present` codes appear only when the version replaced an old version record.
+
+If a manifest lacks a migration or a protection, the command for that store must refuse on that case's copy, with its code in a `refused` line. If the manifest holds the migration or the protection, the code must not appear. The previous image can run after writes open only if both commands exit 0 on every copy.
+
+Get release approval before the apply that turns components on, since any of the four cases can close this rollback window. Account moves and deletions can record a fence even without component writes. A withdrawal can require the new reader. After any such change, keep compatible readers and recovery workers serving while freezing new writes. Never clear a fence or withdrawal to pass the downgrade check.
+
+The exit status names one code, and the `refused` lines name them all. A status from 20 to 43 stands for a code that no override passes. 10 stands for `slot_withdrawals_present` and 11 for `migration_digest_differs`, and both appear only when no code from 20 on refuses beside them. An image from before these statuses exits 3 for every refusal. Exit 4 means that the check did not run: fix the setting or the store that its `unchecked` line names.
+
+On a refusal, keep the serving image, pause component writes as described below, and pick a target that holds the migration or states the protection. For `precondition_rows`, let the work that clears those rows end and check again. The table under "Compatibility check" in `deploy/README.md` of the apis repository gives the next step for each code.
+
+An image from before `9a682acbe` can show the numbers of a version that was taken down in the shares that hold it. Turning the component mounts off does not make such an image safe, since the takedown rows stay in the store. After the first takedown, or the first withdrawal of a component by an operator or its owner, go back only to an image that states all four protections above. The one exception is the `slot_withdrawals_present` case below.
+
+To go back, dispatch **Deploy v2** with **rollback** selected and `target_sha` set to the full commit of the target, as "Roll back" in `deploy/README.md` of the apis repository describes. It checks the live stores before traffic moves.
+
+The deploy workflow runs the same check, and its input `override_compatibility` takes one of two values:
+
+- The full commit being deployed passes three refusals. It passes `migration_digest_differs`, once `git diff` shows that both files apply the same statements. It passes `slot_withdrawals_present` for a target that holds `9a682acbe` and not `699197f2b`, which hides the data and predates the statement. It passes the revert of a protection whose deploy failed before traffic moved: dispatch that revert as a deploy, with **rollback** cleared, and only when the refusal says that the serving commit does not state the protection either.
+- The commit, one space and the word `unread` also passes whatever the check could not read. That includes every refusal by an image that exits 3, so a code from 20 on may be among them and withdrawn data may be public again. Read the execution's log first. Use this value only when an outage leaves no other way back and each code the log names may be overridden.
+
+A value passes every refusal it covers at once, so read every `refused` and `unchecked` line of both stores first. For the revert, that refusal must be the only one. Neither value passes a status from 20 on, or a deploy that drops a protection the serving image states.
+
+To pause durable writes, set `DFO_V2_COMPONENT_WRITES` to `"false"` in `consumers.tfvars` and apply. Leave reads, recovery and takedown on so issued identifiers remain readable and stale work settles. While writes are off, `admin takedown` exits 1 and writes nothing if it would withdraw live share slots that a component pass could move to clean data, or if it cannot count those slots. Turn writes on first, or add `--withdraw-live-slots` to accept the loss of those slots. Use the flag at once when the withdrawal is urgent. Before an incompatible worker downgrade, confirm there are no pending or running `component_pass` operations.
 
 Keep `consumers.tfvars` on every later plan, the drain included. Dropping it plans the removal of the takedown Job, which `stateless_deletion_protection` refuses.
 
