@@ -18,6 +18,17 @@ override_data {
   values = { secret_data = "{\"invokers\":{\"testers\":\"group:v2-testers@example.org\"}}" }
 }
 
+# Known at plan time, so tests/v2.sh can find this account's grants.
+override_resource {
+  target          = module.website_service.google_service_account.runtime
+  override_during = plan
+  values = {
+    email  = "dfo-v2-website-run@v2-fin-observatory.iam.gserviceaccount.com"
+    member = "serviceAccount:dfo-v2-website-run@v2-fin-observatory.iam.gserviceaccount.com"
+    name   = "projects/v2-fin-observatory/serviceAccounts/dfo-v2-website-run@v2-fin-observatory.iam.gserviceaccount.com"
+  }
+}
+
 variables {
   platform_psc_service_attachment_uri = "projects/test/regions/northamerica-northeast1/serviceAttachments/test"
   platform_dns_name                   = "test.northamerica-northeast1.sql.goog"
