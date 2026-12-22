@@ -195,7 +195,7 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
      curl -sS -w '\n%{http_code}\n' -X POST "$WEBSITE/api/guest" -d '' -H "X-Serverless-Authorization: Bearer $ID_TOKEN"
      ```
 
-   - Undo: apply ../website with `-var='website_v2={versions_enabled=true,search_enabled=true,studio_seed_enabled=true}'`. The check then prints 404. Charts stored as components stay in the API, and the website does not show them until you redo this step.
+   - Undo: apply ../website with `-var='website_v2={versions_enabled=true,search_enabled=true,studio_seed_enabled=true,component_accounts_enabled=true}'`. Keep `component_accounts_enabled` on: with it off, deleting an account leaves its components in the API, and they are public again when this step is redone. The check then prints 404. Charts stored as components stay in the API, and the website does not show them until you redo this step.
 6. Apply ../ai. Studio and the public MCP server create charts as v2 components.
    - Check: ask Studio for a new chart, then run this. It prints 201.
 
