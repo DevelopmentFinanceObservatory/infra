@@ -47,7 +47,7 @@ Without `DFO_V2_ANSWER_SHARES` the search page's Share button fails: the API ref
 
 Pass `TF_VAR_token_signing_key_version` on every plan, the numeric version of `dfo-v2-token-signing-key` that holds the private JWK. The plan fails without it. Publish the key pair and apply ../apis first, then this root, then ../ai with its own switches on (../apis/README.md, "Order").
 
-The deployer `dfo-website-deployer` pushes to the `dfo-website` repository this root creates, and the stack grants it the service and the migrate Job. The repository's cleanup policies (access.tf) keep the 10 most recent images and delete tagged images older than 30 days.
+The deployer `dfo-website-deployer` pushes to the `dfo-website` repository this root creates, and the stack grants it the service, the migrate Job and the Library share check Job. The repository's cleanup policies (access.tf) keep the 10 most recent images and delete tagged images older than 30 days.
 
 ## Environment handoff
 
@@ -91,4 +91,4 @@ bash tests/v2.sh
 
 `tests/v2.sh` also fails unless `../apis/consumers.tfvars` lists the service's origin and turns on the API settings each website switch needs.
 
-The tests mock Google resources. `tests/v2.sh` checks the mocked plan: the service is private, has no warm instance, its subnet sits in the v2 block, only the migrate Job exists, nothing from the left-out files is planned, every v2 switch above is on, the runtime account has one grant each on the signing key and the API, no planned value names a dev or production resource, and the deployer's one registry grant is writer on `dfo-website`. `scripts/terraform-tests.test.sh` runs it in CI after the root's `terraform test`.
+The tests mock Google resources. `tests/v2.sh` checks the mocked plan: the service is private, has no warm instance, its subnet sits in the v2 block, the only Jobs are migrate and the Library share check, nothing from the left-out files is planned, every v2 switch above is on, the runtime account has one grant each on the signing key and the API, no planned value names a dev or production resource, and the deployer's one registry grant is writer on `dfo-website`. `scripts/terraform-tests.test.sh` runs it in CI after the root's `terraform test`.
