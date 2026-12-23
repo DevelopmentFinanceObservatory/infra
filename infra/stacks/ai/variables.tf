@@ -127,6 +127,13 @@ variable "harness_v2" {
   nullable = false
 }
 
+variable "jev_key_enabled" {
+  description = "Mounts TypeSafe's API key (the <namespace>-ai-typesafe-api-key secret, created by hand) as DFO_JEV_API_KEY, so the harness ranks the public MCP's Next: lines with Jev. False does not read the secret, and the lines go unranked."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "langfuse_tracing_enabled" {
   description = "Mounts the Langfuse key pair (the <namespace>-langfuse-public-key and -secret-key secrets, created by hand) and the Langfuse settings on the service, so the harness exports traces. False reads neither secret and the harness exports nothing. The export Job (langfuse_export.tf) reads the same secrets, so it needs this on."
   type        = bool

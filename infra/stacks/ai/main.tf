@@ -56,6 +56,14 @@ data "google_secret_manager_secret" "langfuse_secret_key" {
   secret_id = "${var.namespace}-langfuse-secret-key"
 }
 
+# TypeSafe's API key for the Jev calls that rank the public MCP's Next: lines,
+# created by hand like the Gemini key and only referenced here. With
+# var.jev_key_enabled false it is not read and the service mounts no key.
+data "google_secret_manager_secret" "typesafe" {
+  count     = var.jev_key_enabled ? 1 : 0
+  secret_id = "${var.namespace}-ai-typesafe-api-key"
+}
+
 locals {
   # Langfuse Cloud EU, the region the Langfuse keys above belong to.
   langfuse_base_url = "https://cloud.langfuse.com"
@@ -116,6 +124,10 @@ module "ai_service" {
     var.langfuse_tracing_enabled ? {
       LANGFUSE_PUBLIC_KEY = { secret_id = data.google_secret_manager_secret.langfuse_public_key[0].secret_id }
       LANGFUSE_SECRET_KEY = { secret_id = data.google_secret_manager_secret.langfuse_secret_key[0].secret_id }
+    } : {},
+    # Reads `latest`; see the `ai` stack README's "Jev key" section.
+    var.jev_key_enabled ? {
+      DFO_JEV_API_KEY = { secret_id = data.google_secret_manager_secret.typesafe[0].secret_id }
     } : {},
   )
 

@@ -102,7 +102,6 @@ datasets_analysis_refuse_unmigrated_recipes = true
 # generation.
 datasets_reference_gate_accepts_uri = "gs://prod-fin-observatory-datasets-pinned/reference-gate/accepts-20261204T130834Z.txt#1796389717747232"
 
-
 # Every v2 setting this stack renders for the API, all off. Step 6 starts with legacy readers
 # and module admission. Compare the workload audience in secret mode before
 # any authority change.
@@ -139,3 +138,13 @@ datasets_edge_purge_token_version              = null
 datasets_edge_purge_zone_id                    = null
 datasets_recover_schedule_enabled              = false
 datasets_reconcile_slot_holds_schedule_enabled = false
+
+# Two concurrent analysis renders need more than 4 GiB, and Cloud Run allows
+# at most 4 GiB of memory on one vCPU.
+apis_cpu    = "2"
+apis_memory = "8Gi"
+
+# Cloud Run calls GET /internal/refresh on every API instance each minute, so
+# release and catalogue swaps run with CPU allocated. Set this to false before
+# rolling back to an image without the route.
+apis_refresh_probe = true

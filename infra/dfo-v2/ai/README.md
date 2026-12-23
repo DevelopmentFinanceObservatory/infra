@@ -1,6 +1,6 @@
 # Isolated ai harness
 
-This root runs the shared ai stack in `v2-fin-observatory` as one service, `dfo-v2-ai`, with 2 vCPUs and 2 GiB, zero to two instances and request-based CPU. Its ADK session store is the `ai-sessions` database on `dfo-v2-platform-postgres`. It mounts no Langfuse key (`langfuse_tracing_enabled = false`) and has no export Job. It creates the stack's four harness maintenance Jobs. Applying it incurs charges, so obtain approval first.
+This root runs the shared ai stack in `v2-fin-observatory` as one service, `dfo-v2-ai`, with 2 vCPUs and 2 GiB, zero to two instances and request-based CPU. Its ADK session store is the `ai-sessions` database on `dfo-v2-platform-postgres`. It mounts no Langfuse key (`langfuse_tracing_enabled = false`) and has no export Job. It mounts no Jev key either (`jev_key_enabled = false`), so the public MCP's `Next:` lines go unranked. It creates the stack's four harness maintenance Jobs. Applying it incurs charges, so obtain approval first.
 
 ## Order
 

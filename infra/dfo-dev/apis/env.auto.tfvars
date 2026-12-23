@@ -111,3 +111,8 @@ v2_settings = {
   DFO_ADMISSION             = "modules"
   DATASETS_PRINCIPAL_SOURCE = "secret"
 }
+
+# Cloud Run calls GET /internal/refresh on every API instance each minute, so
+# release and catalogue swaps run with CPU allocated. Set this to false before
+# rolling back to an image without the route.
+apis_refresh_probe = true

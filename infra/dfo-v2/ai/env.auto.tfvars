@@ -22,6 +22,10 @@ stateless_deletion_protection     = true
 # export Job stays off.
 langfuse_tracing_enabled = false
 
+# v2 has no dfo-v2-ai-typesafe-api-key secret, so the service mounts no Jev key
+# and leaves the public MCP's Next: lines unranked.
+jev_key_enabled = false
+
 # Dev's settings, so the gate runs the harness as dev does.
 external_mint_concurrency = 3
 studio_tool_transport     = "in_process"

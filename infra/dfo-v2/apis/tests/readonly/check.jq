@@ -46,6 +46,12 @@ def check_plan($memo):
            | .template[0].containers[0].image
            | startswith("northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/search-parser/")] == [true];
           "The search query parser must run an image from the v2 project")
+  # Without the probe an idle instance swaps its release with hardly any CPU.
+  | check([.[] | select(.type == "google_cloud_run_v2_service" and .name == "dfo-v2-apis")
+           | .template[0].containers[0].liveness_probe[]
+           | [.http_get[0].path, .period_seconds, .timeout_seconds, .failure_threshold]]
+            == [["/internal/refresh", 60, 60, 5]];
+          "The API must have the refresh route as its liveness probe")
   | check(([.[] | select(.project == dev) | [.role, .member, scope]] | sort) == grants;
           "Unexpected dev IAM principals, roles or scopes")
   | check(([.[] | select(.type == "google_cloud_scheduler_job" and
