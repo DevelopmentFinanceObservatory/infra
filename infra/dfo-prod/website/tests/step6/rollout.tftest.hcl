@@ -14,6 +14,17 @@ override_data {
   }
 }
 
+# Known at plan time, so the grant's member can be checked.
+override_resource {
+  target          = module.website_service.google_service_account.runtime
+  override_during = plan
+  values = {
+    email  = "dfo-prod-website-run@prod-fin-observatory.iam.gserviceaccount.com"
+    member = "serviceAccount:dfo-prod-website-run@prod-fin-observatory.iam.gserviceaccount.com"
+    name   = "projects/prod-fin-observatory/serviceAccounts/dfo-prod-website-run@prod-fin-observatory.iam.gserviceaccount.com"
+  }
+}
+
 run "website_defaults_are_dark" {
   command = plan
 
@@ -32,6 +43,16 @@ run "website_defaults_are_dark" {
       !contains(keys(local.token_signing_secret), "DFO_TOKEN_SIGNING_KEY")
     )
     error_message = "Production must default to no v2 consumers, key mount, notices or retirements."
+  }
+
+  assert {
+    condition = (
+      google_storage_bucket_iam_member.website_reference_parts_creator.bucket == "prod-fin-observatory-datasets-working" &&
+      google_storage_bucket_iam_member.website_reference_parts_creator.role == "roles/storage.objectCreator" &&
+      google_storage_bucket_iam_member.website_reference_parts_creator.member == "serviceAccount:dfo-prod-website-run@prod-fin-observatory.iam.gserviceaccount.com" &&
+      google_storage_bucket_iam_member.website_reference_parts_creator.condition[0].expression == "resource.name.startsWith(\"projects/_/buckets/prod-fin-observatory-datasets-working/objects/website-identity-references/\")"
+    )
+    error_message = "The website must only create objects, and only under its own prefix of the working bucket."
   }
 }
 
