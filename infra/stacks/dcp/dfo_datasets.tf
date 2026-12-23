@@ -158,9 +158,11 @@ resource "google_storage_bucket" "datasets_pinned" {
 # ─────────────────────────────────────────────────────────────────────────────
 
 # A separate identity from the serving one (declared in the `apis` stack).
-# The ability to delete a pinned object is held only by the scheduled
-# garbage-collection job. The serving identity only creates and reads. This
-# identity also holds a database role, declared below alongside the rest of
+# Two identities can delete a pinned object: this one, for the scheduled
+# garbage-collection job, and the takedown Job's account, which the `apis`
+# stack creates while DFO_TAKEDOWN_COMPONENTS is on
+# (datasets_takedown_job.tf). The serving identity only creates and reads.
+# This identity also holds a database role, declared below alongside the rest of
 # its grants, because deciding whether a pinned object is still referenced
 # means reading the reference rows the serving identity writes.
 resource "google_service_account" "datasets_gc" {

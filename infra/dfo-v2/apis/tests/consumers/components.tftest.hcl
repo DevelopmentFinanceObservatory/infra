@@ -86,6 +86,16 @@ override_resource {
   }
 }
 
+override_resource {
+  target          = google_service_account.datasets_takedown[0]
+  override_during = plan
+  values = {
+    name   = "projects/v2-fin-observatory/serviceAccounts/dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
+    email  = "dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
+    member = "serviceAccount:dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
+  }
+}
+
 run "consumers" {
   command = plan
 

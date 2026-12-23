@@ -8,6 +8,7 @@ def base: "https://\(mixer)-zms5lj4zhq-nn.a.run.app";
 def api: base + "/core/api";
 
 def sa($id): "serviceAccount:dfo-v2-\($id)@v2-fin-observatory.iam.gserviceaccount.com";
+def deployer: "serviceAccount:dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com";
 
 # Each dev resource as [role, member, scope]. The scope names the mixer, the
 # Data Commons database, its instance, its BigQuery connection or the project.
@@ -52,6 +53,34 @@ def check_plan($memo):
             | [.name, .paused]] | sort) ==
           [["dfo-v2-graph-release-tick", true], ["dfo-v2-origin-catalogue-tick", true]];
           "Expected paused publication jobs and no search tick")
+  # The takedown account can delete every object in both Datasets buckets, so
+  # no principal, the apis deployer included, may act as it or change its Job.
+  # The account's name must be known in the plan, or a grant on it would not
+  # be seen.
+  | check(all(.[] | select(.address == "google_service_account.datasets_takedown[0]");
+              (.name // "") | endswith("/dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com")) and
+          ([.[] | select((.type | startswith("google_service_account_iam_")) and
+                         ((.service_account_id // "") | contains("dfo-v2-datasets-takedown@")))] == []) and
+          all(.[] | select((.type | startswith("google_cloud_run_v2_job_iam_")) and .name == "dfo-v2-datasets-takedown");
+              .role == "roles/run.jobsExecutorWithOverrides" and .member == "group:operators@example.invalid");
+          "Only the operators may hold a role on the takedown Job, and nobody on its account")
+  # A project-wide role would reach the same account. The deployer holds the
+  # quiesce role alone, with these seven permissions. Every predefined role
+  # granted on a project is listed, and no custom role reaches an account, a
+  # Job or a service. Not seen here: a grant in another root or made by hand,
+  # and one whose target the plan does not know.
+  | check([.[] | select((.type | startswith("google_project_iam_")) and .member == deployer) | .address]
+            == ["google_project_iam_member.apis_deployer_quiesce"] and
+          ([.[] | select(.address == "google_project_iam_custom_role.apis_deployer_quiesce") | .permissions | sort]
+            == [["cloudscheduler.jobs.enable", "cloudscheduler.jobs.list", "cloudscheduler.jobs.pause",
+                 "cloudsql.instances.get", "run.executions.get", "run.executions.list", "run.tasks.list"]]);
+          "The apis deployer may hold only the quiesce role on the project")
+  | check(all(.[] | select(.type | startswith("google_project_iam_"));
+              if .type == "google_project_iam_member"
+              then .role == null or (.role | IN("roles/cloudsql.client", "roles/bigquery.jobUser"))
+              else .type == "google_project_iam_custom_role" and
+                   all(.permissions[]; test("^(iam|resourcemanager|run\\.(jobs|services))\\.") | not) end);
+          "Unexpected project-wide role")
   | [.[] | select(.type == "google_cloud_run_v2_job" or .type == "google_cloud_run_v2_service")
      | {key: .name, value: (.template[0] | (.template[0] // .).containers[0].env | from_entries)}]
     | from_entries as $env

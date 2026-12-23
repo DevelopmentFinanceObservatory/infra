@@ -1,5 +1,5 @@
 variable "datasets_takedown_image" {
-  description = "Digest-pinned dfo-apis image with the Step 6 maintenance commands. The takedown Job uses the image configured here on every execution."
+  description = "Digest-pinned dfo-apis image with the takedown commands, which the takedown Job is created on. Read at creation only: the image is in lifecycle.ignore_changes, and a takedown starts by pointing the Job at the serving image."
   type        = string
   default     = null
 
@@ -179,6 +179,19 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
         egress = "PRIVATE_RANGES_ONLY"
       }
     }
+  }
+
+  # A takedown starts by pointing the Job at the serving image, by hand, so
+  # an apply keeps the image last set. No deploy moves it. An image update
+  # needs the right to act as this Job's account, which can delete and
+  # overwrite every object in both Datasets buckets, so the apis deployer
+  # holds no role on the Job or the account.
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+      client,
+      client_version,
+    ]
   }
 
   depends_on = [
