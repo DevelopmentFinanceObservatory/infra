@@ -124,6 +124,18 @@ run "consumers" {
 
   assert {
     condition = (
+      google_cloud_run_v2_job_iam_member.datasets_takedown_deployer_run_developer[0].name == "dfo-v2-datasets-takedown" &&
+      google_cloud_run_v2_job_iam_member.datasets_takedown_deployer_run_developer[0].role == "roles/run.developer" &&
+      google_cloud_run_v2_job_iam_member.datasets_takedown_deployer_run_developer[0].member == "serviceAccount:dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com" &&
+      google_service_account_iam_member.datasets_takedown_deployer_act_as[0].role == "roles/iam.serviceAccountUser" &&
+      google_service_account_iam_member.datasets_takedown_deployer_act_as[0].member == "serviceAccount:dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com" &&
+      output.datasets_takedown_job_name == "dfo-v2-datasets-takedown"
+    )
+    error_message = "The apis deployer must be able to move the takedown Job's image, and the stack must output the Job's name."
+  }
+
+  assert {
+    condition = (
       local.datasets_principal_env.DATASETS_PRINCIPAL_SOURCE == "account" &&
       local.datasets_grant_accounts.component_accounts == tolist(["dfo-v2-website-run@v2-fin-observatory.iam.gserviceaccount.com"]) &&
       local.datasets_grant_accounts.publish == tolist(["dfo-v2-ai-run@v2-fin-observatory.iam.gserviceaccount.com"]) &&

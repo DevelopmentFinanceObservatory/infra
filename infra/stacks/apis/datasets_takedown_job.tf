@@ -1,5 +1,5 @@
 variable "datasets_takedown_image" {
-  description = "Digest-pinned dfo-apis image with the Step 6 maintenance commands. The takedown Job uses the image configured here on every execution."
+  description = "Digest-pinned dfo-apis image with the takedown commands, which the takedown Job is created on. Read at creation only: the image is in lifecycle.ignore_changes, and the apis deploy workflow points the Job at the serving image after each traffic move."
   type        = string
   default     = null
 
@@ -181,6 +181,16 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
     }
   }
 
+  # dfo-apis's deploy workflow points the Job at the serving image after it
+  # moves traffic, on a rollback too.
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+      client,
+      client_version,
+    ]
+  }
+
   depends_on = [
     google_secret_manager_secret_iam_member.datasets_edge_purge,
     google_storage_bucket_iam_member.datasets_takedown_objects,
@@ -197,4 +207,27 @@ resource "google_cloud_run_v2_job_iam_member" "datasets_takedown_operator" {
   name     = google_cloud_run_v2_job.datasets_takedown[0].name
   role     = "roles/run.jobsExecutorWithOverrides"
   member   = each.value
+}
+
+# The apis deployer points the Job at the serving image, as it does the
+# reference gate Job, and attaches this identity to it.
+resource "google_cloud_run_v2_job_iam_member" "datasets_takedown_deployer_run_developer" {
+  count    = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? 1 : 0
+  project  = google_cloud_run_v2_job.datasets_takedown[0].project
+  location = google_cloud_run_v2_job.datasets_takedown[0].location
+  name     = google_cloud_run_v2_job.datasets_takedown[0].name
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${data.google_service_account.apis_deployer.email}"
+}
+
+resource "google_service_account_iam_member" "datasets_takedown_deployer_act_as" {
+  count              = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? 1 : 0
+  service_account_id = google_service_account.datasets_takedown[0].name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${data.google_service_account.apis_deployer.email}"
+}
+
+output "datasets_takedown_job_name" {
+  description = "Name of the takedown Job, dfo-apis's JOB_DATASETS_TAKEDOWN in this environment's GitHub Environment. Null while DFO_TAKEDOWN_COMPONENTS is off."
+  value       = one(google_cloud_run_v2_job.datasets_takedown[*].name)
 }
