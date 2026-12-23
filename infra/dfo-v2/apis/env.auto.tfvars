@@ -42,6 +42,11 @@ graph_release_withhold_datasets             = ["IATI"]
 datasets_recipe_write_fence                 = true
 datasets_analysis_refuse_unmigrated_recipes = true
 
+# Cloud Run calls GET /internal/refresh on every API instance each minute, so
+# release and catalogue swaps run with CPU allocated. Set this to false before
+# rolling back to an image without the route.
+apis_refresh_probe = true
+
 # Every v2 setting this stack renders for the API, all off. The step overlays restate the
 # whole map with their settings on.
 v2_settings = {

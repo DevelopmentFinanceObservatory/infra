@@ -472,3 +472,14 @@ variable "search_stream_accepted" {
   type        = bool
   default     = false
 }
+
+variable "apis_refresh_probe" {
+  description = "Call the API's GET /internal/refresh on every instance each minute, so graph release and origin catalogue swaps run with CPU allocated. Set it only once the serving image has the route: five failures in a row restart the instance. Unset it before rolling back to an image without the route."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !(var.apis_refresh_probe && var.apis_liveness_probe)
+    error_message = "Set apis_refresh_probe or apis_liveness_probe, not both: Cloud Run takes one liveness probe per container."
+  }
+}

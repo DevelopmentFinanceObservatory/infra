@@ -403,7 +403,18 @@ module "apis_service" {
     timeout_seconds   = 2
     failure_threshold = 120
   } : null
-  liveness_http_probe = var.apis_liveness_probe ? {
+
+  # Cloud Run takes one liveness probe per container, so at most one of these
+  # is set. The refresh route swaps to a new graph release or origin catalogue
+  # build inside the probe's request, which holds the instance's CPU for the
+  # whole swap. It answers within 50 seconds, and answers 200 when a swap
+  # fails.
+  liveness_http_probe = var.apis_refresh_probe ? {
+    path              = "/internal/refresh"
+    period_seconds    = 60
+    timeout_seconds   = 60
+    failure_threshold = 5
+    } : var.apis_liveness_probe ? {
     path              = "/livez"
     period_seconds    = 10
     timeout_seconds   = 2

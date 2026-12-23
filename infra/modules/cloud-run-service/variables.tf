@@ -134,7 +134,7 @@ variable "startup_http_probe" {
 }
 
 variable "liveness_http_probe" {
-  description = "An HTTP liveness probe: Cloud Run restarts an instance once `path` fails `failure_threshold` checks in a row. Null (the default) sets no liveness probe."
+  description = "An HTTP liveness probe: Cloud Run calls `path` on every instance each period, and allocates its CPU while the call is open even under cpu_idle. It restarts an instance after failure_threshold failures in a row. Null sets no liveness probe."
   type = object({
     path              = string
     period_seconds    = number
@@ -142,6 +142,11 @@ variable "liveness_http_probe" {
     failure_threshold = number
   })
   default = null
+
+  validation {
+    condition     = var.liveness_http_probe == null || try(var.liveness_http_probe.timeout_seconds <= var.liveness_http_probe.period_seconds, false)
+    error_message = "liveness_http_probe.timeout_seconds must not exceed period_seconds."
+  }
 }
 
 variable "max_request_concurrency" {

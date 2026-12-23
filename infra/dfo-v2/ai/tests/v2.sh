@@ -3,7 +3,7 @@
 # tests/v2.tftest.hcl for what the module's outputs do not expose. The
 # service is public as the stack sets it, the root's one public grant being
 # allUsers as run.invoker on the ai service. It scales to zero, egresses onto
-# the API root's network and mounts no Langfuse setting. The root builds no
+# the API root's network and mounts no Langfuse setting or Jev key. The root builds no
 # network of its own, creates the four harness maintenance Jobs, imports
 # nothing and schedules nothing. No planned value names a dev or production
 # resource, and the deployer's one registry grant is writer on this root's
@@ -25,7 +25,7 @@ jq -n -e '
           $t.scaling[0].max_instance_count == 2,
           $t.containers[0].resources[0].limits == {"cpu": "2", "memory": "2Gi"},
           $t.vpc_access[0].network_interfaces[0].network == "projects/v2-fin-observatory/global/networks/dfo-v2-apis-psc",
-          ([$t.containers[0].env[].name | select(startswith("LANGFUSE"))] | length) == 0,
+          ([$t.containers[0].env[].name | select(startswith("LANGFUSE") or . == "DFO_JEV_API_KEY")] | length) == 0,
           ([$t.containers[0].env[] | select(.name | startswith("V2_")) | {name, value}] | sort_by(.name))
             == [{name: "V2_COMPONENTS_ENABLED", value: "true"}, {name: "V2_GRAPH_ENABLED", value: "true"},
                 {name: "V2_PRESENTATION_ENABLED", value: "true"}],
