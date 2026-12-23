@@ -24,9 +24,6 @@ The first push after APIs #806 resolved the image name and authenticated success
 | `JOB_SEARCH_CATALOGUE`           | `dfo-v2-search-catalogue`           |
 | `JOB_DATASETS_MAINTENANCE`       | `dfo-v2-datasets-maintenance`       |
 | `JOB_GRAPH_RELEASE`              | `dfo-v2-graph-release`              |
-| `JOB_DATASETS_TAKEDOWN`          | `dfo-v2-datasets-takedown`          |
-
-`JOB_DATASETS_TAKEDOWN` is optional. Set it after the ../apis apply that creates the Job (`consumers.tfvars`), since a deploy fails on a Job it cannot read.
 
 ## ai and website
 

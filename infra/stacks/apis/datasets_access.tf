@@ -14,8 +14,9 @@
 # Bucket-scoped grants, not project-wide. The runtime identity writes
 # artifacts to the working bucket and reads them back, and promotion copies a
 # working object into the pinned bucket — neither path deletes, so there is no
-# storage.objectAdmin here. The delete permission lives only with the
-# garbage-collection identity in `dcp`.
+# storage.objectAdmin here. Two other identities can delete: the
+# garbage-collection identity in `dcp`, in the pinned bucket, and the takedown
+# Job's account (datasets_takedown_job.tf), in both.
 resource "google_storage_bucket_iam_member" "datasets_working_creator" {
   bucket = var.datasets_working_bucket_name
   role   = "roles/storage.objectCreator"

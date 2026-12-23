@@ -20,7 +20,6 @@ override_resource {
   target          = google_service_account.datasets_takedown[0]
   override_during = plan
   values = {
-    name   = "projects/prod-fin-observatory/serviceAccounts/dfo-prod-datasets-takedown@prod-fin-observatory.iam.gserviceaccount.com"
     email  = "dfo-prod-datasets-takedown@prod-fin-observatory.iam.gserviceaccount.com"
     member = "serviceAccount:dfo-prod-datasets-takedown@prod-fin-observatory.iam.gserviceaccount.com"
   }
@@ -66,9 +65,6 @@ run "default_takedown_is_inactive" {
   assert {
     condition = (
       length(google_cloud_run_v2_job.datasets_takedown) == 0 &&
-      length(google_cloud_run_v2_job_iam_member.datasets_takedown_deployer_run_developer) == 0 &&
-      length(google_service_account_iam_member.datasets_takedown_deployer_act_as) == 0 &&
-      output.datasets_takedown_job_name == null &&
       length(google_secret_manager_secret_iam_member.datasets_edge_purge) == 0 &&
       { for env in google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].env : env.name => env.value }["DFO_TAKEDOWN_COMPONENTS"] == "false" &&
       !contains(keys(local.maintenance_edge_purge_env), "DFO_EDGE_PURGE_DATASET_FILES")

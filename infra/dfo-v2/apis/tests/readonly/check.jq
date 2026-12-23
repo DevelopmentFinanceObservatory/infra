@@ -52,6 +52,17 @@ def check_plan($memo):
             | [.name, .paused]] | sort) ==
           [["dfo-v2-graph-release-tick", true], ["dfo-v2-origin-catalogue-tick", true]];
           "Expected paused publication jobs and no search tick")
+  # The takedown account can delete every object in both Datasets buckets, so
+  # no principal, the apis deployer included, may act as it or change its Job.
+  # The account's name must be known in the plan, or a grant on it would not
+  # be seen.
+  | check(all(.[] | select(.address == "google_service_account.datasets_takedown[0]");
+              (.name // "") | endswith("/dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com")) and
+          ([.[] | select((.type | startswith("google_service_account_iam_")) and
+                         ((.service_account_id // "") | contains("dfo-v2-datasets-takedown@")))] == []) and
+          all(.[] | select((.type | startswith("google_cloud_run_v2_job_iam_")) and .name == "dfo-v2-datasets-takedown");
+              .role == "roles/run.jobsExecutorWithOverrides" and .member == "group:operators@example.invalid");
+          "Only the operators may hold a role on the takedown Job, and nobody on its account")
   | [.[] | select(.type == "google_cloud_run_v2_job" or .type == "google_cloud_run_v2_service")
      | {key: .name, value: (.template[0] | (.template[0] // .).containers[0].env | from_entries)}]
     | from_entries as $env

@@ -86,6 +86,16 @@ override_resource {
   }
 }
 
+override_resource {
+  target          = google_service_account.datasets_takedown[0]
+  override_during = plan
+  values = {
+    name   = "projects/v2-fin-observatory/serviceAccounts/dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
+    email  = "dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
+    member = "serviceAccount:dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
+  }
+}
+
 run "consumers" {
   command = plan
 
@@ -120,18 +130,6 @@ run "consumers" {
       toset(keys(google_storage_bucket_iam_member.datasets_takedown_objects)) == toset(["v2-fin-observatory-datasets-working", "v2-fin-observatory-datasets-pinned"])
     )
     error_message = "The takedown Job must replace objects in the v2 buckets alone and stay away from the edge."
-  }
-
-  assert {
-    condition = (
-      google_cloud_run_v2_job_iam_member.datasets_takedown_deployer_run_developer[0].name == "dfo-v2-datasets-takedown" &&
-      google_cloud_run_v2_job_iam_member.datasets_takedown_deployer_run_developer[0].role == "roles/run.developer" &&
-      google_cloud_run_v2_job_iam_member.datasets_takedown_deployer_run_developer[0].member == "serviceAccount:dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com" &&
-      google_service_account_iam_member.datasets_takedown_deployer_act_as[0].role == "roles/iam.serviceAccountUser" &&
-      google_service_account_iam_member.datasets_takedown_deployer_act_as[0].member == "serviceAccount:dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com" &&
-      output.datasets_takedown_job_name == "dfo-v2-datasets-takedown"
-    )
-    error_message = "The apis deployer must be able to move the takedown Job's image, and the stack must output the Job's name."
   }
 
   assert {
