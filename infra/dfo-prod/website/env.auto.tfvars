@@ -83,3 +83,8 @@ api_key_tag_secrets_version = "1"
 
 # Version of dfo-prod-website-admin-emails that the service mounts. Each change to the admin list sets this to the new version. See README, "Admin emails".
 admin_emails_version = "2"
+
+# New Studio guests one network address may start in a UTC day once visitor
+# tokens are on. An office or a university shares one address. Each guest has
+# five questions before Studio asks for a sign-in.
+guest_issue_daily_max = 50

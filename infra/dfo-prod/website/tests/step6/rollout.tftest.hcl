@@ -37,7 +37,7 @@ run "website_defaults_are_dark" {
         "V2_SEARCH_ENABLED", "V2_STUDIO_SEED_ENABLED",
       ]) &&
       alltrue([for setting in values(local.website_v2_env) : setting == "false"]) &&
-      local.website_rollout_env.GUEST_ISSUE_DAILY_MAX == "5" &&
+      local.website_rollout_env.GUEST_ISSUE_DAILY_MAX == "50" &&
       local.website_rollout_env.V1_ROUTE_NOTICES == "{}" &&
       local.website_rollout_env.V1_ROUTE_RETIREMENTS == "[]" &&
       !contains(keys(local.token_signing_secret), "DFO_TOKEN_SIGNING_KEY")
