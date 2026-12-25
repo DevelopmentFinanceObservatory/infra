@@ -168,7 +168,9 @@ secret WIF_SA foundation $1_deployer_service_account"
             "var AR_REPO foundation artifact_registry_datacommons_repository_id" \
             "var SERVICE_AI ai service_name" \
             "var JOB_DATASETS_REFERENCE_GATE apis datasets_reference_gate_job_name"
-        [ "$2" = dfo-prod ] && printf '%s\n' "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name"
+        [ "$2" = dfo-prod ] && printf '%s\n' \
+            "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name" \
+            "var JOBS_HARNESS_MAINTENANCE ai harness_maintenance_job_list"
         ;;
     apis)
         printf '%s\n' \
@@ -309,8 +311,8 @@ check "stub: a missing output exits 1" "$(is "$stub_status" 1)"
 check "stub: a missing output prints nothing on stdout" "$(is "$stub_out" "")"
 check "stub: a missing output says Output not found" "$(is "$stub_err" 'Error: Output "langfuse_export_job_name" not found')"
 
-# 3b. Each prod-only output is missing from dfo-dev's state, so dfo-dev
-# succeeds without reading it. dfo-prod fails when the output is missing, as
+# 3b. dfo-dev never reads a prod-only output, so it succeeds whether its state
+# holds the output or not. dfo-prod fails when the output is missing, as
 # it does before the apply that creates it.
 prod_only=0
 while read -r stack output name; do
@@ -328,9 +330,10 @@ while read -r stack output name; do
     prod_only=$((prod_only + 1))
 done <<'ROWS'
 ai langfuse_export_job_name JOB_LANGFUSE_EXPORT
+ai harness_maintenance_job_list JOBS_HARNESS_MAINTENANCE
 website export_job_name EXPORT_JOB_WEBSITE
 ROWS
-check "covered 2 prod-only outputs (covered $prod_only)" "$(is "$prod_only" 2)"
+check "covered 3 prod-only outputs (covered $prod_only)" "$(is "$prod_only" 3)"
 
 # 4. A missing or mis-restricted environment stops the run before any write,
 # and handoff never creates or fixes one.

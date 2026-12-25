@@ -236,18 +236,20 @@ handoff_targets() {
 # Returns 1, printing nothing, for an unknown <values> or <env>.
 #
 # Names and outputs are the same in both environments, except for rows under
-# a `[ "$2" = dfo-prod ]` guard: values whose resource exists in dfo-prod
-# alone. Terraform stores no null output, so an output whose resource is off
-# is missing from that environment's state exactly as an unapplied output is
-# missing anywhere, and handoff.sh cannot tell the two apart. Naming the
-# environment here keeps every listed output required, so a dfo-prod handoff
-# run before the apply that creates the output still fails. Each guard
-# mirrors a flag in the stack's tfvars, on in dfo-prod and off in dfo-dev:
+# a `[ "$2" = dfo-prod ]` guard. Terraform stores no null output, so an output
+# whose resource is off is missing from that environment's state exactly as an
+# unapplied output is missing anywhere, and handoff.sh cannot tell the two
+# apart. Naming the environment here keeps every listed output required, so a
+# dfo-prod handoff run before the apply that creates the output still fails.
+# Two guarded rows are values whose resource exists in dfo-prod alone, behind a
+# flag in the stack's tfvars that is on in dfo-prod and off in dfo-dev:
 #   JOB_LANGFUSE_EXPORT  langfuse_export_enabled (ai)
 #   EXPORT_JOB_WEBSITE   event_export_enabled (website)
-# DOCS_CORPUS_STAGING_BUCKET is the one dfo-prod row with no flag. The promote
-# job in corpus-production copies a version out of dfo-dev's bucket, so the
-# row reads dfo-dev's website root by name.
+# The other two have no flag. DOCS_CORPUS_STAGING_BUCKET is for the promote
+# job in corpus-production, which copies a version out of dfo-dev's bucket, so
+# the row reads dfo-dev's website root by name. JOBS_HARNESS_MAINTENANCE makes
+# dfo-ai's deploy move the harness maintenance Jobs to each new image. Both
+# environments hold those Jobs, and in dfo-dev an operator picks their image.
 #
 # REGION and PROJECT_ID come from foundation, which owns the Artifact
 # Registry repos the image path names, so the image path and AR_REPO cannot
@@ -290,7 +292,9 @@ secret WIF_SA foundation ${1:-}_deployer_service_account"
             "var SERVICE_AI ai service_name" \
             "var JOB_DATASETS_REFERENCE_GATE apis datasets_reference_gate_job_name"
         if [ "$2" = dfo-prod ]; then
-            printf '%s\n' "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name"
+            printf '%s\n' \
+                "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name" \
+                "var JOBS_HARNESS_MAINTENANCE ai harness_maintenance_job_list"
         fi
         ;;
     apis)
