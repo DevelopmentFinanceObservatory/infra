@@ -2,8 +2,10 @@
 # turn-on copies every value below into env.auto.tfvars, in place of its off
 # values, with the owner's value for each OWNER placeholder, and merges that
 # edit to main. Each placeholder fails its validation, so a copy that keeps one
-# fails the plan. scripts/apis-settings-parity.test.sh accepts in
-# env.auto.tfvars either the complete off map or this file's map whole.
+# fails the plan. The first edit leaves DFO_V2_DEFINITION_ROWS, DFO_V2_IDENTITY
+# and DFO_V2_LIVE_SLOT_PASS "false", and a second turns the three on (README.md,
+# "Operator inputs"). scripts/apis-settings-parity.test.sh refuses an edit that
+# skips a step, and any other map.
 # DFO_V2_ANSWER_MEMO stays off: the memo runs only in the v2 project.
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "true"
