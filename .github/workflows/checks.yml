@@ -85,9 +85,13 @@ jobs:
     permissions:
       contents: read
     steps:
+      # The checkout is the merge of the pull request into its base. Two commits
+      # deep, it holds the base too, which apis-settings-parity.test.sh compares
+      # the v2 settings with.
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       # No wrapper: the scripts pipe `terraform test -json` into jq.
@@ -102,6 +106,7 @@ jobs:
       - name: Run script tests
         env:
           TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
+          V2_SETTINGS_BASE: HEAD^1
         run: |
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
           scripts/run-tests.sh

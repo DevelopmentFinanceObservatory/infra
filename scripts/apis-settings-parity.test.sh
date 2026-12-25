@@ -8,10 +8,11 @@
 #
 # Off values, with no terraform needed: each environment's env.auto.tfvars
 # sets every key to its value in OFF below, the value the application reads
-# when the variable is unset, or, in a root with a v2-on.tfvars, every key to
-# that file's value. OFF is this repository's record of those defaults, and
-# the container check below makes each tfvars value the one every container
-# renders.
+# when the variable is unset, or, in a root with a v2-on.tfvars, to one of the
+# states a turn-on passes through on the way to that file's map. The state must
+# follow from the one at the revision before the edit, so no edit skips a step.
+# OFF is this repository's record of those defaults, and the container check
+# below makes each tfvars value the one every container renders.
 #
 # Production's map, with no terraform needed: dfo-v2/apis/consumers.tfvars sets
 # every key to its value in dfo-prod/apis/v2-on.tfvars, apart from the keys
@@ -34,8 +35,8 @@
 # new Job is covered without being named here. The dfo-v2 root also plans
 # readonly.tfvars with consumers.tfvars, the overlay it runs with
 # (tests/consumers), and the dfo-prod root plans v2-on.tfvars with stand-in
-# owner values (tests/v2on), so the takedown Job and the values
-# those overlays turn on are covered too.
+# owner values (tests/v2on), whole and in the two states with settings off, so
+# the takedown Job and the values those overlays turn on are covered too.
 #
 # The search query parser service runs another repository's image and is the
 # one container left out (EXCLUDED below). The rehearsal root
@@ -108,26 +109,99 @@ off_values() {
     awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 }
         inside { gsub(/"/, "", $3); print $1 "=" $3 }' "$1" | sort
 }
-# A root with a v2-on.tfvars turns v2 on by copying that file's map into its
-# env.auto.tfvars, so there the map may also equal v2-on.tfvars's whole. The
-# plans below hold the on values to every validation.
+# A root with a v2-on.tfvars turns v2 on in steps, so its map is in one of four
+# states, each made from OFF or from v2-on.tfvars here, so no copy can fall
+# behind:
+#   off      every setting off
+#   mounted  v2-on.tfvars with the settings in LAST off
+#   on       v2-on.tfvars whole
+#   closed   v2-on.tfvars with DFO_V2_IDENTITY off, which stops new version 2
+#            definitions
+# LAST names the settings that wait for maintenance runs on the image that
+# serves, with the rest of v2 on (dfo-apis deploy/README.md, "The identity
+# version 2 setting").
+LAST='DFO_V2_DEFINITION_ROWS DFO_V2_IDENTITY DFO_V2_LIVE_SLOT_PASS'
+# The KEY=value lines on stdin with each setting named in the arguments off.
+with_off() {
+    local values name
+    values="$(cat)"
+    for name in "$@"; do
+        grep -qx "$name=true" <<<"$values" || { echo "FAIL: v2-on.tfvars does not turn $name on" >&2; return 1; }
+        values="${values/$name=true/$name=false}"
+    done
+    echo "$values"
+}
+# The state of a map: $1 holds its KEY=value lines, $2 those of the root's
+# v2-on.tfvars or nothing. A key the map lacks is off, as the application reads
+# it, so a map from before a setting existed is still off.
+state_of() {
+    local mounted closed
+    [ -z "$(comm -23 <(sort <<<"$1") <(echo "$OFF" | sort) | sed '/^$/d')" ] && { echo off; return; }
+    [ -n "$2" ] || { echo none; return; }
+    # shellcheck disable=SC2086 # LAST is a list of names
+    mounted="$(with_off $LAST <<<"$2")" && closed="$(with_off DFO_V2_IDENTITY <<<"$2")" || return 1
+    case "$1" in
+        "$2") echo on ;;
+        "$mounted") echo mounted ;;
+        "$closed") echo closed ;;
+        *) echo none ;;
+    esac
+}
+# The states an edit may move to from the one before it. Any state may go off.
+next_states() {
+    case "$1" in
+        off) echo off mounted ;;
+        mounted) echo mounted on off ;;
+        on) echo on closed off ;;
+        closed) echo closed on off ;;
+    esac
+}
+# One file at the revision the edit starts from, or nothing where that revision
+# lacks it.
+at_base() {
+    [ -z "$(git -C "$ROOT" ls-tree --name-only "$BASE" -- "$1")" ] || git -C "$ROOT" show "$BASE:$1"
+}
+# checks.yml sets V2_SETTINGS_BASE to the commit a pull request merges into. By
+# hand it is where the branch left main, the branch production applies from.
+BASE="${V2_SETTINGS_BASE:-$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null || true)}"
 roots=0
-on_roots=0
+states=
 off_failed=0
 for f in "$ROOT"/infra/dfo-*/apis/env.auto.tfvars; do
     roots=$((roots + 1))
-    values="$(off_values "$f")"
-    [ "$values" = "$(echo "$OFF" | sort)" ] && continue
+    name="${f#"$ROOT"/}"
     on="$(dirname "$f")/v2-on.tfvars"
-    if [ -f "$on" ] && [ "$values" = "$(off_values "$on")" ]; then
-        on_roots=$((on_roots + 1))
+    on_values=
+    [ ! -f "$on" ] || on_values="$(off_values "$on")"
+    values="$(off_values "$f")"
+    state="$(state_of "$values" "$on_values")" || exit 1
+    states="$states ${name%/apis/*}=$state"
+    if [ "$state" = none ]; then
+        echo "FAIL: $name sets v2_settings to no state a turn-on passes through. Against the off map:"
+        diff <(echo "$OFF" | sort) <(echo "$values") || true
+        [ -z "$on_values" ] || { echo "Against v2-on.tfvars:"; diff <(echo "$on_values") <(echo "$values") || true; }
+        off_failed=1
         continue
     fi
-    echo "FAIL: ${f#"$ROOT"/} sets v2_settings to neither the complete off map nor a complete v2-on.tfvars map:"
-    diff <(echo "$OFF" | sort) <(echo "$values") || true
-    off_failed=1
+    # Off is open to every state, so only the others need the state before.
+    [ "$state" != off ] || continue
+    if [ -z "$BASE" ] || ! git -C "$ROOT" cat-file -e "$BASE^{commit}" 2>/dev/null; then
+        echo "FAIL: $name is $state, and the revision before the edit [$BASE] cannot be read. Set V2_SETTINGS_BASE to the commit it starts from"
+        off_failed=1
+        continue
+    fi
+    before_values="$(at_base "$name" | off_values /dev/stdin)"
+    before_on="$(at_base "${on#"$ROOT"/}" | off_values /dev/stdin)"
+    before="$(state_of "$before_values" "$before_on")" || exit 1
+    case " $(next_states "$before") " in
+        *" $state "*) ;;
+        *)
+            echo "FAIL: $name goes from $before to $state in one edit. From $before it may go to: $(next_states "$before")"
+            off_failed=1
+            ;;
+    esac
 done
-echo "off values: checked $roots roots against $(echo "$OFF" | wc -l | tr -d ' ') keys, $on_roots of them on"
+echo "off values: checked $roots roots against $(echo "$OFF" | wc -l | tr -d ' ') keys:$states"
 [ "$roots" -gt 0 ] || { echo "FAIL: no apis env.auto.tfvars found"; exit 1; }
 [ "$off_failed" -eq 0 ] || exit 1
 
@@ -244,6 +318,17 @@ run "$ROOT/infra/dfo-dev/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
+# The two states between, as v2-on.tfvars with those lines off.
+for state in mounted closed; do
+    names=DFO_V2_IDENTITY
+    [ "$state" = closed ] || names="$LAST"
+    sed -E "s/^(  (${names// /|}) *= )\"true\"$/\1\"false\"/" "$ROOT/infra/dfo-prod/apis/v2-on.tfvars" >"$DATA/$state.tfvars"
+    if [ "$(state_of "$(off_values "$DATA/$state.tfvars")" "$(off_values "$ROOT/infra/dfo-prod/apis/v2-on.tfvars")")" != "$state" ]; then
+        echo "FAIL: the $state map made for the plan is not in that state"
+        failed=1
+    fi
+    run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/v2on -var-file="$DATA/$state.tfvars"
+done
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/consumers -var-file=readonly.tfvars -var-file=consumers.tfvars
 
 # dfo-prod/apis/v2-on.tfvars holds placeholders for the values only the owner
