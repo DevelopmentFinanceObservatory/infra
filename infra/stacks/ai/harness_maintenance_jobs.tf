@@ -180,7 +180,24 @@ resource "google_cloud_run_v2_job" "harness_maintenance" {
   ]
 }
 
+# The deploy workflow's `gcloud run jobs update --image`. The deployer's actAs
+# on the Jobs' runtime account comes with module.ai_service.
+resource "google_cloud_run_v2_job_iam_member" "harness_maintenance_deployer_run_developer" {
+  for_each = google_cloud_run_v2_job.harness_maintenance
+
+  project  = each.value.project
+  location = each.value.location
+  name     = each.value.name
+  role     = "roles/run.developer"
+  member   = "serviceAccount:${data.google_service_account.ai_deployer.email}"
+}
+
 output "harness_maintenance_job_names" {
   description = "Name of each harness maintenance Job, keyed by tool."
   value       = { for tool, job in google_cloud_run_v2_job.harness_maintenance : tool => job.name }
+}
+
+output "harness_maintenance_job_list" {
+  description = "Names of the harness maintenance Jobs, separated by spaces. dfo-ai's JOBS_HARNESS_MAINTENANCE in the production GitHub Environment."
+  value       = join(" ", [for job in google_cloud_run_v2_job.harness_maintenance : job.name])
 }

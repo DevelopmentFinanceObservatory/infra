@@ -67,6 +67,23 @@ run "default_image" {
   }
 }
 
+# dfo-ai's deploy workflow moves every Job named in the list, so each needs
+# the deployer's grant and a place in the list.
+run "deployer_moves_each_job" {
+  command = plan
+
+  assert {
+    condition = { for tool, grant in google_cloud_run_v2_job_iam_member.harness_maintenance_deployer_run_developer : tool => [grant.name, grant.location, grant.project, grant.role, grant.member] } == {
+      for tool, job in google_cloud_run_v2_job.harness_maintenance : tool => [job.name, var.region, var.project_id, "roles/run.developer", "serviceAccount:dfo-ai-deployer@prod-fin-observatory.iam.gserviceaccount.com"]
+    }
+    error_message = "The ai deployer must hold roles/run.developer on each Job."
+  }
+  assert {
+    condition     = output.harness_maintenance_job_list == "dfo-prod-ai-cited-frames-export dfo-prod-ai-conversion-restore dfo-prod-ai-plan-rewrite dfo-prod-ai-price-key-rewrite"
+    error_message = "The list handed to dfo-ai must name every Job, separated by spaces."
+  }
+}
+
 run "job_image" {
   command = plan
 

@@ -2,7 +2,7 @@
 # (../deploy-identity) writes nothing else. The project's datacommons
 # repository (../foundation) holds the API's images, and this deployer has no
 # grant there. The stack grants the deployer the rest: run.developer on the
-# service and actAs on the runtime account.
+# service and the maintenance Jobs, and actAs on the runtime account.
 resource "google_artifact_registry_repository" "ai" {
   project       = var.project_id
   location      = var.region

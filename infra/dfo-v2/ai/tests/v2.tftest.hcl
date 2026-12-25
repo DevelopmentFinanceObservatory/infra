@@ -86,6 +86,13 @@ run "maintenance_jobs" {
   }
 
   assert {
+    condition = { for tool, grant in google_cloud_run_v2_job_iam_member.harness_maintenance_deployer_run_developer : tool => [grant.name, grant.role, grant.member] } == {
+      for tool, job in google_cloud_run_v2_job.harness_maintenance : tool => [job.name, "roles/run.developer", "serviceAccount:dfo-ai-deployer@v2-fin-observatory.iam.gserviceaccount.com"]
+    }
+    error_message = "The ai deployer holds roles/run.developer on each of the four Jobs."
+  }
+
+  assert {
     condition = alltrue([for job in google_cloud_run_v2_job.harness_maintenance : (
       job.template[0].template[0].containers[0].image == module.ai_service.image &&
       job.template[0].template[0].max_retries == 0 &&

@@ -119,9 +119,10 @@ var DOCS_CORPUS_BUCKET website docs_corpus_bucket_name
 var DOCS_PUBLISHER_SERVICE_ACCOUNT website docs_publisher_service_account")"
 check "deploy_values refuses infra and foundation" "$(deploy_values infra dfo-dev >/dev/null || deploy_values foundation dfo-dev >/dev/null || echo true)"
 check "deploy_values refuses an unknown or missing environment" "$(deploy_values ai dfo-nope >/dev/null || deploy_values ai >/dev/null || echo true)"
-# The prod-only rows: ai and website each differ by one row.
-check "deploy_values ai: dfo-prod adds JOB_LANGFUSE_EXPORT to dfo-dev's rows" "$(is "$(deploy_values ai dfo-prod)" "$(deploy_values ai dfo-dev)
-var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name")"
+# The prod-only rows.
+check "deploy_values ai: dfo-prod adds JOB_LANGFUSE_EXPORT and JOBS_HARNESS_MAINTENANCE to dfo-dev's rows" "$(is "$(deploy_values ai dfo-prod)" "$(deploy_values ai dfo-dev)
+var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name
+var JOBS_HARNESS_MAINTENANCE ai harness_maintenance_job_list")"
 check "deploy_values website: dfo-prod adds EXPORT_JOB_WEBSITE to dfo-dev's rows" "$(is "$(deploy_values website dfo-prod)" "$(deploy_values website dfo-dev)
 var EXPORT_JOB_WEBSITE website export_job_name")"
 check "deploy_values docs-corpus: dfo-prod adds dfo-dev's bucket as DOCS_CORPUS_STAGING_BUCKET" "$(is "$(deploy_values docs-corpus dfo-prod)" "$(deploy_values docs-corpus dfo-dev)
