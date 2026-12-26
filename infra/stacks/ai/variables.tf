@@ -128,10 +128,19 @@ variable "harness_v2" {
 }
 
 variable "jev_key_enabled" {
-  description = "Mounts TypeSafe's API key (the <namespace>-ai-typesafe-api-key secret, created by hand) as DFO_JEV_API_KEY, so the harness ranks the public MCP's Next: lines with Jev. False does not read the secret, and the lines go unranked."
+  description = "Mounts TypeSafe's API key (the <namespace>-ai-typesafe-api-key secret, created by hand) as DFO_JEV_API_KEY. With it the harness outlines the card a Studio question is likely to draw, titles Studio sessions and ranks the public MCP's Next: lines. False does not read the secret, and the harness does none of the three."
   type        = bool
   default     = true
   nullable    = false
+}
+
+variable "jev_secret" {
+  description = "The project and id of a secret in another project to mount as DFO_JEV_API_KEY, in place of <namespace>-ai-typesafe-api-key. The apply grants the runtime service account secretAccessor on it, so whoever applies must be able to set IAM on that secret. Null mounts this project's own."
+  type = object({
+    project   = string
+    secret_id = string
+  })
+  default = null
 }
 
 variable "langfuse_tracing_enabled" {
