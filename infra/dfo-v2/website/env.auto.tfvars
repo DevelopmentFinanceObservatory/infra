@@ -54,3 +54,9 @@ website_v2 = {
   download_citations_enabled        = true
   visitor_tokens_enabled            = true
 }
+
+# v2 has no sign-in, so every tester is a guest and most share one address.
+# These give one address 500 new guests and 500 Studio prompts a UTC day, where
+# production gives 50 and 5.
+guest_issue_daily_max = 500
+studio_guest_prompts  = 500

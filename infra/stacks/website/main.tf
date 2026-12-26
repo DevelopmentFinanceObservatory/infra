@@ -43,6 +43,7 @@ locals {
   website_v2_env     = { for switch, enabled in var.website_v2 : "V2_${upper(switch)}" => tostring(enabled) }
   website_rollout_env = merge(local.website_v2_env, {
     GUEST_ISSUE_DAILY_MAX = tostring(var.guest_issue_daily_max)
+    STUDIO_GUEST_PROMPTS  = tostring(var.studio_guest_prompts)
     V1_ROUTE_NOTICES = jsonencode({
       for group, notice in var.v1_route_notices : group => merge(
         { deprecated_at = notice.deprecated_at },

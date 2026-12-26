@@ -94,6 +94,7 @@ DFO_V2_DEFINITION_ROWS=false
 DFO_V2_ANSWER_MEMO=false
 DFO_V2_LIVE_SLOT_PASS=false
 DFO_V2_ANSWER_SHARES=false
+DFO_V2_DAILY_LIMIT_SCALE=1
 DFO_EMIT_V2_PATHS=false
 DFO_TAKEDOWN_COMPONENTS=false
 DFO_SEARCH_CACHE_LAYERS=all
@@ -209,7 +210,8 @@ echo "off values: checked $roots roots against $(echo "$OFF" | wc -l | tr -d ' '
 # line, or empty when the maps agree. A listed key whose values agree fails
 # too, so no line outlives its reason.
 V2_DIFFERS='DFO_V2_DEFINITION_ROWS needs a clean repair-definition-rows dry run first (dfo-v2/apis/README.md)
-DFO_V2_LIVE_SLOT_PASS needs one reconcile-slot-holds run first (dfo-v2/apis/README.md)'
+DFO_V2_LIVE_SLOT_PASS needs one reconcile-slot-holds run first (dfo-v2/apis/README.md)
+DFO_V2_DAILY_LIMIT_SCALE lets the few testers of v2 build more in a day than a production caller'
 differing="$(diff <(off_values "$ROOT/infra/dfo-prod/apis/v2-on.tfvars") <(off_values "$ROOT/infra/dfo-v2/apis/consumers.tfvars") |
     sed -n 's/^[<>] \([^=]*\)=.*/\1/p' | sort -u)" || true
 if [ "$differing" != "$(cut -d' ' -f1 <<<"$V2_DIFFERS" | sort)" ] || grep -qvE '^([A-Z0-9_]+ .+)?$' <<<"$V2_DIFFERS"; then

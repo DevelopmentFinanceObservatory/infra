@@ -11,8 +11,9 @@
 #
 # The map equals the one production turns on (../../dfo-prod/apis/v2-on.tfvars)
 # except DFO_V2_DEFINITION_ROWS and DFO_V2_LIVE_SLOT_PASS, which each need a
-# maintenance Job run first. See README.md, "Settings that need a Job run
-# first". scripts/apis-settings-parity.test.sh fails on any other difference.
+# maintenance Job run first (README.md, "Settings that need a Job run first"),
+# and DFO_V2_DAILY_LIMIT_SCALE, which gives v2's few testers 100 times the daily
+# limits a production caller has. scripts/apis-settings-parity.test.sh fails on any other difference.
 #
 # The operator supplies three values as TF_VARs on every plan, and the plan
 # fails without them: token_verify_keys_version, datasets_takedown_image and
@@ -31,6 +32,7 @@ v2_settings = {
   DFO_V2_ANSWER_MEMO        = "false"
   DFO_V2_LIVE_SLOT_PASS     = "false"
   DFO_V2_ANSWER_SHARES      = "true"
+  DFO_V2_DAILY_LIMIT_SCALE  = "100"
   DFO_EMIT_V2_PATHS         = "true"
   DFO_TAKEDOWN_COMPONENTS   = "true"
   DFO_SEARCH_CACHE_LAYERS   = "reduced"

@@ -24,6 +24,7 @@ locals {
     DFO_ADMISSION             = ["modules", "classes"]
     DATASETS_PRINCIPAL_SOURCE = ["secret", "account"]
   }
+  v2_count_settings = ["DFO_V2_DAILY_LIMIT_SCALE"]
 }
 
 variable "v2_settings" {
@@ -42,6 +43,8 @@ variable "v2_settings" {
     serve. DFO_TAKEDOWN_COMPONENTS walks v2 components and pages on takedown.
     DFO_SEARCH_CACHE_LAYERS is "all" or "reduced", DFO_ADMISSION "modules" or
     "classes", and DATASETS_PRINCIPAL_SOURCE "secret" or "account".
+    DFO_V2_DAILY_LIMIT_SCALE multiplies the daily limits per caller that the
+    /v2 contract publishes, from "1" to "1000".
     The datasets worker and every apis Job that runs the application image
     receive the same map.
   EOT
@@ -51,7 +54,7 @@ variable "v2_settings" {
   validation {
     condition = (
       toset(keys(var.v2_settings)) ==
-      toset(concat(local.v2_flag_settings, keys(local.v2_choice_settings)))
+      toset(concat(local.v2_flag_settings, keys(local.v2_choice_settings), local.v2_count_settings))
     )
     error_message = "Name every v2 setting in component_rollout.tf's locals, and no other, in v2_settings."
   }
@@ -60,8 +63,17 @@ variable "v2_settings" {
     condition = alltrue([
       for name, value in var.v2_settings :
       contains(lookup(local.v2_choice_settings, name, ["true", "false"]), value)
+      if !contains(local.v2_count_settings, name)
     ])
     error_message = "Set each v2 flag to \"true\" or \"false\", and each choice to one of its listed values."
+  }
+
+  validation {
+    condition = alltrue([
+      for name in local.v2_count_settings :
+      can(regex("^([1-9][0-9]{0,2}|1000)$", lookup(var.v2_settings, name, "1")))
+    ])
+    error_message = "Set DFO_V2_DAILY_LIMIT_SCALE to a whole number from \"1\" to \"1000\"."
   }
 
   validation {

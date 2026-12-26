@@ -105,6 +105,7 @@ v2_settings = {
   DFO_V2_ANSWER_MEMO        = "false"
   DFO_V2_LIVE_SLOT_PASS     = "false"
   DFO_V2_ANSWER_SHARES      = "false"
+  DFO_V2_DAILY_LIMIT_SCALE  = "1"
   DFO_EMIT_V2_PATHS         = "false"
   DFO_TAKEDOWN_COMPONENTS   = "false"
   DFO_SEARCH_CACHE_LAYERS   = "all"
