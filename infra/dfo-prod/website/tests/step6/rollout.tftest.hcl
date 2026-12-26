@@ -46,6 +46,14 @@ run "website_defaults_are_dark" {
   }
 
   assert {
+    condition = tomap({
+      for setting in google_cloud_run_v2_job.website_library_share_check.template[0].template[0].containers[0].env :
+      setting.name => setting.value if startswith(setting.name, "V2_")
+    }) == tomap({ V2_COMPONENTS_ENABLED = "false", V2_VERSIONS_ENABLED = "false" })
+    error_message = "The Library check uses the website's share read switches during rollback."
+  }
+
+  assert {
     condition = (
       google_storage_bucket_iam_member.website_reference_parts_creator.bucket == "prod-fin-observatory-datasets-working" &&
       google_storage_bucket_iam_member.website_reference_parts_creator.role == "roles/storage.objectCreator" &&
@@ -53,6 +61,31 @@ run "website_defaults_are_dark" {
       google_storage_bucket_iam_member.website_reference_parts_creator.condition[0].expression == "resource.name.startsWith(\"projects/_/buckets/prod-fin-observatory-datasets-working/objects/website-identity-references/\")"
     )
     error_message = "The website must only create objects, and only under its own prefix of the working bucket."
+  }
+}
+
+run "library_check_uses_website_share_read_settings" {
+  command = plan
+
+  variables {
+    website_v2 = { components_enabled = true, versions_enabled = true }
+  }
+
+  assert {
+    condition = tomap({
+      for setting in google_cloud_run_v2_job.website_library_share_check.template[0].template[0].containers[0].env :
+      setting.name => setting.value if startswith(setting.name, "V2_")
+    }) == tomap({ V2_COMPONENTS_ENABLED = "true", V2_VERSIONS_ENABLED = "true" })
+    error_message = "The Library check must use the website's protected read switches."
+  }
+
+  assert {
+    condition = one([
+      for setting in google_cloud_run_v2_job.website_library_share_check.template[0].template[0].containers[0].env :
+      "${one(one(setting.value_source).secret_key_ref).secret}:${one(one(setting.value_source).secret_key_ref).version}"
+      if setting.name == "LIVE_REFRESH_PRINCIPAL"
+    ]) == "${var.live_refresh_principal_secret_id}:latest"
+    error_message = "The Library check and website must mount the same refresh credential."
   }
 }
 

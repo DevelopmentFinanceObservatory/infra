@@ -87,6 +87,27 @@ resource "google_cloud_run_v2_job" "website_library_share_check" {
           name  = "SEARCH_API_BASE"
           value = var.search_api_base
         }
+
+        dynamic "env" {
+          for_each = local.website_share_read_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = local.website_share_read_secret_env
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = env.value.secret_id
+                version = env.value.version
+              }
+            }
+          }
+        }
       }
 
       # The service's private path to Postgres. dfo-apis is reached over its
@@ -110,6 +131,7 @@ resource "google_cloud_run_v2_job" "website_library_share_check" {
   }
 
   depends_on = [
+    module.website_service,
     google_project_iam_member.website_cloudsql_client,
     google_project_iam_member.website_cloudsql_login,
   ]
