@@ -68,6 +68,31 @@ run "website_workload_cannot_import_legacy_shares" {
   }
 }
 
+run "topics_records_has_a_separate_workload_grant" {
+  command = plan
+
+  variables {
+    datasets_service_token_audience = "https://dfo-prod-apis-533754688761.europe-west1.run.app"
+    v2_settings                     = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
+  }
+
+  assert {
+    condition = (
+      toset(jsondecode(local.datasets_principal_env.DATASETS_PRINCIPAL_ACCOUNTS).records) == toset(["dfo-prod-analytics-topic-specs@prod-fin-observatory.iam.gserviceaccount.com"]) &&
+      local.datasets_grant_accounts.verify == tolist(["dfo-prod-analytics-replay@prod-fin-observatory.iam.gserviceaccount.com"])
+    )
+    error_message = "Topics and replay must have separate records and verify accounts."
+  }
+
+  assert {
+    condition = (
+      local.records_principal_secret_env.RECORDS_PRINCIPAL.secret_id == "dfo-prod-records-principal" &&
+      google_secret_manager_secret_version.records_principal[0].secret_data_wo_version == local.records_principal_version
+    )
+    error_message = "The API must mount the dedicated records secret and manage rotation with a write-only version counter."
+  }
+}
+
 run "refuse_components_without_verifier" {
   command = plan
 

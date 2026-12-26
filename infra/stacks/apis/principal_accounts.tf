@@ -62,7 +62,7 @@ locals {
       if startswith(member, "serviceAccount:") && endswith(member, local.workload_domain)
     ]
   }
-  datasets_grant_accounts = {
+  datasets_grant_accounts = merge({
     publish = sort(distinct(compact(concat([local.datasets_ai_account], local.datasets_workload_readers.publish))))
     pin     = sort(distinct(compact(concat([local.datasets_website_account], local.datasets_workload_readers.pin))))
     refresh = sort(distinct(compact(concat([local.datasets_ai_account, local.datasets_website_account], local.datasets_workload_readers.refresh))))
@@ -71,7 +71,9 @@ locals {
     # the Job and its bearer-only route before switching workload authority.
     share_import       = []
     component_accounts = compact([local.datasets_website_account])
-  }
+    }, var.namespace == "dfo-prod" ? {
+    records = ["${var.namespace}-analytics-topic-specs${local.workload_domain}"]
+  } : {})
   # The principal source and what account mode needs travel as one group, so a
   # container never holds the source without the audience and accounts.
   datasets_principal_env = merge(
