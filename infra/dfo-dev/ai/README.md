@@ -115,7 +115,7 @@ A rejected key pair leaves the state `langfuse`. The harness's startup credentia
 
 ## Jev key
 
-The harness ranks the public MCP's `Next:` lines with Jev when `DFO_JEV_API_KEY` is set, and falls back to an unranked line when it is unset or Jev fails. This stack mounts it from the `dfo-dev-ai-typesafe-api-key` Secret Manager secret, which is not terraform-managed and is referenced through a `data "google_secret_manager_secret"` source like the Gemini key. It is a separate key from the `apis` stack's `dfo-dev-typesafe-api-key`, so the two services' usage and rotation stay apart. The module grants the runtime service account `roles/secretmanager.secretAccessor` on it. The mount reads `latest`, so a rotated key reaches the service on its next rollout.
+With `DFO_JEV_API_KEY` set, the harness asks Jev for three things: the outline of the card a Studio question is likely to draw, a Studio session's title, and the order of the public MCP's `Next:` lines. When the key is unset or Jev fails, Studio draws no outline and gives no title, and the lines go unranked. This stack mounts it from the `dfo-dev-ai-typesafe-api-key` Secret Manager secret, which is not terraform-managed and is referenced through a `data "google_secret_manager_secret"` source like the Gemini key. It is a separate key from the `apis` stack's `dfo-dev-typesafe-api-key`, so the two services' usage and rotation stay apart. The v2 environment's harness mounts this secret too (`jev_secret` in ../../dfo-v2/ai). The module grants the runtime service account `roles/secretmanager.secretAccessor` on it. The mount reads `latest`, so a rotated key reaches the service on its next rollout.
 
 ## Langfuse export
 

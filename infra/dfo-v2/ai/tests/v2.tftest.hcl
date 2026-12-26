@@ -36,10 +36,11 @@ run "service_without_langfuse" {
       google_sql_database.ai_sessions.instance == "dfo-v2-platform-postgres" &&
       length(data.google_secret_manager_secret.langfuse_public_key) == 0 &&
       length(data.google_secret_manager_secret.langfuse_secret_key) == 0 &&
-      length(data.google_secret_manager_secret.typesafe) == 0 &&
+      data.google_secret_manager_secret.typesafe[0].project == "dev-fin-observatory" &&
+      data.google_secret_manager_secret.typesafe[0].secret_id == "dfo-dev-ai-typesafe-api-key" &&
       length(google_cloud_run_v2_job.langfuse_export) == 0
     )
-    error_message = "v2 runs one ai service on the v2 instance's ai-sessions database, with no Langfuse key, Jev key or export Job."
+    error_message = "v2 runs one ai service on the v2 instance's ai-sessions database, with dev's Jev key and no Langfuse key or export Job."
   }
 
   assert {

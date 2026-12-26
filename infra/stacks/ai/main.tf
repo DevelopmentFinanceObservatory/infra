@@ -56,12 +56,14 @@ data "google_secret_manager_secret" "langfuse_secret_key" {
   secret_id = "${var.namespace}-langfuse-secret-key"
 }
 
-# TypeSafe's API key for the Jev calls that rank the public MCP's Next: lines,
-# created by hand like the Gemini key and only referenced here. With
-# var.jev_key_enabled false it is not read and the service mounts no key.
+# TypeSafe's API key for the harness's Jev calls, created by hand like the
+# Gemini key and only referenced here. var.jev_secret names a secret of another
+# project in its place. With var.jev_key_enabled false it is not read and the
+# service mounts no key.
 data "google_secret_manager_secret" "typesafe" {
   count     = var.jev_key_enabled ? 1 : 0
-  secret_id = "${var.namespace}-ai-typesafe-api-key"
+  project   = try(var.jev_secret.project, null)
+  secret_id = try(var.jev_secret.secret_id, "${var.namespace}-ai-typesafe-api-key")
 }
 
 locals {
@@ -127,7 +129,10 @@ module "ai_service" {
     } : {},
     # Reads `latest`; see the `ai` stack README's "Jev key" section.
     var.jev_key_enabled ? {
-      DFO_JEV_API_KEY = { secret_id = data.google_secret_manager_secret.typesafe[0].secret_id }
+      # Cloud Run takes a secret of another project by its full name.
+      DFO_JEV_API_KEY = {
+        secret_id = var.jev_secret == null ? data.google_secret_manager_secret.typesafe[0].secret_id : "projects/${var.jev_secret.project}/secrets/${var.jev_secret.secret_id}"
+      }
     } : {},
   )
 
