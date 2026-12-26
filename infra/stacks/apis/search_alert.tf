@@ -1,5 +1,5 @@
 # Alerting on search failures in the apis service: engine infrastructure
-# errors in the service log, and 5xx answers on both search resolve routes in
+# errors in the service log, and 5xx answers on search and edited links in
 # Cloud Run's request log. A revision can pass its startup probe and take
 # traffic while every search fails, and these log metrics are then the only
 # alert. A Gemini key that Gemini rejects is one such case: every resolve logs
@@ -32,7 +32,7 @@ resource "google_logging_metric" "search_engine_infra_error" {
 # The request log also counts the 5xx answers that never reach the engine's
 # error handler: a crash, a timeout at the Cloud Run front end, an instance
 # that failed to start. The website's /api/legacy-search/search/resolve proxy
-# sends /api/search/resolve to this service, so both clients count here.
+# sends /api/search/resolve to this service, and edited links use /internal/search/restore.
 resource "google_logging_metric" "search_resolve_5xx" {
   name    = "${var.namespace}-search-resolve-5xx"
   project = var.project_id
@@ -42,7 +42,7 @@ resource "google_logging_metric" "search_resolve_5xx" {
     resource.labels.location="${var.region}"
     log_id("run.googleapis.com/requests")
     httpRequest.requestMethod="POST"
-    httpRequest.requestUrl=~"^(https?://[^/?#]+)?/(api|v2)/search/resolve([?]|$)"
+    httpRequest.requestUrl=~"^(https?://[^/?#]+)?/((api|v2)/search/resolve|internal/search/restore)([?]|$)"
     httpRequest.status>=500
   EOT
 
@@ -100,7 +100,7 @@ resource "google_monitoring_alert_policy" "search_failing" {
   }
 
   conditions {
-    display_name = "3 or more 5xx answers on search resolve in 5 minutes"
+    display_name = "3 or more 5xx answers on search or edited links in 5 minutes"
 
     condition_threshold {
       filter          = "resource.type=\"cloud_run_revision\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.search_resolve_5xx.name}\""

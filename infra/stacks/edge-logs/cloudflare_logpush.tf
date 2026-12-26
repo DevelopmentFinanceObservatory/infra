@@ -32,7 +32,7 @@ locals {
   # GET on each dataset prefix, from any host. The Logpush filter has no
   # case-insensitive operator
   # (https://developers.cloudflare.com/logs/logpush/logpush-job/filters/), so
-  # the cache rule adds the same case-sensitive prefix test, and every path
+  # the cache rule adds the same case-sensitive prefix test, and every
   # dataset path Cloudflare can answer from its cache is logged.
   edge_logpush_filter = jsonencode({
     where = {

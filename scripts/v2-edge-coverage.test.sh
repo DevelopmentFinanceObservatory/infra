@@ -13,10 +13,11 @@ pattern="$(sed -n 's/^[[:space:]]*httpRequest\.requestUrl=~"\(.*\)"$/\1/p' <<<"$
 [ -n "$pattern" ]
 jq -ne --arg pattern "$pattern" '
     ["https://apis.test/api/search/resolve", "https://apis.test/v2/search/resolve?x=1",
-     "/v2/search/resolve"] | all(test($pattern))'
+     "/v2/search/resolve", "https://apis.test/internal/search/restore?part=2"] | all(test($pattern))'
 jq -ne --arg pattern "$pattern" '
     ["https://apis.test/v2/search/resolve-more", "https://apis.test/else?url=/v2/search/resolve",
-     "https://apis.test/api/legacy-search/search/resolve", "https://apis.test/v2/search/options"]
+     "https://apis.test/api/legacy-search/search/resolve", "https://apis.test/v2/search/options",
+     "/internal/search/restore/extra", "/api/search/restore"]
     | all(test($pattern) | not)'
 grep -Fq 'httpRequest.requestMethod="POST"' <<<"$metric"
 grep -Fq 'httpRequest.status>=500' <<<"$metric"
