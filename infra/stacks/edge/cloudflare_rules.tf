@@ -26,9 +26,9 @@ locals {
 
   # /v2 joins the data API limit while var.edge_v2_rate_limit_enabled is true.
   # The Pro plan allows two rate-limit rules, so /v2 shares the /api/v1 counter.
-  api_v2_path_prefixes = var.edge_v2_rate_limit_enabled ? ["/v2"] : []
-
-  mcp_path_prefixes = ["/v2/mcp"]
+  api_v2_path_match   = "lower(http.request.uri.path) eq \"/v2\" or starts_with(lower(http.request.uri.path), \"/v2/\")"
+  mcp_path_match      = "lower(http.request.uri.path) eq \"/v2/mcp\" or starts_with(lower(http.request.uri.path), \"/v2/mcp/\")"
+  legacy_search_match = "lower(http.request.uri.path) eq \"/api/legacy-search\" or starts_with(lower(http.request.uri.path), \"/api/legacy-search/\")"
 
   # Studio's routes. Each turn runs the model harness, so they have a lower
   # limit of their own.
@@ -39,9 +39,12 @@ locals {
 
   # The path is lowercased before the prefix match because Next.js routes
   # case-insensitively, so /API/SEARCH/resolve reaches the API handler too.
-  api_path_match    = join(" or ", [for prefix in concat(local.api_path_prefixes, local.api_v2_path_prefixes) : "starts_with(lower(http.request.uri.path), \"${prefix}\")"])
+  api_path_match = join(" or ", concat(
+    [for prefix in local.api_path_prefixes : "starts_with(lower(http.request.uri.path), \"${prefix}\")"],
+    [local.legacy_search_match],
+    var.edge_v2_rate_limit_enabled ? ["((${local.api_v2_path_match}) and not (${local.mcp_path_match}))"] : [],
+  ))
   studio_path_match = join(" or ", [for prefix in local.studio_path_prefixes : "starts_with(lower(http.request.uri.path), \"${prefix}\")"])
-  mcp_path_match    = join(" or ", [for prefix in local.mcp_path_prefixes : "starts_with(lower(http.request.uri.path), \"${prefix}\")"])
 
   # The longest counting period the Pro plan allows, and a block well inside
   # its one-hour ceiling.
@@ -158,7 +161,7 @@ resource "cloudflare_ruleset" "rate_limit" {
     {
       ref         = "api_per_ip"
       description = "Block an IP for ${local.rate_limit_block_seconds} s after ${var.edge_api_requests_per_minute} data API requests in ${local.rate_limit_period_seconds} s."
-      expression  = var.edge_v2_rate_limit_enabled ? "(${local.api_path_match}) and not (${local.studio_path_match}) and not (${local.mcp_path_match})" : "(${local.api_path_match}) and not (${local.studio_path_match})"
+      expression  = "(${local.api_path_match}) and not (${local.studio_path_match})"
       action      = "block"
       ratelimit = {
         characteristics     = ["ip.src", "cf.colo.id"]
@@ -175,8 +178,7 @@ locals {
   # /api/datasets onto /api/v1/datasets), but Cloudflare sees the path the
   # browser sent. The SDK reads a manifest under /api/v1/datasets and a file
   # at the manifest's own url, under /api/datasets.
-  # The edge-logs stack's Logpush filter lists the same prefixes in its own
-  # dataset_path_prefixes, and the two lists must match.
+  # The edge-logs stack's Logpush filter must include both prefixes.
   dataset_path_prefixes = ["/api/datasets/", "/api/v1/datasets/"]
 
   # The Pro plan has no regex, so the paths are matched with wildcard, which

@@ -7,8 +7,8 @@
 #      last hour spans, and reads those whose name ends in the last hour.
 #      Logpush names a batch <start>_<end>_<hash>.log.gz.
 #   2. Counts the lines whose EdgeStartTimestamp is in the last hour and whose
-#      ClientRequestPath starts /api/datasets/ or /api/v1/datasets/, and prints
-#      them by CacheCacheStatus.
+#      method and path match the dataset Logpush filter, and prints them by
+#      CacheCacheStatus.
 #   3. Fails when there are none, or when any of them lacks CacheCacheStatus or
 #      ClientIP.
 #   4. Fails when a day directory older than four days still holds anything
@@ -82,7 +82,9 @@ fi
 
 summary="$(jq -sc --argjson since "$since" '
     map(select((.EdgeStartTimestamp | try fromdateiso8601 catch 0) >= $since
-        and ((.ClientRequestPath // "") | startswith("/api/datasets/") or startswith("/api/v1/datasets/"))))
+        and .ClientRequestMethod == "GET"
+        and ((.ClientRequestPath // "") | startswith("/api/datasets/") or startswith("/api/v1/datasets/")
+            or startswith("/api/legacy-search/datasets/") or startswith("/v2/datasets/"))))
     | {total: length,
        missing: map(select(has("CacheCacheStatus") and has("ClientIP") | not)) | length,
        by_status: (group_by(.CacheCacheStatus) | map([(.[0].CacheCacheStatus // "(absent)"), length]))}' <<<"$lines")" || {

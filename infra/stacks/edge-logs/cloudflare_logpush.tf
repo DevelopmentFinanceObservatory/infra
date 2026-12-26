@@ -15,9 +15,8 @@ locals {
 
   # The dataset read prefixes, as the browser sends them. The website rewrites
   # /api/datasets onto /api/v1/datasets, but Cloudflare sees the path as sent.
-  # dataset_path_prefixes in infra/stacks/edge/cloudflare_rules.tf must list
-  # the same prefixes, since the cache rule may serve only paths this job logs.
-  dataset_path_prefixes = ["/api/datasets/", "/api/v1/datasets/"]
+  # Include the website's old search proxy as well as native v2 dataset reads.
+  dataset_path_prefixes = ["/api/datasets/", "/api/v1/datasets/", "/api/legacy-search/datasets/", "/v2/datasets/"]
 
   # {DATE} becomes the UTC day as YYYYMMDD, one directory a day
   # (https://developers.cloudflare.com/logs/logpush/logpush-job/api-configuration/).
@@ -30,11 +29,11 @@ locals {
   # to tell website reads from API reads.
   edge_logpush_request_headers = ["origin", "x-dfo-client", "sec-fetch-site"]
 
-  # GET on either dataset prefix, from any host. The Logpush filter has no
+  # GET on each dataset prefix, from any host. The Logpush filter has no
   # case-insensitive operator
   # (https://developers.cloudflare.com/logs/logpush/logpush-job/filters/), so
   # the cache rule adds the same case-sensitive prefix test, and every path
-  # Cloudflare can answer from its cache is a path this job logs.
+  # dataset path Cloudflare can answer from its cache is logged.
   edge_logpush_filter = jsonencode({
     where = {
       and = [
@@ -46,10 +45,9 @@ locals {
 
   # http_requests fields
   # (https://developers.cloudflare.com/logs/logpush/logpush-job/datasets/zone/http_requests/).
-  # ClientRequestPath has no query string. The only dataset read with a query
-  # is the /file selector, which the cache rule leaves uncached, so the
-  # website's own request log carries its format. RequestHeaders holds the
-  # custom fields.
+  # ClientRequestPath has no query string. The response and origin statuses
+  # distinguish a file redirect from a v2 JSON data page. RequestHeaders holds
+  # the custom fields.
   edge_logpush_fields = [
     "EdgeStartTimestamp",
     "RayID",
