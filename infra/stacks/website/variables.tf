@@ -234,6 +234,18 @@ variable "guest_issue_daily_max" {
   }
 }
 
+variable "studio_guest_prompts" {
+  description = "Studio prompts a signed-out visitor may send each UTC day, per network address."
+  type        = number
+  default     = 5
+  nullable    = false
+
+  validation {
+    condition     = var.studio_guest_prompts >= 1 && floor(var.studio_guest_prompts) == var.studio_guest_prompts
+    error_message = "studio_guest_prompts must be a whole number of at least 1."
+  }
+}
+
 variable "v1_route_notices" {
   description = "Legacy group notices with a UTC deprecation date and optional sunset. An empty map sends no notices."
   type = map(object({
