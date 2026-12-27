@@ -10,7 +10,7 @@ This stack creates `dfo-prod-caller-principal` and `dfo-prod-caller-hmac-key`, w
 
 It also creates `dfo-prod-search-query-hmac-key`, which only the `dfo-prod-apis` service mounts ("Search query HMAC key" in `infra/dfo-dev/apis/README.md`).
 
-It also creates `dfo-prod-verify-principal`, which the `telemetry` stack's replay Job reads, so it applies before `telemetry` for that secret ("Verify principal" in `infra/dfo-dev/apis/README.md`).
+It also creates `dfo-prod-verify-principal` for the replay Job and `dfo-prod-records-principal` for the Topics specs Job. Apply this stack before `telemetry`, which grants each Job access to its secret.
 
 It also creates `dfo-prod-share-import-principal`, which the `website` stack's share migration Job reads, so it applies before `website` for that secret too. The secret and the import route it gates are removed once prod's shares are migrated ("Share import principal" in `infra/dfo-dev/apis/README.md`).
 
@@ -61,6 +61,8 @@ Publish the environment's public ES256 JWKS out of band to `dfo-prod-token-verif
 Set `datasets_service_token_audience` to the bare Cloud Run API origin used by callers to mint their Google ID token. The website, AI and replay clients forward the token as `x-dfo-service-token` for application checks as well as using Cloud Run IAM. While `v2_settings.DATASETS_PRINCIPAL_SOURCE` is `secret`, compare each allowed caller and operation against `service_account` and `principal_grants` in request logs. Include publish, pin, live refresh and verify wherever those callers are deployed. Record successful comparisons and a refusal for the wrong caller before switching authority to `account`. Legacy bearer mounts remain available during rollback. The `component_accounts` grant requires account mode and is exclusive to the website workload.
 
 The legacy share migration Job uses the website runtime account and a separate bearer secret. Workload authority grants that account no `share_import` right. Before switching to `account`, finish the legacy migration, retire the website share migration Job and the API's `PUT /api/presentation/shares/{share_id}/import` route, and verify neither can run. Perform that retirement in its scheduled release.
+
+The `records` grant admits the Topics specs Job to the protected dataset members and exact version inputs reads. In secret mode the API mounts `dfo-prod-records-principal` as `RECORDS_PRINCIPAL` at its pinned version. Deploy an API revision that recognises `records` before applying the workload grant map. In account mode the record readers accept `dfo-prod-analytics-topic-specs` as the sole workload with this grant. Rotate the secret by incrementing `records_principal_version` outside the Job's daily 08:00 UTC execution window.
 
 ## Step 6 component rollout
 

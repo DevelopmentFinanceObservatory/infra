@@ -219,7 +219,7 @@ module "apis_service" {
     # environment needs no TypeSafe secret.
     for name, secret_id in { TYPESAFE_API_KEY = one(data.google_secret_manager_secret.typesafe[*].secret_id) } :
     name => { secret_id = secret_id } if var.search_binder != "gemini"
-  })
+  }, local.records_principal_secret_env)
 
   env_vars = merge({
     # The project Cloud Logging's trace field names. dfo-apis writes JSON log

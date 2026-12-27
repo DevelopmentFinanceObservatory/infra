@@ -22,6 +22,15 @@ override_data {
 run "render" {
   command = plan
 
+  assert {
+    condition = (
+      !contains(keys(local.datasets_grant_accounts), "records") &&
+      length(google_secret_manager_secret.records_principal) == 0 &&
+      length(local.records_principal_secret_env) == 0
+    )
+    error_message = "Dev must have no Topics records grant or credential."
+  }
+
   # The service's environment merges this local whole (main.tf); the worker and
   # the maintenance Job render it through their own env blocks.
   assert {

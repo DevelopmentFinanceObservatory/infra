@@ -140,6 +140,9 @@ run "consumers" {
       local.datasets_grant_accounts.pin == tolist(["dfo-v2-website-run@v2-fin-observatory.iam.gserviceaccount.com"]) &&
       toset(local.datasets_grant_accounts.refresh) == toset(["dfo-v2-ai-run@v2-fin-observatory.iam.gserviceaccount.com", "dfo-v2-website-run@v2-fin-observatory.iam.gserviceaccount.com"]) &&
       length(local.datasets_grant_accounts.verify) == 0 &&
+      !contains(keys(local.datasets_grant_accounts), "records") &&
+      length(google_secret_manager_secret.records_principal) == 0 &&
+      length(local.records_principal_secret_env) == 0 &&
       length(local.datasets_grant_accounts.share_import) == 0
     )
     error_message = "Account authority must give each v2 workload its exact grants."

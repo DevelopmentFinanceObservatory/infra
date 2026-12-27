@@ -391,11 +391,8 @@ locals {
       }
     }
     # The apis service, called as the replay Job calls it, and the analytics
-    # dataset the pass reads request paths from (stg_log_lines). A members
-    # call can materialise the spec, which takes one of the apis instance's
-    # materialise permits (materialise_max_concurrency, 2), and the members
-    # door refuses 503 at once while they are all held. One call at a time
-    # leaves a warm instance a permit for Studio and API readers.
+    # dataset the pass reads request paths from (stg_log_lines). The records
+    # credential admits only the members and exact version inputs reads.
     "topics-specs" = {
       account  = google_service_account.analytics_job["topic-specs"]
       args     = ["python", "-m", "dfo_analytics.topics", "specs"]
@@ -409,7 +406,9 @@ locals {
         TOPICS_ANALYTICS_DATASET = google_bigquery_dataset.analytics["analytics"].dataset_id
         TOPICS_CONCURRENCY       = "1"
       })
-      secrets = {}
+      secrets = {
+        TOPICS_RECORDS_PRINCIPAL = "${var.namespace}-records-principal"
+      }
     }
   }
 
