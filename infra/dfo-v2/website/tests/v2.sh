@@ -47,13 +47,18 @@ jq -n -e '
                             or .type == "google_secret_manager_secret" and .change.after.secret_id == "dfo-v2-token-signing-key"))
            | length) == 0,
           ($addresses | map(select(startswith("module.docs_publisher"))) | length) == 0,
-          # The Library share check Job runs as the runtime account and reads no secret.
+          # The Library share check Job uses the website switches and only its refresh grant.
           ($rc | map(select(.address == "google_cloud_run_v2_job.website_library_share_check")
                      | .change.after.template[0].template[0]
                      | {account: .service_account, command: .containers[0].command,
-                        env: (.containers[0].env | map(.name) | sort), secrets: (.containers[0].env | map(select(.value == null)) | length)}))
-            == [{account: $runtime, command: ["node"], secrets: 0,
-                 env: ["SEARCH_API_BASE", "WEBSITE_DB_HOST", "WEBSITE_DB_INSTANCE_CONNECTION_NAME", "WEBSITE_DB_NAME", "WEBSITE_DB_USER"]}],
+                        env: (.containers[0].env | map(.name) | sort),
+                        switches: (.containers[0].env | map(select(.name | startswith("V2_")) | .value)),
+                        secrets: (.containers[0].env | map(select(.value == null)
+                                  | [.name, .value_source[0].secret_key_ref[0].secret, .value_source[0].secret_key_ref[0].version]))}))
+            == [{account: $runtime, command: ["node"], switches: ["true", "true"],
+                 secrets: [["LIVE_REFRESH_PRINCIPAL", "dfo-v2-live-refresh-principal", "latest"]],
+                 env: ["LIVE_REFRESH_PRINCIPAL", "SEARCH_API_BASE", "V2_COMPONENTS_ENABLED", "V2_VERSIONS_ENABLED",
+                       "WEBSITE_DB_HOST", "WEBSITE_DB_INSTANCE_CONNECTION_NAME", "WEBSITE_DB_NAME", "WEBSITE_DB_USER"]}],
           # Every storage grant this root plans: the runtime account reads the
           # docs corpus and creates objects under one prefix of one bucket.
           ($rc | map(select(.type | test("^google_storage_.*(iam|acl|access_control)"))

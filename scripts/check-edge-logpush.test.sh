@@ -95,7 +95,13 @@ NOW="$(epoch 2026-11-19T12:00:00Z)"
     line 2026-11-19T11:30:01Z /api/datasets/spec_a/cv_1/files/sha256:aa hit
     line 2026-11-19T11:30:02Z /api/datasets/spec_a/cv_1/files/sha256:aa hit
     line 2026-11-19T11:30:03Z /api/v1/datasets/spec_a/cv_1 miss
+    line 2026-11-19T11:30:04Z /v2/datasets/spec_a/versions/cv_1/data hit
+    line 2026-11-19T11:30:05Z /api/legacy-search/datasets/spec_a/cv_1 miss
     line 2026-11-19T11:30:04Z /api/search/resolve dynamic
+    line 2026-11-19T11:30:04Z /v2/search/resolve dynamic
+    line 2026-11-19T11:30:04Z /v2/datasets-extra/spec_a dynamic
+    line 2026-11-19T11:30:06Z /v2/datasets/spec_b/versions/cv_2/data dynamic |
+        jq -c '.ClientRequestMethod = "HEAD"'
     line 2026-11-19T10:30:00Z /api/datasets/spec_a/cv_1 hit
 } | batch 20261119 20261119T113000Z_20261119T113100Z_aa11.log.gz
 line 2026-11-19T11:59:00Z /api/datasets/spec_b/cv_2 hit | batch 20261119 20261119T105800Z_20261119T105900Z_bb22.log.gz
@@ -103,9 +109,9 @@ echo token | batch 20261101 ownership-challenge-abc.txt --plain
 CHECK_EDGE_LOGPUSH_NOW="$NOW" run "$BUCKET"
 check "lines in the last hour exit 0" "$(is "$status" 0)"
 check "only the batch ending in the last hour is read" "$(says "batches ending in the last hour: 1")"
-check "the count leaves out other paths and older lines" "$(says "dataset-read lines in the last hour: 3")"
-check "hits are counted" "$(says $'hit\t2')"
-check "misses are counted" "$(says $'miss\t1')"
+check "the count keeps historical and current dataset paths" "$(says "dataset-read lines in the last hour: 5")"
+check "hits are counted" "$(says $'hit\t3')"
+check "misses are counted" "$(says $'miss\t2')"
 check "the challenge file in an old day is not stale" "$(is "$([[ "$out" != *"older than four days"* ]] && echo y)" y)"
 check "it only lists and reads" "$(is "$(grep -cvE '^gcloud storage (ls|cat) ' <<<"$calls" || true)" 0)"
 

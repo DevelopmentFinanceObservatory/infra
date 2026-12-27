@@ -34,7 +34,7 @@ Health: Logpush cannot backfill. A period when the job is disabled or failing is
 
 ### Checking the feed
 
-`scripts/check-edge-logpush.sh <bucket>` reads with `gcloud storage` only. It reads the batches that end in the last hour, counts the lines on the two dataset prefixes whose `EdgeStartTimestamp` falls in that hour, and prints them by `CacheCacheStatus`. It exits 1 when there are none, when a line lacks `CacheCacheStatus` or `ClientIP`, or when a day directory older than four days holds anything but the ownership challenge file, and 2 on a usage error. It needs `storage.objects.list` and `get` on the bucket, which the applier and the project owners hold. An idle hour has no lines, so send one read first:
+`scripts/check-edge-logpush.sh <bucket>` reads with `gcloud storage` only. It reads the batches that end in the last hour, counts the lines on the legacy dataset prefixes, `/api/legacy-search/datasets/`, and `/v2/datasets/` whose `EdgeStartTimestamp` falls in that hour, and prints them by `CacheCacheStatus`. It exits 1 when there are none, when a line lacks `CacheCacheStatus` or `ClientIP`, or when a day directory older than four days holds anything but the ownership challenge file, and 2 on a usage error. It needs `storage.objects.list` and `get` on the bucket, which the applier and the project owners hold. An idle hour has no lines, so send one read first:
 
 ```bash
 curl -sS -o /dev/null -w '%{http_code}\n' https://developmentfinance.org/api/v1/datasets/spec_<id>/cv_<hex>
