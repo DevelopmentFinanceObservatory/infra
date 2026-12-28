@@ -1,4 +1,4 @@
-# The gate reads only the two structured API events. Keep request logs,
+# The gate reads only these structured API events. Keep other request logs,
 # worker activity and the fixture job outside this linked dataset.
 resource "google_logging_project_bucket_config" "memo" {
   project          = local.project
@@ -18,7 +18,8 @@ resource "google_logging_project_sink" "memo" {
     AND resource.labels.service_name="dfo-v2-apis"
     AND resource.labels.location="northamerica-northeast1"
     AND (jsonPayload.event="graph_release_swapped" OR
-      (jsonPayload.event="request_metrics" AND jsonPayload.route="/api/search/resolve"))
+      (jsonPayload.event="request_metrics" AND jsonPayload.route="/api/search/resolve") OR
+      (jsonPayload.event="v2_request" AND jsonPayload.route="/v2/search/resolve"))
   EOT
 }
 
