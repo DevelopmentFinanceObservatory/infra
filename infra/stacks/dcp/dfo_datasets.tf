@@ -64,7 +64,8 @@ variable "datasets_database_name" {
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Working bucket: in-progress dataset build output. Churns constantly, so
-# objects are deleted 30 days after creation and soft-delete is disabled
+# objects are deleted 31 days after creation, a day after the longest-lived
+# dataset version that names them expires, and soft-delete is disabled
 # (retention_duration_seconds = 0) — there is nothing worth recovering here,
 # and paying for soft-deleted copies of transient objects is wasted spend.
 resource "google_storage_bucket" "datasets_working" {
@@ -80,7 +81,7 @@ resource "google_storage_bucket" "datasets_working" {
 
   lifecycle_rule {
     condition {
-      age = 30
+      age = 31
     }
     action {
       type = "Delete"
