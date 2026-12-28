@@ -98,6 +98,15 @@ run "production_takedown_uses_only_the_dedicated_job" {
 
   assert {
     condition = (
+      { for env in google_cloud_run_v2_job.datasets_takedown[0].template[0].template[0].containers[0].env : env.name => env.value }["GRAPH_RELEASE_URI"] == "gs://${google_storage_bucket.graph_release.name}/" &&
+      google_storage_bucket_iam_member.datasets_takedown_graph_release[0].bucket == google_storage_bucket.graph_release.name &&
+      google_storage_bucket_iam_member.datasets_takedown_graph_release[0].member == google_service_account.datasets_takedown[0].member
+    )
+    error_message = "The Job must name the served graph release and be able to read it."
+  }
+
+  assert {
+    condition = (
       { for env in google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].env : env.name => env.value }["DFO_TAKEDOWN_COMPONENTS"] == "true" &&
       { for env in google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].env : env.name => env.value }["DFO_EDGE_PURGE_DATASET_FILES"] == "true" &&
       !contains([for env in google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].env : env.name], "CLOUDFLARE_PURGE_API_TOKEN") &&
