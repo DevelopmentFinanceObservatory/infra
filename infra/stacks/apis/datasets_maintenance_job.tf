@@ -61,9 +61,10 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
         # No default args: a missing task name fails the argument parser, so
         # an execution that names no task fails instead of exiting 0.
 
-        # As much memory as the datasets worker has (datasets_worker.tf), for
-        # the tasks that write whole frames, such as migrate-pins. Cloud Run
-        # needs 2 vCPU for more than 4 GiB.
+        # As much memory as the datasets worker has (datasets_worker.tf).
+        # backfill-frame1 and the other tasks that read whole frames refuse to
+        # start with less than their one-frame budget and the idle process
+        # need, about 4.4 GiB. Cloud Run needs 2 vCPU for more than 4 GiB.
         resources {
           limits = {
             cpu    = "2"
