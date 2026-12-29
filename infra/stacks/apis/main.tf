@@ -105,8 +105,8 @@ data "google_service_account" "ai_deployer" {
 }
 
 locals {
-  # Share rendition settings with the worker and the maintenance Job's
-  # render-ahead task so they generate the same public links.
+  # Share rendition settings with the worker and the maintenance Job so they
+  # generate the same public links.
   datasets_runtime_env = {
     DFO_PUBLIC_SITE_URL    = var.dfo_public_site_url
     DFO_SITE_DATASET_LINKS = "true"
