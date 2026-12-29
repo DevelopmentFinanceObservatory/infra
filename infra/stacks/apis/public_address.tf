@@ -21,6 +21,28 @@ variable "public_edge" {
     condition     = !var.public_edge || !var.allow_unauthenticated
     error_message = "public_edge opens Cloud Run to the load balancer alone, so leave allow_unauthenticated false."
   }
+
+  validation {
+    condition     = !var.public_edge || var.exclude_query_string_logs
+    error_message = "Set exclude_query_string_logs before public_edge, so no request line from the address is stored with its query string."
+  }
+
+  # This sits here because v2_settings, read above, reads the purge variables,
+  # so a check of public_edge on either would be a cycle.
+  validation {
+    condition = (
+      var.namespace == "dfo-prod" ||
+      (var.datasets_edge_purge_token_version == null && var.datasets_edge_purge_zone_id == null) ||
+      (var.public_edge && var.datasets_edge_purge_token_version != null && var.datasets_edge_purge_zone_id != null)
+    )
+    error_message = "Outside production only the API's own address is cached at the edge, so set datasets_edge_purge_token_version and datasets_edge_purge_zone_id together, and only with public_edge."
+  }
+}
+
+variable "exclude_query_string_logs" {
+  description = "Leave out of Cloud Logging's _Default sink each Cloud Run request line of the API whose URL or referer has a query string. Turn it on before the API's address resolves, since requests can arrive from then on."
+  type        = bool
+  default     = false
 }
 
 variable "api_keys" {
@@ -54,19 +76,20 @@ locals {
 }
 
 # Cloud Run writes a log line of its own for each request, with the whole URL.
-# At a public address the query string holds whatever a stranger typed, so a
-# line that has one is not stored. The API logs every request itself without
+# At a public address the query string holds whatever a stranger typed, and the
+# referer can hold the query string of the page the request came from, so a line
+# where either has one is not stored. The API logs every request itself without
 # the query, and log-based metrics still count a line this leaves out.
 resource "google_logging_project_exclusion" "public_query_strings" {
-  count = var.public_edge ? 1 : 0
+  count = var.exclude_query_string_logs ? 1 : 0
 
   name        = "${var.namespace}-apis-query-strings"
   project     = var.project_id
-  description = "Cloud Run request lines of the API whose URL has a query string."
+  description = "Cloud Run request lines of the API whose URL or referer has a query string."
   filter      = <<-EOT
     resource.type="cloud_run_revision"
     resource.labels.service_name="${module.apis_service.service_name}"
     log_id("run.googleapis.com/requests")
-    httpRequest.requestUrl:"?"
+    (httpRequest.requestUrl:"?" OR httpRequest.referer:"?")
   EOT
 }

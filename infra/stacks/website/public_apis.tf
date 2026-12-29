@@ -58,7 +58,7 @@ variable "api_key_introspection_accounts" {
 }
 
 variable "api_keys_upstream_enabled" {
-  description = "Send the caller's API key on to the API, which then counts every keyed /v2 call, and read the usage this site shows from it (V2_API_KEYS_UPSTREAM_ENABLED). The API needs its api_keys variable set first."
+  description = "Send the caller's API key on to the API, which then counts each metered request that reaches it, and read the usage this site shows from it (V2_API_KEYS_UPSTREAM_ENABLED). A response Cloudflare serves from its cache is not counted. The API needs its api_keys variable set first."
   type        = bool
   default     = false
 

@@ -71,6 +71,12 @@ run "nothing_exists_while_unset" {
     )
     error_message = "With no api_address, the zone keeps the website's rules alone."
   }
+
+  # The deployed expression, written out: any change to it changes production.
+  assert {
+    condition     = cloudflare_ruleset.cache[0].rules[0].expression == "http.request.method eq \"GET\" and ((http.request.uri.path wildcard \"/api/datasets/spec_*/cv_*/files/*\" and not http.request.uri.path wildcard \"/api/datasets/*/*/files/*/*\") or (http.request.uri.path wildcard \"/api/v1/datasets/spec_*/cv_*/files/*\" and not http.request.uri.path wildcard \"/api/v1/datasets/*/*/files/*/*\") or (http.request.uri.path wildcard \"/api/datasets/spec_*/cv_*\" and not http.request.uri.path wildcard \"/api/datasets/*/*/*\") or (http.request.uri.path wildcard \"/api/v1/datasets/spec_*/cv_*\" and not http.request.uri.path wildcard \"/api/v1/datasets/*/*/*\") or (http.request.uri.path wildcard \"/api/datasets/derived/ops_*/ocv_*/files/*\" and not http.request.uri.path wildcard \"/api/datasets/derived/*/*/files/*/*\") or (http.request.uri.path wildcard \"/api/v1/datasets/derived/ops_*/ocv_*/files/*\" and not http.request.uri.path wildcard \"/api/v1/datasets/derived/*/*/files/*/*\") or http.request.uri.path eq \"/api/datasets/heads\" or http.request.uri.path eq \"/api/v1/datasets/heads\") and (starts_with(http.request.uri.path, \"/api/datasets/\") or starts_with(http.request.uri.path, \"/api/v1/datasets/\")) and not http.request.headers.truncated and not any(lower(http.request.headers.names[*])[*] in {\"authorization\" \"x-api-key\"})"
+    error_message = "With no api_address, the website's cache rule keeps the expression production runs."
+  }
 }
 
 run "a_trial_address" {
@@ -136,6 +142,28 @@ run "a_trial_address" {
       alltrue([for rule in cloudflare_ruleset.rate_limit.rules : endswith(rule.expression, "and http.host ne \"api-trial-services.developmentfinance.org\"")])
     )
     error_message = "The flood limit covers the callers' host and leaves the services' out."
+  }
+
+  # Given in one name, the provider would read the latest version instead.
+  assert {
+    condition = (
+      data.google_secret_manager_secret_version.api_origin[0].secret == "projects/example/secrets/origin" &&
+      data.google_secret_manager_secret_version.api_origin[0].version == "1"
+    )
+    error_message = "The origin secret is read at its pinned version."
+  }
+
+  assert {
+    condition = (
+      cloudflare_zero_trust_access_application.api[0].service_auth_401_redirect == null &&
+      cloudflare_zero_trust_access_application.api_services[0].service_auth_401_redirect
+    )
+    error_message = "A person gets the sign-in page, and only the services' host answers 401."
+  }
+
+  assert {
+    condition     = endswith(cloudflare_ruleset.cache[0].rules[0].expression, " and not (http.host in {\"api-trial.developmentfinance.org\" \"api-trial-services.developmentfinance.org\"})")
+    error_message = "The website's cache rule leaves the API's hosts out."
   }
 
   assert {

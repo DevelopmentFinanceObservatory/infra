@@ -45,7 +45,7 @@ variable "origin_secret_generations" {
 }
 
 variable "origin_secret_readers" {
-  description = "IAM members who may read the origin secret: the identity that applies infra/dfo-prod/edge, whose Cloudflare rule sends it."
+  description = "IAM members who may read the origin secret, whose value infra/dfo-prod/edge puts in its Cloudflare rule: the identity that applies that root and the one that plans its pull requests, since every plan reads the secret."
   type        = list(string)
   default     = []
 }

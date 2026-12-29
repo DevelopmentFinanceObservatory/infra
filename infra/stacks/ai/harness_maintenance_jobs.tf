@@ -194,6 +194,7 @@ resource "google_cloud_run_v2_job" "harness_maintenance" {
   }
 
   depends_on = [
+    module.ai_service,
     google_project_iam_member.ai_cloudsql_client,
     google_project_iam_member.ai_cloudsql_login,
     google_sql_provision_script.ai_sessions_revoke_public_connect,

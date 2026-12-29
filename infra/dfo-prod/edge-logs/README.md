@@ -24,6 +24,8 @@ Each line has these fields, in this order, with timestamps in RFC 3339 ([output 
 {"EdgeStartTimestamp":"2026-11-19T11:30:01Z","RayID":"8e3f2a1b4c5d6e7f","ClientRequestMethod":"GET","ClientRequestHost":"developmentfinance.org","ClientRequestPath":"/api/datasets/spec_<id>/cv_<hex>/files/<digest>","ClientRequestReferer":"https://developmentfinance.org/","ClientRequestUserAgent":"Mozilla/5.0 ...","ClientIP":"192.0.2.1","ClientCountry":"gb","CacheCacheStatus":"hit","EdgeResponseStatus":200,"EdgeResponseBytes":48213,"OriginResponseStatus":0,"RequestHeaders":{"origin":"https://developmentfinance.org","x-dfo-client":"<client>","sec-fetch-site":"same-origin"}}
 ```
 
+The job has no host condition, so while the edge stack's `api_address` is set it also records GETs under `/v2/datasets/` on the API's own hosts. `ClientRequestReferer` is the header as the client sent it, which can hold the query string of the page that linked there.
+
 `ClientRequestPath` has no query string. The `/file` selector is the only dataset read with one, and it is never cached, so the website's request log carries its format.
 
 The filter is a [Logpush filter](https://developers.cloudflare.com/logs/logpush/logpush-job/filters/): `ClientRequestMethod` `eq` `GET`, and `ClientRequestPath` `startsWith` either prefix. Its operators are case-sensitive, so the edge stack's cache rule repeats the same prefix test, and nothing the cache serves falls outside the filter. `dataset_path_prefixes` in `infra/stacks/edge-logs/cloudflare_logpush.tf` and in `infra/stacks/edge/cloudflare_rules.tf` must list the same prefixes.

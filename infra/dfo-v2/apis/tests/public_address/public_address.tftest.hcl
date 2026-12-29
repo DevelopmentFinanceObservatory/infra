@@ -25,6 +25,16 @@ override_data {
   }
 }
 
+# Known at plan time, so the purge secret's grant can be checked.
+override_resource {
+  target          = google_service_account.datasets_takedown[0]
+  override_during = plan
+  values = {
+    email  = "dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
+    member = "serviceAccount:dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
+  }
+}
+
 variables {
   datasets_service_token_audience     = "https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app"
   platform_psc_service_attachment_uri = "projects/test/regions/northamerica-northeast1/serviceAttachments/test"
@@ -40,12 +50,29 @@ run "private_by_default" {
   }
 }
 
+run "query_strings_leave_the_logs_before_the_address_opens" {
+  command = plan
+
+  variables {
+    exclude_query_string_logs = true
+  }
+
+  assert {
+    condition = (
+      strcontains(google_logging_project_exclusion.public_query_strings[0].filter, "(httpRequest.requestUrl:\"?\" OR httpRequest.referer:\"?\")") &&
+      length(local.public_address_env) == 0 && local.apis_ingress == "INGRESS_TRAFFIC_ALL"
+    )
+    error_message = "The exclusion covers the URL and the referer, and needs no other setting."
+  }
+}
+
 run "behind_its_own_address" {
   command = plan
 
   variables {
-    public_edge = true
-    v2_settings = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
+    public_edge               = true
+    exclude_query_string_logs = true
+    v2_settings               = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
     api_keys = {
       tag_secret_id      = "dfo-v2-website-api-key-tag-secrets"
       tag_secret_version = "1"
@@ -62,18 +89,104 @@ run "behind_its_own_address" {
     )
     error_message = "The API checks callers and keys itself, and refuses its run.app URL."
   }
+}
+
+run "a_withdrawal_waits_for_the_purge_token" {
+  command = plan
+
+  variables {
+    public_edge                 = true
+    exclude_query_string_logs   = true
+    v2_settings                 = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account", DFO_TAKEDOWN_COMPONENTS = "true" })
+    datasets_takedown_image     = "example.invalid/dfo-apis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    datasets_takedown_operators = ["group:operators@example.invalid"]
+  }
 
   assert {
-    condition     = strcontains(google_logging_project_exclusion.public_query_strings[0].filter, "httpRequest.requestUrl:\"?\"")
-    error_message = "No Cloud Run request line with a query string is stored."
+    condition = (
+      google_secret_manager_secret.datasets_edge_purge[0].secret_id == "dfo-v2-cloudflare-datasets-purge" &&
+      { for env in google_cloud_run_v2_job.datasets_takedown[0].template[0].template[0].containers[0].env : env.name => env.value }["DFO_EDGE_PURGE_DATASET_FILES"] == "true" &&
+      length([for env in google_cloud_run_v2_job.datasets_takedown[0].template[0].template[0].containers[0].env : env.name if startswith(env.name, "CLOUDFLARE_")]) == 0
+    )
+    error_message = "The first apply makes the secret, and until a token is set a dataset takedown fails its purge check."
   }
+}
+
+run "a_withdrawal_purges_the_address" {
+  command = plan
+
+  variables {
+    public_edge                       = true
+    exclude_query_string_logs         = true
+    v2_settings                       = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account", DFO_TAKEDOWN_COMPONENTS = "true" })
+    datasets_takedown_image           = "example.invalid/dfo-apis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    datasets_takedown_operators       = ["group:operators@example.invalid"]
+    datasets_edge_purge_token_version = "2"
+    datasets_edge_purge_zone_id       = "00000000000000000000000000000000"
+  }
+
+  assert {
+    condition = (
+      google_secret_manager_secret_iam_member.datasets_edge_purge[0].secret_id == "dfo-v2-cloudflare-datasets-purge" &&
+      google_secret_manager_secret_iam_member.datasets_edge_purge[0].member == google_service_account.datasets_takedown[0].member &&
+      one([for env in google_cloud_run_v2_job.datasets_takedown[0].template[0].template[0].containers[0].env :
+        "${env.value_source[0].secret_key_ref[0].secret}:${env.value_source[0].secret_key_ref[0].version}" if env.name == "CLOUDFLARE_PURGE_API_TOKEN"
+      ]) == "dfo-v2-cloudflare-datasets-purge:2" &&
+      { for env in google_cloud_run_v2_job.datasets_takedown[0].template[0].template[0].containers[0].env : env.name => env.value }["CLOUDFLARE_ZONE_ID"] == "00000000000000000000000000000000"
+    )
+    error_message = "The takedown Job purges with v2's own token, which only its account reads."
+  }
+
+  assert {
+    condition = (
+      { for env in google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].env : env.name => env.value }["DFO_EDGE_PURGE_DATASET_FILES"] == "true" &&
+      !contains([for env in google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].env : env.name], "CLOUDFLARE_PURGE_API_TOKEN")
+    )
+    error_message = "General maintenance fails its purge check and holds no token."
+  }
+}
+
+run "refuses_a_purge_token_without_the_address" {
+  command = plan
+
+  variables {
+    datasets_edge_purge_token_version = "2"
+    datasets_edge_purge_zone_id       = "00000000000000000000000000000000"
+  }
+
+  expect_failures = [var.public_edge]
+}
+
+run "refuses_a_purge_token_without_its_zone" {
+  command = plan
+
+  variables {
+    public_edge                       = true
+    exclude_query_string_logs         = true
+    v2_settings                       = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
+    datasets_edge_purge_token_version = "2"
+  }
+
+  expect_failures = [var.public_edge]
+}
+
+run "refuses_the_address_while_query_strings_are_logged" {
+  command = plan
+
+  variables {
+    public_edge = true
+    v2_settings = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
+  }
+
+  expect_failures = [var.public_edge]
 }
 
 run "refuses_the_address_without_account_authority" {
   command = plan
 
   variables {
-    public_edge = true
+    public_edge               = true
+    exclude_query_string_logs = true
   }
 
   expect_failures = [var.public_edge]

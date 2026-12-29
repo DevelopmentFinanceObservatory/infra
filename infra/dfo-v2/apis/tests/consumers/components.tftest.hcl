@@ -160,6 +160,22 @@ run "consumers" {
   }
 }
 
+# The dev mixer, the workload accounts and the /v2 mounts all require a private
+# API, and accept one behind its own address.
+run "behind_its_own_address" {
+  command = plan
+
+  variables {
+    public_edge               = true
+    exclude_query_string_logs = true
+  }
+
+  assert {
+    condition     = var.use_dev_mixer && !var.allow_unauthenticated && local.apis_ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+    error_message = "The deployed overlays must accept public_edge."
+  }
+}
+
 # The undo of the apply that turns components on.
 run "writes_off" {
   command = plan

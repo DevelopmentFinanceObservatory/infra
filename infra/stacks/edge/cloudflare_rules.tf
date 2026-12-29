@@ -247,6 +247,10 @@ locals {
   # to the origin.
   edge_v2_path_match = "http.request.uri.path eq \"/v2\" or starts_with(http.request.uri.path, \"/v2/\")"
 
+  # The dataset rule follows the website's responses, so it leaves the API's
+  # own address out. The /v2 rule below covers that address.
+  edge_cache_not_api = var.api_address == null ? "" : " and not (http.host in {${join(" ", formatlist("%q", local.api_hosts))}})"
+
   # The /v2 rule covers every host while var.edge_v2_cache_enabled is true.
   # Without it, the API's own address is covered alone (api_address.tf).
   edge_v2_cache_hosts = var.edge_v2_cache_enabled || var.api_address == null ? "" : " and http.host in {${join(" ", formatlist("%q", local.api_hosts))}}"
@@ -314,7 +318,7 @@ resource "cloudflare_ruleset" "cache" {
     {
       ref         = "datasets_plain_reads"
       description = "Cache dataset files, dataset manifests, derived frame files and heads lookups (/datasets/heads, under either prefix) for requests with no Authorization or X-API-Key header, as the origin's Cache-Control says."
-      expression  = "${local.edge_cache_get} and (${local.edge_cache_path_match}) and (${local.edge_cache_logged_path}) and ${local.edge_cache_plain_request}"
+      expression  = "${local.edge_cache_get} and (${local.edge_cache_path_match}) and (${local.edge_cache_logged_path}) and ${local.edge_cache_plain_request}${local.edge_cache_not_api}"
       action      = "set_cache_settings"
       action_parameters = {
         cache = true

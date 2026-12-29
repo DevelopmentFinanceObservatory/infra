@@ -72,6 +72,15 @@ run "default_takedown_is_inactive" {
     )
     error_message = "The production defaults must grant no purge access and leave the takedown Job inactive."
   }
+
+  assert {
+    condition = (
+      google_secret_manager_secret.datasets_edge_purge[0].secret_id == "dfo-prod-cloudflare-datasets-purge" &&
+      local.apis_ingress == "INGRESS_TRAFFIC_ALL" && length(local.public_address_env) == 0 && length(local.api_key_secret_env) == 0 &&
+      length(google_logging_project_exclusion.public_query_strings) == 0
+    )
+    error_message = "Production keeps its purge secret and takes nothing of an address of its own."
+  }
 }
 
 run "production_takedown_uses_only_the_dedicated_job" {

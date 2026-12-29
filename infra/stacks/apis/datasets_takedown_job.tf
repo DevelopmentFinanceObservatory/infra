@@ -24,33 +24,46 @@ variable "datasets_takedown_operators" {
 }
 
 variable "datasets_edge_purge_token_version" {
-  description = "Published numeric version of the production zone-scoped Cloudflare purge token."
+  description = "Published numeric version of this environment's zone-scoped Cloudflare purge token, in production, or in v2 with public_edge."
   type        = string
   default     = null
 
   validation {
     condition = var.datasets_edge_purge_token_version == null || (
-      var.namespace == "dfo-prod" && can(regex("^[1-9][0-9]*$", var.datasets_edge_purge_token_version))
+      contains(["dfo-prod", "dfo-v2"], var.namespace) && can(regex("^[1-9][0-9]*$", var.datasets_edge_purge_token_version))
     )
-    error_message = "Supply a published purge token version only in production."
+    error_message = "Supply a published purge token version, only in production or v2."
   }
 }
 
 variable "datasets_edge_purge_zone_id" {
-  description = "Production Cloudflare zone ID. Use the same zone as the production edge stack."
+  description = "Cloudflare zone ID, in production, or in v2 with public_edge. Use the zone of the production edge stack, which holds the hosts of both."
   type        = string
   default     = null
 
   validation {
     condition = var.datasets_edge_purge_zone_id == null || (
-      var.namespace == "dfo-prod" && can(regex("^[0-9a-f]{32}$", var.datasets_edge_purge_zone_id))
+      contains(["dfo-prod", "dfo-v2"], var.namespace) && can(regex("^[0-9a-f]{32}$", var.datasets_edge_purge_zone_id))
     )
-    error_message = "Supply a Cloudflare zone ID only in production."
+    error_message = "Supply a Cloudflare zone ID, only in production or v2."
   }
 }
 
+locals {
+  # Cloudflare stores this environment's dataset files, so a withdrawal must
+  # purge them. In v2 it does so only at the API's own address.
+  datasets_edge_purge = var.namespace == "dfo-prod" || var.public_edge
+
+  # In v2 the apply that turns public_edge on creates the secret, and the token
+  # is published to it afterwards. Until the version is set the Job runs with no
+  # credential, and a dataset takedown fails before it withdraws anything.
+  datasets_edge_purge_credential = var.namespace == "dfo-prod" || (
+    var.public_edge && var.datasets_edge_purge_token_version != null
+  )
+}
+
 resource "google_secret_manager_secret" "datasets_edge_purge" {
-  count     = var.namespace == "dfo-prod" ? 1 : 0
+  count     = local.datasets_edge_purge ? 1 : 0
   secret_id = "${var.namespace}-cloudflare-datasets-purge"
 
   replication {
@@ -66,7 +79,7 @@ resource "google_service_account" "datasets_takedown" {
 }
 
 resource "google_secret_manager_secret_iam_member" "datasets_edge_purge" {
-  count     = local.v2_on.DFO_TAKEDOWN_COMPONENTS && var.namespace == "dfo-prod" ? 1 : 0
+  count     = local.v2_on.DFO_TAKEDOWN_COMPONENTS && local.datasets_edge_purge ? 1 : 0
   secret_id = google_secret_manager_secret.datasets_edge_purge[0].secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = google_service_account.datasets_takedown[0].member
@@ -147,8 +160,8 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
             DATASET_STORE_RUNTIME_DB_USER               = google_sql_user.datasets_takedown[0].name
             PRESENTATION_STORE_INSTANCE_CONNECTION_NAME = var.platform_postgres_connection_name
             PRESENTATION_STORE_RUNTIME_DB_USER          = google_sql_user.datasets_takedown[0].name
-            DFO_EDGE_PURGE_DATASET_FILES                = tostring(var.namespace == "dfo-prod")
-            }, var.namespace == "dfo-prod" ? {
+            DFO_EDGE_PURGE_DATASET_FILES                = tostring(local.datasets_edge_purge)
+            }, local.datasets_edge_purge_credential ? {
             CLOUDFLARE_ZONE_ID = var.datasets_edge_purge_zone_id
           } : {})
           content {
@@ -158,7 +171,7 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
         }
 
         dynamic "env" {
-          for_each = var.namespace == "dfo-prod" ? [true] : []
+          for_each = local.datasets_edge_purge_credential ? [true] : []
           content {
             name = "CLOUDFLARE_PURGE_API_TOKEN"
             value_source {

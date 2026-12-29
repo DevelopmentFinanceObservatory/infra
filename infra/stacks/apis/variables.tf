@@ -153,7 +153,7 @@ variable "dfo_public_site_url" {
 }
 
 variable "use_dev_mixer" {
-  description = "Let the private v2 replay read the dev Cloud Run mixer alongside a copied graph release."
+  description = "Let the v2 replay read the dev Cloud Run mixer alongside a copied graph release. The API must be private, or behind its own address (public_edge), where it checks each caller itself."
   type        = bool
   default     = false
   nullable    = false
@@ -171,7 +171,7 @@ variable "use_dev_mixer" {
       var.datasets_sdmx_base_url == "${var.search_graph_base}/core/api" &&
       var.graph_dcp_base_url == "${var.search_graph_base}/core/api"
     )
-    error_message = "Only the private dfo-v2 API in v2-fin-observatory may use the dev mixer. Match its service name, region, all four endpoints and the dev Spanner instance, database and BigQuery connection."
+    error_message = "Only the dfo-v2 API in v2-fin-observatory may use the dev mixer, private (allow_unauthenticated false) or behind its own address (public_edge). Match its service name, region, all four endpoints and the dev Spanner instance, database and BigQuery connection."
   }
 
   validation {
@@ -332,7 +332,11 @@ variable "datasets_worker_min_instances" {
 # service URL, minted as an identity holding run.invoker on the service, or
 # through `gcloud run services proxy` as a person who holds run.routes.invoke
 # through a project role or run.invoker and run.viewer through the principals
-# secret's invokers object.
+# secret's invokers object. public_edge (public_address.tf) replaces that
+# boundary: Cloud Run then takes requests from the load balancer and from
+# inside the project alone, and the application checks each caller. A
+# validation that requires allow_unauthenticated to be false accepts
+# public_edge.
 variable "allow_unauthenticated" {
   description = "Grant roles/run.invoker on the apis service to allUsers. True lets any caller reach the run.app URL with no token. False admits the website and ai runtime service accounts (granted in their own stacks), the grants other files in this stack make on the service by resource reference (dev's eval_reader.tf and sdk_e2e.tf), the members in the principals secret's invokers object, and people who hold a project role with run.routes.invoke and reach the service through `gcloud run services proxy`."
   type        = bool

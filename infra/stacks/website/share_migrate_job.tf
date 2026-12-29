@@ -134,7 +134,9 @@ resource "google_cloud_run_v2_job" "website_share_migrate" {
     ]
   }
 
+  # The module grants the runtime account the Access token's secrets.
   depends_on = [
+    module.website_service,
     google_project_iam_member.website_cloudsql_client,
     google_project_iam_member.website_cloudsql_login,
     google_secret_manager_secret_iam_member.website_share_import_principal_access,

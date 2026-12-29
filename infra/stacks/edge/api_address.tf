@@ -39,6 +39,13 @@ locals {
   api_services_host = one([for address in var.api_address[*] : "${address.name}-services.${var.domain}"])
   api_hosts         = compact([local.api_host, local.api_services_host])
 
+  # The provider takes a secret and its version apart. Given both in one name,
+  # it reads the latest version of a secret that does not exist.
+  api_origin_secret = one([
+    for address in var.api_address[*] :
+    regex("^(?P<secret>projects/[^/]+/secrets/[^/]+)/versions/(?P<version>[1-9][0-9]*)$", address.origin_secret)
+  ])
+
   # The headers our services prove themselves and name their callers with.
   # They use the services host, so on the callers' host each one is forged. The
   # API checks them too.
@@ -78,9 +85,12 @@ locals {
   ]
 }
 
+# Every plan reads it, so the identity that plans a pull request needs access
+# as well as the one that applies.
 data "google_secret_manager_secret_version" "api_origin" {
-  count  = var.api_address == null ? 0 : 1
-  secret = var.api_address.origin_secret
+  count   = var.api_address == null ? 0 : 1
+  secret  = local.api_origin_secret.secret
+  version = local.api_origin_secret.version
 }
 
 resource "cloudflare_dns_record" "api" {
@@ -117,7 +127,9 @@ resource "cloudflare_dns_record" "api_certificate_authorization" {
 
 # One token for each program that must pass Access without a person. The
 # website's and the AI service's open the services host, and the scripts' the
-# callers' host.
+# callers' host. Cloudflare lists the permission to manage them under the
+# account, so the zone permissions this stack's tokens hold are not enough
+# (infra/dfo-v2/edge/README.md, "Before an apply").
 resource "cloudflare_zero_trust_access_service_token" "api" {
   for_each = var.api_address == null ? toset([]) : toset(["ai", "scripts", "website"])
 
@@ -133,9 +145,9 @@ resource "cloudflare_zero_trust_access_application" "api" {
   name             = "DFO API trial"
   type             = "self_hosted"
   session_duration = "24h"
-  # A script with no token gets a 401 rather than the sign-in page.
-  service_auth_401_redirect = true
 
+  # service_auth_401_redirect stays unset. It answers 401 where a person needs
+  # the sign-in page.
   destinations = [{ type = "public", uri = local.api_host }]
 
   policies = [
@@ -160,10 +172,12 @@ resource "cloudflare_zero_trust_access_application" "api" {
 resource "cloudflare_zero_trust_access_application" "api_services" {
   count = var.api_address == null ? 0 : 1
 
-  zone_id                   = var.cloudflare_zone_id
-  name                      = "DFO API for our services"
-  type                      = "self_hosted"
-  session_duration          = "24h"
+  zone_id          = var.cloudflare_zone_id
+  name             = "DFO API for our services"
+  type             = "self_hosted"
+  session_duration = "24h"
+  # Only programs call this host, so a refused one gets a 401 and no sign-in
+  # page.
   service_auth_401_redirect = true
 
   destinations = [{ type = "public", uri = local.api_services_host }]

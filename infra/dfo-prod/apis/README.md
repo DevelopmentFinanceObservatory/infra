@@ -76,12 +76,12 @@ The v2 Graph and component groups, component writes and the component takedown w
 
 The turn-on takes two edits, and the parity script accepts the map in these states alone:
 
-| State | The map | May go to |
-| --- | --- | --- |
-| off | every setting off | mounted |
-| mounted | `v2-on.tfvars` with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY` and `DFO_V2_LIVE_SLOT_PASS` `"false"` | on, off |
-| on | `v2-on.tfvars` whole | closed, off |
-| closed | `v2-on.tfvars` with `DFO_V2_IDENTITY` `"false"` | on, off |
+| State   | The map                                                                                               | May go to   |
+| ------- | ----------------------------------------------------------------------------------------------------- | ----------- |
+| off     | every setting off                                                                                     | mounted     |
+| mounted | `v2-on.tfvars` with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY` and `DFO_V2_LIVE_SLOT_PASS` `"false"` | on, off     |
+| on      | `v2-on.tfvars` whole                                                                                  | closed, off |
+| closed  | `v2-on.tfvars` with `DFO_V2_IDENTITY` `"false"`                                                       | on, off     |
 
 The three settings that stay off in the first edit each wait for a maintenance run on the image that serves, with the rest of v2 on. dfo-apis's `deploy/README.md`, "The identity version 2 setting", gives the runs and what they must print. The closed state stops new version 2 definitions and leaves stored datasets served. The off state is the way below `/v2`, which dfo-apis's compatibility check refuses once the store holds v2 state. The script reads the state before the edit from the commit a pull request merges into, or by hand from where the branch left `main`, and `V2_SETTINGS_BASE` names another commit. It refuses an edit that skips a step, so merge each edit to `main` by itself and let its apply finish before the next.
 
@@ -89,7 +89,7 @@ Set `DFO_EMIT_V2_PATHS` to `true` after the equivalent destination readers serve
 
 ## Component and dataset takedown Job
 
-Set `datasets_takedown_image` to the verified dfo-apis digest and `datasets_takedown_operators` to the authorized operator groups or users before setting `v2_settings.DFO_TAKEDOWN_COMPONENTS` to `true`. Run `datasets-maintenance admin takedown` or `admin withdraw` with argument overrides on `dfo-prod-datasets-takedown`. The Job uses the runtime DML role in both stores and can replace revoked objects in the two Datasets buckets. Terraform reads the digest only when it creates the Job. The API service, the datasets worker and every apis Job that runs the application image carry the whole `v2_settings` map, and `scripts/apis-settings-parity.test.sh` checks that they agree. `DFO_EDGE_PURGE_DATASET_FILES` stays outside the map. Its code default is on, and only the dedicated takedown Job can read the Cloudflare zone credential, so each namespace sets it on the Jobs alone: off on the v2 maintenance Job, on for the production maintenance Job once component takedown is on, and on for the takedown Job in production only.
+Set `datasets_takedown_image` to the verified dfo-apis digest and `datasets_takedown_operators` to the authorized operator groups or users before setting `v2_settings.DFO_TAKEDOWN_COMPONENTS` to `true`. Run `datasets-maintenance admin takedown` or `admin withdraw` with argument overrides on `dfo-prod-datasets-takedown`. The Job uses the runtime DML role in both stores and can replace revoked objects in the two Datasets buckets. Terraform reads the digest only when it creates the Job. The API service, the datasets worker and every apis Job that runs the application image carry the whole `v2_settings` map, and `scripts/apis-settings-parity.test.sh` checks that they agree. `DFO_EDGE_PURGE_DATASET_FILES` stays outside the map. Its code default is on, and only the dedicated takedown Job can read the Cloudflare zone credential, so each namespace sets it on the Jobs alone: on for the production maintenance Job once component takedown is on, on for the production takedown Job, and in v2 on for both Jobs only while `public_edge` is on.
 
 No deploy moves the Job's image, and an apply leaves it as it is. A takedown starts by pointing the Job at the image the API serves, as dfo-apis's `deploy/takedown.md` describes. The update needs `roles/run.developer` on the Job and `roles/iam.serviceAccountUser` on its account, `dfo-prod-datasets-takedown`. A project owner has both. `datasets_takedown_operators` gives only the right to run the Job. The apis deployer holds neither role, because whoever can act as that account can delete and overwrite every object in both Datasets buckets and read the Cloudflare purge token.
 
