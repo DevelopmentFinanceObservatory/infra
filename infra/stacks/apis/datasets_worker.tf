@@ -84,7 +84,7 @@ locals {
 
 # The retry_config of both queues derives its bounds from this value.
 variable "datasets_job_lease_seconds" {
-  description = "How long the longest lease a dfo-apis worker takes lasts without a progress write. 1620 covers a v1 operation, whose lease is fixed. Set 120, dfo-apis's JOB_LEASE_SECONDS, once the environment runs an image without v1's operations and none is left running: a killed worker's job then restarts within 3 minutes. Return to 1620 before a rollback to an image that runs v1 operations."
+  description = "How long the longest lease a dfo-apis worker takes lasts without a progress write. 1620 covers a v1 operation, whose lease is fixed. Set 120, dfo-apis's JOB_LEASE_SECONDS, once the environment runs an image without v1's operations and none is left running: the queue then retries a killed worker's job 3 minutes after its delivery failed. Return to 1620 before a rollback to an image that runs v1 operations."
   type        = number
   default     = 1620
 
@@ -648,10 +648,12 @@ resource "google_cloud_tasks_queue" "datasets_worker" {
     # burn an attempt. min_backoff is the lease plus 60 s of slack for clock
     # skew: 1,680 s, or 180 s once the lease is 120 s.
     #
-    # At 120 s, a delivery that outlives the 1,800 s dispatch_deadline is
-    # retried while its worker still has the lease, and those retries end in
-    # 409s. The job runs on, and dfo-apis's recover task settles it if its
-    # worker dies.
+    # At 120 s, a delivery that outlives the 1,800 s dispatch_deadline loses
+    # its worker: Cloud Run ends the request at the 1,860 s timeout, and
+    # cpu_idle then takes the instance's CPU. The worker renews the lease no
+    # later than that, so the retry, 180 s after the deadline, finds the lease
+    # lapsed and claims the job, or meets its last seconds, gets a 409 and
+    # leaves the job to the next retry or to dfo-apis's recover task.
     #
     # max_backoff equals min_backoff, which caps every doubling, so every
     # retry is spaced the same and meets an expired lease. max_doublings is
