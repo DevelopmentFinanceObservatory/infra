@@ -6,13 +6,13 @@ The first label of the address is `api_name` in `env.auto.tfvars`. A second host
 
 ## What guards the address
 
-| Check                                                                        | Where                                             |
-| ---------------------------------------------------------------------------- | ------------------------------------------------- |
-| Team sign-in or a script's service token on `<name>`                         | Cloudflare Access, `../../stacks/edge/api_address.tf` |
-| The website's or the AI service's own token on `<name>-services`             | Cloudflare Access, same file                      |
-| Origin secret, and an address in Cloudflare's ranges                         | Cloud Armor, `armor.tf`                           |
-| No request to the `run.app` URL from outside the project                     | Cloud Run ingress, `public_edge` in `../apis`     |
-| Service accounts, visitor tokens, API keys, `Origin` and JSON bodies         | The API, with `DFO_PUBLIC_EDGE=true`              |
+| Check                                                                | Where                                                 |
+| -------------------------------------------------------------------- | ----------------------------------------------------- |
+| Team sign-in or a script's service token on `<name>`                 | Cloudflare Access, `../../stacks/edge/api_address.tf` |
+| The website's or the AI service's own token on `<name>-services`     | Cloudflare Access, same file                          |
+| Origin secret, and an address in Cloudflare's ranges                 | Cloud Armor, `armor.tf`                               |
+| No request to the `run.app` URL from outside the project             | Cloud Run ingress, `public_edge` in `../apis`         |
+| Service accounts, visitor tokens, API keys, `Origin` and JSON bodies | The API, with `DFO_PUBLIC_EDGE=true`                  |
 
 The website and the AI service send many people's calls from a few addresses. The flood limit counts per address and the Pro plan allows no further rule, so it covers `<name>` and leaves `<name>-services` out. Cloudflare drops the headers those services prove themselves with from any request to `<name>`.
 
