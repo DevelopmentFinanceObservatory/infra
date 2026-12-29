@@ -324,10 +324,10 @@ In `search_alert.tf`, two log metrics on `dfo-dev-apis` feed one alert policy, `
 
 A search answer shows no figure from a withdrawn dataset. `search_alert.tf` has a log metric and an alert policy for each of the two ways this can go wrong. Both count lines the service writes at `ERROR` with `event` set to the name below, and one line opens the incident.
 
-| Policy                                                         | Line                       | Meaning                                                                                                                                               | Closes                         |
-| -------------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `Search could not rebuild an answer without withdrawn figures` | `withholding_failed`       | An answer could not be rebuilt without its figures, so it went out bare or in part. No withdrawn figure was shown. The code has a fault.              | An hour after the last line    |
-| `Search cannot read which datasets are withdrawn`              | `withdrawn_datasets_stale` | An instance has failed for 2 minutes to read the set of withdrawn datasets. It uses the last set until that is 10 minutes old, then shows no figures. | 10 minutes after the last line |
+| Policy | Line | Meaning | Closes |
+| --- | --- | --- | --- |
+| `Search could not rebuild an answer without withdrawn figures` | `withholding_failed` | An answer could not be rebuilt without its figures, so it went out bare or in part. No withdrawn figure was shown. The code has a fault. | An hour after the last line |
+| `Search cannot read which datasets are withdrawn` | `withdrawn_datasets_stale` | An instance has failed for 2 minutes to read the set of withdrawn datasets. It uses the last set until that is 10 minutes old, then shows no figures. | 10 minutes after the last line |
 
 The second policy opens about a minute after the first line, because Cloud Monitoring lets a condition close on missing data only when its duration is at least 60 seconds. The service reads the set only while searches arrive, so 10 minutes without a search also closes that incident. The documentation on each policy gives the query that shows the cause. A `withholding_failed` line names in `unruled` the model or field that has no ruling, when that is the cause. A revision from before the service wrote these lines leaves both metrics empty.
 

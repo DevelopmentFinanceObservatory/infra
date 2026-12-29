@@ -46,15 +46,16 @@ Every step is applied by hand, and each one needs approval.
 07. Move every caller of the `run.app` URL to `https://<name>-services.developmentfinance.org`. In `../website` that is `search_api_base`, and in `../ai` `dfo_apis_url`. In both, set `apis_public_address = true`, `apis_access_secret_ids`, and `apis_id_token_audience` to `datasets_service_token_audience` in `../apis`, since the API admits a token for its `run.app` origin alone. The services then get `APIS_PUBLIC_ADDRESS`, `APIS_ID_TOKEN_AUDIENCE`, `APIS_ACCESS_CLIENT_ID` and `APIS_ACCESS_CLIENT_SECRET`, as do their Jobs that call the API. The website refuses to start with `APIS_PUBLIC_ADDRESS` and no caller settings. Its v1 `/api` routes do not work at this address, so take this step once v1 is gone from the v2 environment.
 08. Set `public_edge = true` in `../apis`. The `run.app` URL refuses outside requests from that apply on, and the application needs account authority to start. The apply also creates the empty secret `dfo-v2-cloudflare-datasets-purge`.
 09. Publish a Cloudflare token to that secret, then set `datasets_edge_purge_token_version` and `datasets_edge_purge_zone_id` in `../apis`, and apply ("Withdrawing a dataset").
-10. Set `api_keys_upstream_enabled = true` in `../website`, once v1 is gone from the v2 environment, since `/api/v1` keeps a count of its own. The website then sends each caller's key on, the API counts the metered requests that reach it, and the usage the website shows comes from that count. The website refuses to start with this setting and without `V2_COMPONENT_ACCOUNTS_ENABLED`. A response Cloudflare serves from its cache is not counted.
+10. Set `api_cache_enabled = true` in `../../dfo-prod/edge`, and apply. Until then Cloudflare stores nothing of the API's.
+11. Set `api_keys_upstream_enabled = true` in `../website`, once v1 is gone from the v2 environment, since `/api/v1` keeps a count of its own. The website then sends each caller's key on, the API counts the metered requests that reach it, and the usage the website shows comes from that count. The website refuses to start with this setting and without `V2_COMPONENT_ACCOUNTS_ENABLED`. A response Cloudflare serves from its cache is not counted.
 
 The API's deploy workflow probes each new revision at its tagged `run.app` URL, from GitHub's network. Cloud Run refuses that probe once ingress is closed, so change the probe before step 8.
 
-To go back, unset `api_keys_upstream_enabled`, then set `public_edge = false` and unset the two purge settings in one apply, which deletes the purge secret. Revoke its token in Cloudflare, and return the callers to the `run.app` URL.
+To go back, unset `api_keys_upstream_enabled` and `api_cache_enabled`, and wait a day for cached copies to expire, or purge the two hosts. Then set `public_edge = false` and unset the two purge settings in one apply, which deletes the purge secret. Revoke its token in Cloudflare, and return the callers to the `run.app` URL.
 
 ## Withdrawing a dataset
 
-Cloudflare stores public `/v2` responses at both hosts, so a withdrawal must purge them. With `public_edge` on, the takedown Job `dfo-v2-datasets-takedown` does that with a token of its own, which only its account can read. Until step 9 is applied the Job has no token, and it refuses a dataset takedown before withdrawing anything. The maintenance Job never holds the token and always refuses one.
+With `api_cache_enabled` on, Cloudflare stores public `/v2` responses at both hosts, components excepted, so a withdrawal must purge them. Components stay out of the cache because the API does not yet purge a withdrawn one. With `public_edge` on, the takedown Job `dfo-v2-datasets-takedown` does that with a token of its own, which only its account can read. Until step 9 is applied the Job has no token, and it refuses a dataset takedown before withdrawing anything. The maintenance Job never holds the token and always refuses one.
 
 The token needs the Cache Purge permission on the `developmentfinance.org` zone and nothing else. Cloudflare grants that permission for a whole zone, so a purge by tag also clears the production website's copies of the same version, which the next read fills again.
 
@@ -62,6 +63,8 @@ The token needs the Cache Purge permission on the `developmentfinance.org` zone 
 
 - Cloudflare does not set `Origin` to one value on a GET. Its cache keys on the header, so each origin has a cached copy of its own, and a purge by tag has to reach them all.
 - A request the flood limit blocks gets Cloudflare's own response, with no problem body.
+
+- A key's daily limit is not scaled. The website sends each account's limit, 10,000 calls by default, and the API applies it whatever `DFO_V2_DAILY_LIMIT_SCALE` says. To test a raised limit, give the account more than the scaled published limit.
 
 ## Rotating the origin secret
 

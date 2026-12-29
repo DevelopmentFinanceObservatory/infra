@@ -167,9 +167,65 @@ run "a_trial_address" {
   }
 
   assert {
-    condition     = length(cloudflare_ruleset.cache[0].rules) == 2 && endswith(cloudflare_ruleset.cache[0].rules[1].expression, "http.host in {\"api-trial.developmentfinance.org\" \"api-trial-services.developmentfinance.org\"}")
-    error_message = "The cache rule covers the API's hosts and no other host."
+    condition     = length(cloudflare_ruleset.cache[0].rules) == 1
+    error_message = "Nothing of the API's is cached until api_cache_enabled is on."
   }
+}
+
+run "caches_the_api_once_told_to" {
+  command = plan
+
+  variables {
+    api_address = {
+      name          = "api-trial"
+      ipv4          = "192.0.2.10"
+      origin_secret = "projects/example/secrets/origin/versions/1"
+      certificate_records = {
+        public   = { name = "_acme-challenge_a.api-trial.developmentfinance.org", data = "a.authorize.certificatemanager.goog" }
+        services = { name = "_acme-challenge_b.api-trial-services.developmentfinance.org", data = "b.authorize.certificatemanager.goog" }
+      }
+    }
+    api_cache_enabled = true
+  }
+
+  assert {
+    condition = length(cloudflare_ruleset.cache[0].rules) == 2 && endswith(
+      cloudflare_ruleset.cache[0].rules[1].expression,
+      " and http.host in {\"api-trial.developmentfinance.org\" \"api-trial-services.developmentfinance.org\"} and not (http.host in {\"api-trial.developmentfinance.org\" \"api-trial-services.developmentfinance.org\"} and starts_with(http.request.uri.path, \"/v2/components\"))"
+    )
+    error_message = "The /v2 rule covers the API's hosts alone, and leaves components out."
+  }
+}
+
+run "the_websites_v2_cache_leaves_the_api_out" {
+  command = plan
+
+  variables {
+    api_address = {
+      name          = "api-trial"
+      ipv4          = "192.0.2.10"
+      origin_secret = "projects/example/secrets/origin/versions/1"
+      certificate_records = {
+        public   = { name = "_acme-challenge_a.api-trial.developmentfinance.org", data = "a.authorize.certificatemanager.goog" }
+        services = { name = "_acme-challenge_b.api-trial-services.developmentfinance.org", data = "b.authorize.certificatemanager.goog" }
+      }
+    }
+    edge_v2_cache_enabled = true
+  }
+
+  assert {
+    condition     = endswith(cloudflare_ruleset.cache[0].rules[1].expression, " and not (http.host in {\"api-trial.developmentfinance.org\" \"api-trial-services.developmentfinance.org\"})")
+    error_message = "The website's /v2 cache does not reach the API's hosts."
+  }
+}
+
+run "refuses_an_api_cache_without_an_address" {
+  command = plan
+
+  variables {
+    api_cache_enabled = true
+  }
+  expect_failures = [var.api_cache_enabled]
 }
 
 run "refuses_a_public_name" {

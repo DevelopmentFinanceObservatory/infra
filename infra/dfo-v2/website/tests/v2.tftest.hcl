@@ -142,3 +142,14 @@ run "refuses_a_public_address_that_is_run_app" {
 
   expect_failures = [var.apis_public_address, var.api_keys_upstream_enabled]
 }
+
+run "refuses_to_answer_for_keys_without_component_accounts" {
+  command = plan
+
+  variables {
+    website_v2                     = {}
+    api_key_introspection_accounts = ["dfo-v2-apis-run@v2-fin-observatory.iam.gserviceaccount.com"]
+  }
+
+  expect_failures = [var.api_key_introspection_accounts]
+}

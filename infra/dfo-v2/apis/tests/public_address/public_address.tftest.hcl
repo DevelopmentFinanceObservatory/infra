@@ -39,6 +39,8 @@ variables {
   datasets_service_token_audience     = "https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app"
   platform_psc_service_attachment_uri = "projects/test/regions/northamerica-northeast1/serviceAttachments/test"
   platform_dns_name                   = "test.northamerica-northeast1.sql.goog"
+  datasets_takedown_image             = "example.invalid/dfo-apis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  datasets_takedown_operators         = ["group:operators@example.invalid"]
 }
 
 run "private_by_default" {
@@ -72,7 +74,7 @@ run "behind_its_own_address" {
   variables {
     public_edge               = true
     exclude_query_string_logs = true
-    v2_settings               = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
+    v2_settings               = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account", DFO_TAKEDOWN_COMPONENTS = "true" })
     api_keys = {
       tag_secret_id      = "dfo-v2-website-api-key-tag-secrets"
       tag_secret_version = "1"
@@ -95,11 +97,9 @@ run "a_withdrawal_waits_for_the_purge_token" {
   command = plan
 
   variables {
-    public_edge                 = true
-    exclude_query_string_logs   = true
-    v2_settings                 = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account", DFO_TAKEDOWN_COMPONENTS = "true" })
-    datasets_takedown_image     = "example.invalid/dfo-apis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-    datasets_takedown_operators = ["group:operators@example.invalid"]
+    public_edge               = true
+    exclude_query_string_logs = true
+    v2_settings               = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account", DFO_TAKEDOWN_COMPONENTS = "true" })
   }
 
   assert {
@@ -119,8 +119,6 @@ run "a_withdrawal_purges_the_address" {
     public_edge                       = true
     exclude_query_string_logs         = true
     v2_settings                       = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account", DFO_TAKEDOWN_COMPONENTS = "true" })
-    datasets_takedown_image           = "example.invalid/dfo-apis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-    datasets_takedown_operators       = ["group:operators@example.invalid"]
     datasets_edge_purge_token_version = "2"
     datasets_edge_purge_zone_id       = "00000000000000000000000000000000"
   }
@@ -163,7 +161,7 @@ run "refuses_a_purge_token_without_its_zone" {
   variables {
     public_edge                       = true
     exclude_query_string_logs         = true
-    v2_settings                       = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
+    v2_settings                       = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account", DFO_TAKEDOWN_COMPONENTS = "true" })
     datasets_edge_purge_token_version = "2"
   }
 
@@ -175,7 +173,7 @@ run "refuses_the_address_while_query_strings_are_logged" {
 
   variables {
     public_edge = true
-    v2_settings = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
+    v2_settings = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account", DFO_TAKEDOWN_COMPONENTS = "true" })
   }
 
   expect_failures = [var.public_edge]
@@ -187,6 +185,19 @@ run "refuses_the_address_without_account_authority" {
   variables {
     public_edge               = true
     exclude_query_string_logs = true
+    v2_settings               = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "secret", DFO_TAKEDOWN_COMPONENTS = "true" })
+  }
+
+  expect_failures = [var.public_edge]
+}
+
+run "refuses_the_address_while_takedowns_skip_components" {
+  command = plan
+
+  variables {
+    public_edge               = true
+    exclude_query_string_logs = true
+    v2_settings               = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account", DFO_TAKEDOWN_COMPONENTS = "false" })
   }
 
   expect_failures = [var.public_edge]

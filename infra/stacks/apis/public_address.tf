@@ -27,6 +27,11 @@ variable "public_edge" {
     error_message = "Set exclude_query_string_logs before public_edge, so no request line from the address is stored with its query string."
   }
 
+  validation {
+    condition     = !var.public_edge || lookup(var.v2_settings, "DFO_TAKEDOWN_COMPONENTS", "false") == "true"
+    error_message = "A dataset takedown purges the edge only with DFO_TAKEDOWN_COMPONENTS on, so set it before public_edge."
+  }
+
   # This sits here because v2_settings, read above, reads the purge variables,
   # so a check of public_edge on either would be a cycle.
   validation {

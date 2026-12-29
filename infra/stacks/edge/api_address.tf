@@ -34,6 +34,17 @@ variable "api_address" {
   }
 }
 
+variable "api_cache_enabled" {
+  description = "Cache public /v2 responses at the API's own address, components excepted. Turn it on once the API's takedown Job purges the zone, and off before that Job loses its token (infra/dfo-v2/edge/README.md)."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.api_cache_enabled || (var.api_address != null && var.edge_cache_enabled)
+    error_message = "api_cache_enabled adds the API's hosts to the ruleset edge_cache_enabled creates, so it needs that setting and api_address."
+  }
+}
+
 locals {
   api_host          = one([for address in var.api_address[*] : "${address.name}.${var.domain}"])
   api_services_host = one([for address in var.api_address[*] : "${address.name}-services.${var.domain}"])

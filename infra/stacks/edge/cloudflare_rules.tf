@@ -248,12 +248,16 @@ locals {
   edge_v2_path_match = "http.request.uri.path eq \"/v2\" or starts_with(http.request.uri.path, \"/v2/\")"
 
   # The dataset rule follows the website's responses, so it leaves the API's
-  # own address out. The /v2 rule below covers that address.
+  # own address out.
   edge_cache_not_api = var.api_address == null ? "" : " and not (http.host in {${join(" ", formatlist("%q", local.api_hosts))}})"
 
-  # The /v2 rule covers every host while var.edge_v2_cache_enabled is true.
-  # Without it, the API's own address is covered alone (api_address.tf).
-  edge_v2_cache_hosts = var.edge_v2_cache_enabled || var.api_address == null ? "" : " and http.host in {${join(" ", formatlist("%q", local.api_hosts))}}"
+  # The /v2 rule covers the website while var.edge_v2_cache_enabled is true, and
+  # the API's own address while var.api_cache_enabled is true (api_address.tf).
+  # There it leaves components out, since nothing yet purges a withdrawn one.
+  edge_v2_cache_hosts = join("", [
+    var.edge_v2_cache_enabled || !var.api_cache_enabled ? "" : " and http.host in {${join(" ", formatlist("%q", local.api_hosts))}}",
+    var.api_cache_enabled ? " and not (http.host in {${join(" ", formatlist("%q", local.api_hosts))}} and starts_with(http.request.uri.path, \"/v2/components\"))" : local.edge_cache_not_api,
+  ])
 
   # A component read with a credential goes to the origin: an unpublished
   # component answers its owner alone, and `owner=me` lists the caller's own.
@@ -334,14 +338,14 @@ resource "cloudflare_ruleset" "cache" {
       }
     },
     ],
-    # The /v2 rule, while var.edge_v2_cache_enabled is true or the API has an
-    # address of its own, and then on that address alone. The API sets the
+    # The /v2 rule, while var.edge_v2_cache_enabled or var.api_cache_enabled is
+    # true, on the hosts each one names. The API sets the
     # cache class per route: `public` on the short and stored classes, and
     # `no-store` on everything else, including the 302 to a signed storage
     # URL that file reads answer. The edge follows that Cache-Control and
     # stores nothing when a response has none. status_code_ttl stores no 302
     # whatever its headers say, since its Location is a credential.
-    var.edge_v2_cache_enabled || var.api_address != null ? [
+    var.edge_v2_cache_enabled || var.api_cache_enabled ? [
       {
         ref         = "v2_public_reads"
         description = "Cache /v2 GET responses as the API's Cache-Control says, except component reads with a credential and any 302."

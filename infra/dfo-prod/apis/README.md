@@ -76,12 +76,12 @@ The v2 Graph and component groups, component writes and the component takedown w
 
 The turn-on takes two edits, and the parity script accepts the map in these states alone:
 
-| State   | The map                                                                                               | May go to   |
-| ------- | ----------------------------------------------------------------------------------------------------- | ----------- |
-| off     | every setting off                                                                                     | mounted     |
-| mounted | `v2-on.tfvars` with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY` and `DFO_V2_LIVE_SLOT_PASS` `"false"` | on, off     |
-| on      | `v2-on.tfvars` whole                                                                                  | closed, off |
-| closed  | `v2-on.tfvars` with `DFO_V2_IDENTITY` `"false"`                                                       | on, off     |
+| State | The map | May go to |
+| --- | --- | --- |
+| off | every setting off | mounted |
+| mounted | `v2-on.tfvars` with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY` and `DFO_V2_LIVE_SLOT_PASS` `"false"` | on, off |
+| on | `v2-on.tfvars` whole | closed, off |
+| closed | `v2-on.tfvars` with `DFO_V2_IDENTITY` `"false"` | on, off |
 
 The three settings that stay off in the first edit each wait for a maintenance run on the image that serves, with the rest of v2 on. dfo-apis's `deploy/README.md`, "The identity version 2 setting", gives the runs and what they must print. The closed state stops new version 2 definitions and leaves stored datasets served. The off state is the way below `/v2`, which dfo-apis's compatibility check refuses once the store holds v2 state. The script reads the state before the edit from the commit a pull request merges into, or by hand from where the branch left `main`, and `V2_SETTINGS_BASE` names another commit. It refuses an edit that skips a step, so merge each edit to `main` by itself and let its apply finish before the next.
 

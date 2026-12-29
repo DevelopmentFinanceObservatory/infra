@@ -55,6 +55,13 @@ variable "api_key_introspection_accounts" {
     ])
     error_message = "List service account emails."
   }
+
+  # A key sent straight to the API can create components too (see
+  # visitor_tokens_enabled in var.website_v2).
+  validation {
+    condition     = length(var.api_key_introspection_accounts) == 0 || var.website_v2.component_accounts_enabled
+    error_message = "Answering for API keys requires component accounts, so that deleting an account removes its components."
+  }
 }
 
 variable "api_keys_upstream_enabled" {
