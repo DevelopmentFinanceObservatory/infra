@@ -33,7 +33,7 @@ Every step is applied by hand, and each one needs approval.
 3. Set `api_address` in `../../dfo-prod/edge` to this root's `api_address` output, and apply. That creates the DNS records behind Access. Wait for the certificate to become `ACTIVE`.
 4. Copy the `api_access_tokens` output of that root into Secret Manager in the v2 project, two secrets for each of the website and the AI service.
 5. Deploy API and website images that read the settings below. Set `api_keys` in `../apis`, and `api_key_introspection_accounts` in `../website` to the API's runtime account.
-6. Move every caller of the `run.app` URL to `https://<name>-services.developmentfinance.org`. In `../website` that is `search_api_base` with `apis_public_address` and `apis_access_secret_ids`. The AI service needs the same two Access headers and its Google ID token in `x-dfo-service-token` on each call.
+6. Move every caller of the `run.app` URL to `https://<name>-services.developmentfinance.org`. In `../website` that is `search_api_base`, and in `../ai` `dfo_apis_url`. In both, set `apis_public_address = true`, `apis_access_secret_ids`, and `apis_id_token_audience` to `datasets_service_token_audience` in `../apis`, since the API admits a token for its `run.app` origin alone. The services then get `APIS_PUBLIC_ADDRESS`, `APIS_ID_TOKEN_AUDIENCE`, `APIS_ACCESS_CLIENT_ID` and `APIS_ACCESS_CLIENT_SECRET`, as do their Jobs that call the API.
 7. Set `public_edge = true` in `../apis`. The `run.app` URL refuses outside requests from that apply on, and the application needs account authority to start.
 
 The API's deploy workflow probes each new revision at its tagged `run.app` URL, from GitHub's network. Cloud Run refuses that probe once ingress is closed, so change the probe before step 7.

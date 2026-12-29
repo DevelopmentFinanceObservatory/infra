@@ -149,6 +149,27 @@ resource "google_cloud_run_v2_job" "harness_maintenance" {
             value = env.value
           }
         }
+
+        dynamic "env" {
+          for_each = each.value.dfo_apis ? local.public_apis_env : {}
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = each.value.dfo_apis ? local.public_apis_secret_env : {}
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = env.value.secret_id
+                version = "latest"
+              }
+            }
+          }
+        }
       }
 
       # The database is reachable only through the PSC endpoint on this

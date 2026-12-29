@@ -79,6 +79,27 @@ resource "google_cloud_run_v2_job" "website_share_migrate" {
           value = var.search_api_base
         }
 
+        dynamic "env" {
+          for_each = local.public_apis_call_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = local.public_apis_secret_env
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = env.value.secret_id
+                version = "latest"
+              }
+            }
+          }
+        }
+
         # The apis stack owns and pins the secret. This reads latest, as the
         # service's DFO_PRINCIPAL does, since this stack holds no version
         # resource to pin against.

@@ -102,6 +102,7 @@ run "calls_the_api_at_its_own_address" {
   variables {
     search_api_base                = "https://api-trial-services.developmentfinance.org"
     apis_public_address            = true
+    apis_id_token_audience         = "https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app"
     apis_access_secret_ids         = { client_id = "access-id", client_secret = "access-secret" }
     api_key_introspection_accounts = ["dfo-v2-apis-run@v2-fin-observatory.iam.gserviceaccount.com"]
     api_keys_upstream_enabled      = true
@@ -111,6 +112,7 @@ run "calls_the_api_at_its_own_address" {
     condition = (
       tomap(local.public_apis_env) == tomap({
         APIS_PUBLIC_ADDRESS            = "true"
+        APIS_ID_TOKEN_AUDIENCE         = "https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app"
         V2_API_KEYS_UPSTREAM_ENABLED   = "true"
         API_KEY_INTROSPECTION_ACCOUNTS = "dfo-v2-apis-run@v2-fin-observatory.iam.gserviceaccount.com"
         API_KEY_INTROSPECTION_AUDIENCE = var.website_url
@@ -119,6 +121,14 @@ run "calls_the_api_at_its_own_address" {
       one(values(google_cloud_run_v2_service_iam_member.api_key_introspection_invoker)).name == "dfo-v2-website"
     )
     error_message = "The site proves itself to the API, passes Access, and answers the API about keys."
+  }
+
+  assert {
+    condition = length(setsubtract(
+      ["SEARCH_API_BASE", "APIS_PUBLIC_ADDRESS", "APIS_ID_TOKEN_AUDIENCE", "APIS_ACCESS_CLIENT_ID", "APIS_ACCESS_CLIENT_SECRET"],
+      [for env in google_cloud_run_v2_job.website_library_share_check.template[0].template[0].containers[0].env : env.name],
+    )) == 0
+    error_message = "The Library share check reaches the API as the service does."
   }
 }
 

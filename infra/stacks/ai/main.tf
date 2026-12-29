@@ -134,6 +134,7 @@ module "ai_service" {
         secret_id = var.jev_secret == null ? data.google_secret_manager_secret.typesafe[0].secret_id : "projects/${var.jev_secret.project}/secrets/${var.jev_secret.secret_id}"
       }
     } : {},
+    local.public_apis_secret_env,
   )
 
   env_vars = merge({
@@ -174,6 +175,7 @@ module "ai_service" {
       LANGFUSE_BASE_URL            = local.langfuse_base_url
       LANGFUSE_TRACING_ENVIRONMENT = local.langfuse_tracing_environment
     } : {},
+    local.public_apis_env,
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.ai_deployer.email}"]
