@@ -102,6 +102,15 @@ resource "google_storage_bucket_iam_member" "datasets_takedown_objects" {
   member   = google_service_account.datasets_takedown[0].member
 }
 
+# A takedown reads the served graph release to find the same table under
+# another dataset, such as another unit.
+resource "google_storage_bucket_iam_member" "datasets_takedown_graph_release" {
+  count  = local.v2_on.DFO_TAKEDOWN_COMPONENTS && var.graph_release_serving ? 1 : 0
+  bucket = google_storage_bucket.graph_release.name
+  role   = "roles/storage.objectViewer"
+  member = google_service_account.datasets_takedown[0].member
+}
+
 resource "google_project_iam_member" "datasets_takedown_sql_client" {
   count   = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? 1 : 0
   project = var.project_id
@@ -144,6 +153,14 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
         image   = var.datasets_takedown_image
         command = ["datasets-maintenance"]
 
+        # The apis service opens the same release in this much memory.
+        resources {
+          limits = {
+            cpu    = "1"
+            memory = "4Gi"
+          }
+        }
+
         # Every v2 setting and the principal group, identical to the API service's.
         dynamic "env" {
           for_each = local.v2_container_env
@@ -163,6 +180,8 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
             DFO_EDGE_PURGE_DATASET_FILES                = tostring(local.datasets_edge_purge)
             }, local.datasets_edge_purge_credential ? {
             CLOUDFLARE_ZONE_ID = var.datasets_edge_purge_zone_id
+            } : {}, var.graph_release_serving ? {
+            GRAPH_RELEASE_URI = "gs://${google_storage_bucket.graph_release.name}/"
           } : {})
           content {
             name  = env.key
@@ -209,6 +228,7 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
 
   depends_on = [
     google_secret_manager_secret_iam_member.datasets_edge_purge,
+    google_storage_bucket_iam_member.datasets_takedown_graph_release,
     google_storage_bucket_iam_member.datasets_takedown_objects,
     google_project_iam_member.datasets_takedown_sql_client,
     google_project_iam_member.datasets_takedown_sql_login,
