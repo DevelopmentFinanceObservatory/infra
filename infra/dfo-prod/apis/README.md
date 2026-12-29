@@ -30,9 +30,9 @@ It also creates `dfo-prod-share-import-principal`, which the `website` stack's s
 
 `datasets_job_lease_seconds` sets how long the worker's queues wait before they retry a failed delivery. Its default of 1,620 fits the lease of a v1 operation, and a v2 job whose worker died then waits 28 minutes for the queue. It is set once in this environment, after an API image without v1's operations takes all the traffic:
 
+1. Measure the restart in the v2 environment first (the same section in `infra/dfo-v2/apis/README.md`). Go on only once it has passed there.
 1. In the Datasets Postgres, check that no v1 operation is left: `SELECT count(*) FROM datasets.operation WHERE kind IS NULL AND state IN ('pending', 'running')` must return 0.
 1. Set `datasets_job_lease_seconds = 120` in `env.auto.tfvars` and apply. The plan changes the retry settings of the two queues and `DATASETS_OPERATION_DEADLINE_SECONDS`, from 36,000 to 33,000.
-1. Take this step only after it has been measured in the v2 environment (the same section in `infra/dfo-v2/apis/README.md`).
 
 Before a rollback to an image that runs v1 operations, set it back to 1,620 and apply. With 120, all three deliveries of a v1 operation land inside its lease, and an operation whose worker died is not retried. "The async worker" in `infra/dfo-dev/apis/README.md` explains the numbers.
 
