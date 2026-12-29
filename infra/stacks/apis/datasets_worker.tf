@@ -36,19 +36,6 @@ data "google_project" "current" {
 # same local rather than google_cloud_run_v2_service.datasets_worker.uri, so
 # the value the worker sees on itself and the value the apis service
 # dispatches to can never disagree.
-
-# The retry_config of both queues derives its bounds from this value.
-variable "datasets_job_lease_seconds" {
-  description = "How long the longest lease a dfo-apis worker takes lasts without a progress write. 1620 covers a v1 operation, whose lease is fixed. Set 120, dfo-apis's JOB_LEASE_SECONDS, once the environment runs an image without v1's operations and none is left running: a killed worker's job then restarts within 3 minutes. Return to 1620 before a rollback to an image that runs v1 operations."
-  type        = number
-  default     = 1620
-
-  validation {
-    condition     = contains([120, 1620], var.datasets_job_lease_seconds)
-    error_message = "datasets_job_lease_seconds must be 1620 while v1 operations can run, else 120."
-  }
-}
-
 locals {
   datasets_worker_service_name = "${var.namespace}-datasets-worker"
   datasets_worker_url          = "https://${local.datasets_worker_service_name}-${data.google_project.current.number}.${var.region}.run.app"
@@ -93,6 +80,18 @@ locals {
   # 180 s backoff of a 120 s lease.
   datasets_operation_deadline_seconds = (local.datasets_retry_max_attempts * (local.datasets_queue_wait_seconds + local.datasets_dispatch_deadline_seconds)
   + (local.datasets_retry_max_attempts - 1) * local.datasets_retry_backoff_seconds + 240)
+}
+
+# The retry_config of both queues derives its bounds from this value.
+variable "datasets_job_lease_seconds" {
+  description = "How long the longest lease a dfo-apis worker takes lasts without a progress write. 1620 covers a v1 operation, whose lease is fixed. Set 120, dfo-apis's JOB_LEASE_SECONDS, once the environment runs an image without v1's operations and none is left running: a killed worker's job then restarts within 3 minutes. Return to 1620 before a rollback to an image that runs v1 operations."
+  type        = number
+  default     = 1620
+
+  validation {
+    condition     = contains([120, 1620], var.datasets_job_lease_seconds)
+    error_message = "datasets_job_lease_seconds must be 1620 while v1 operations can run, else 120."
+  }
 }
 
 # A dedicated runtime identity for the worker, distinct from the apis runtime
@@ -653,6 +652,7 @@ resource "google_cloud_tasks_queue" "datasets_worker" {
     # retried while its worker still has the lease, and those retries end in
     # 409s. The job runs on, and dfo-apis's recover task settles it if its
     # worker dies.
+    #
     # max_backoff equals min_backoff, which caps every doubling, so every
     # retry is spaced the same and meets an expired lease. max_doublings is
     # Cloud Tasks' default of 16: the provider sends no zero, so a 0 here
