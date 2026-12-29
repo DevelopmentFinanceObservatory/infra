@@ -175,6 +175,7 @@ module "website_service" {
     local.email_sign_in_env_vars,
     local.token_signing_env,
     local.website_rollout_env,
+    local.public_apis_env,
   )
   # Sign-in provider pairs (GOOGLE_*, GITHUB_*, MICROSOFT_*) come from sign_in_providers.tf.
   # TURNSTILE_SECRET_KEY comes from email_sign_in.tf.
@@ -234,6 +235,7 @@ module "website_service" {
     local.email_sign_in_secret_env_vars,
     local.token_signing_secret,
     local.website_share_read_secret_env,
+    local.public_apis_secret_env,
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.website_deployer.email}"]

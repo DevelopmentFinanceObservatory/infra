@@ -1,0 +1,1 @@
+../../stacks/edge/api_address.tf

@@ -1,0 +1,6 @@
+project_id        = "v2-fin-observatory"
+region            = "northamerica-northeast1"
+namespace         = "dfo-v2"
+domain            = "developmentfinance.org"
+api_name          = "api-trial"
+apis_service_name = "dfo-v2-apis"

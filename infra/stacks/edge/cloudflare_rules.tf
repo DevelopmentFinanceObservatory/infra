@@ -43,7 +43,11 @@ locals {
     [for prefix in local.api_path_prefixes : "starts_with(lower(http.request.uri.path), \"${prefix}\")"],
     [local.legacy_search_match],
     var.edge_v2_rate_limit_enabled ? ["((${local.api_v2_path_match}) and not (${local.mcp_path_match}))"] : [],
+    # Every path of the API's own address but MCP's (api_address.tf).
+    [for host in compact([local.api_host]) : "(http.host eq \"${host}\" and not (${local.mcp_path_match}))"],
   ))
+  # The host our services share a few addresses on, which the limit leaves out.
+  rate_limit_exempt = join("", [for host in compact([local.api_services_host]) : " and http.host ne \"${host}\""])
   studio_path_match = join(" or ", [for prefix in local.studio_path_prefixes : "starts_with(lower(http.request.uri.path), \"${prefix}\")"])
 
   # The longest counting period the Pro plan allows, and a block well inside
@@ -63,7 +67,8 @@ locals {
 # load balancer, which the Cloud Armor policy in armor.tf requires. The
 # expression names the hosts so that a later proxied record pointing at
 # another origin never receives the secret. Anyone who can read Transform
-# Rules on the zone can also read the value here.
+# Rules on the zone can also read the value here. The API's own address has a
+# load balancer and a secret of its own (api_address.tf).
 resource "cloudflare_ruleset" "origin_auth" {
   zone_id     = var.cloudflare_zone_id
   name        = "Origin auth"
@@ -71,7 +76,7 @@ resource "cloudflare_ruleset" "origin_auth" {
   kind        = "zone"
   phase       = "http_request_late_transform"
 
-  rules = [
+  rules = concat([
     {
       ref         = "origin_auth_header"
       description = "Add the origin secret header."
@@ -86,7 +91,7 @@ resource "cloudflare_ruleset" "origin_auth" {
         }
       }
     },
-  ]
+  ], local.api_origin_auth_rules)
 }
 
 # The zone's entrypoint for this phase is empty and named "default".
@@ -149,7 +154,7 @@ resource "cloudflare_ruleset" "rate_limit" {
     {
       ref         = "studio_per_ip"
       description = "Block an IP for ${local.rate_limit_block_seconds} s after ${var.edge_studio_requests_per_minute} Studio requests in ${local.rate_limit_period_seconds} s."
-      expression  = local.studio_path_match
+      expression  = local.rate_limit_exempt == "" ? local.studio_path_match : "(${local.studio_path_match})${local.rate_limit_exempt}"
       action      = "block"
       ratelimit = {
         characteristics     = ["ip.src", "cf.colo.id"]
@@ -161,7 +166,7 @@ resource "cloudflare_ruleset" "rate_limit" {
     {
       ref         = "api_per_ip"
       description = "Block an IP for ${local.rate_limit_block_seconds} s after ${var.edge_api_requests_per_minute} data API requests in ${local.rate_limit_period_seconds} s."
-      expression  = "(${local.api_path_match}) and not (${local.studio_path_match})"
+      expression  = "(${local.api_path_match}) and not (${local.studio_path_match})${local.rate_limit_exempt}"
       action      = "block"
       ratelimit = {
         characteristics     = ["ip.src", "cf.colo.id"]
@@ -242,6 +247,10 @@ locals {
   # to the origin.
   edge_v2_path_match = "http.request.uri.path eq \"/v2\" or starts_with(http.request.uri.path, \"/v2/\")"
 
+  # The /v2 rule covers every host while var.edge_v2_cache_enabled is true.
+  # Without it, the API's own address is covered alone (api_address.tf).
+  edge_v2_cache_hosts = var.edge_v2_cache_enabled || var.api_address == null ? "" : " and http.host in {${join(" ", formatlist("%q", local.api_hosts))}}"
+
   # A component read with a credential goes to the origin: an unpublished
   # component answers its owner alone, and `owner=me` lists the caller's own.
   # Every other /v2 route marks public only a response that is the same for
@@ -321,17 +330,18 @@ resource "cloudflare_ruleset" "cache" {
       }
     },
     ],
-    # The /v2 rule, while var.edge_v2_cache_enabled is true. The API sets the
+    # The /v2 rule, while var.edge_v2_cache_enabled is true or the API has an
+    # address of its own, and then on that address alone. The API sets the
     # cache class per route: `public` on the short and stored classes, and
     # `no-store` on everything else, including the 302 to a signed storage
     # URL that file reads answer. The edge follows that Cache-Control and
     # stores nothing when a response has none. status_code_ttl stores no 302
     # whatever its headers say, since its Location is a credential.
-    var.edge_v2_cache_enabled ? [
+    var.edge_v2_cache_enabled || var.api_address != null ? [
       {
         ref         = "v2_public_reads"
         description = "Cache /v2 GET responses as the API's Cache-Control says, except component reads with a credential and any 302."
-        expression  = "${local.edge_cache_get} and (${local.edge_v2_path_match}) and not (${local.edge_v2_component_keyed})"
+        expression  = "${local.edge_cache_get} and (${local.edge_v2_path_match}) and not (${local.edge_v2_component_keyed})${local.edge_v2_cache_hosts}"
         action      = "set_cache_settings"
         action_parameters = {
           cache = true

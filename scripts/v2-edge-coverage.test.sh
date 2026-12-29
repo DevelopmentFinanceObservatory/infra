@@ -43,6 +43,8 @@ variable "edge_logpush_bucket" { default = "not-a-real-bucket" }
 locals {
   preview_host = "preview.site.test"
   mcp_host = "mcp.site.test"
+  api_host = null
+  api_services_host = null
 }
 HCL
 } >"$WORK/main.tf"
