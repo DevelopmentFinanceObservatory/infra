@@ -331,10 +331,6 @@ module "apis_service" {
     # reads, so it moves with the queue's attempts, backoff and concurrency.
     DATASETS_OPERATION_DEADLINE_SECONDS = tostring(local.datasets_operation_deadline_seconds)
 
-    # The queue's max_attempts (datasets_worker.tf), from the local its
-    # retry_config reads.
-    DATASETS_OPERATION_MAX_ATTEMPTS = tostring(local.datasets_retry_max_attempts)
-
     # The backlog dfo-apis admits, which sets the queue wait inside the
     # operation deadline above.
     DATASETS_OPERATION_BACKLOG_MAX = tostring(local.datasets_operation_backlog_max)
