@@ -36,6 +36,19 @@ data "google_project" "current" {
 # same local rather than google_cloud_run_v2_service.datasets_worker.uri, so
 # the value the worker sees on itself and the value the apis service
 # dispatches to can never disagree.
+
+# The retry_config of both queues derives its bounds from this value.
+variable "datasets_job_lease_seconds" {
+  description = "How long the longest lease a dfo-apis worker takes lasts without a progress write. 1620 covers a v1 operation, whose lease is fixed. Set 120, dfo-apis's JOB_LEASE_SECONDS, once the environment runs an image without v1's operations and none is left running: a killed worker's job then restarts within 3 minutes. Return to 1620 before a rollback to an image that runs v1 operations."
+  type        = number
+  default     = 1620
+
+  validation {
+    condition     = contains([120, 1620], var.datasets_job_lease_seconds)
+    error_message = "datasets_job_lease_seconds must be 1620 while v1 operations can run, else 120."
+  }
+}
+
 locals {
   datasets_worker_service_name = "${var.namespace}-datasets-worker"
   datasets_worker_url          = "https://${local.datasets_worker_service_name}-${data.google_project.current.number}.${var.region}.run.app"
@@ -43,12 +56,6 @@ locals {
   # Read by the Cloud Tasks queue's rate_limits.max_concurrent_dispatches
   # below.
   datasets_worker_dispatch_concurrency = 4
-
-  # dfo-apis's JOB_LEASE_SECONDS: a claim leases a job for this long, and every
-  # progress write moves the lease's end to this many seconds from then. A
-  # delivery inside the lease answers 409; only one after it can re-claim. The
-  # retry_config below derives its bounds from this value.
-  datasets_job_lease_seconds = 120
 
   # The dispatch_deadline dfo-apis sets on every task, Cloud Tasks' ceiling
   # for an HTTP target.
@@ -62,7 +69,7 @@ locals {
 
   # Gap between attempts: the lease plus the margin, constant (max_backoff
   # equals min_backoff).
-  datasets_retry_backoff_seconds = local.datasets_job_lease_seconds + local.datasets_retry_margin_seconds
+  datasets_retry_backoff_seconds = var.datasets_job_lease_seconds + local.datasets_retry_margin_seconds
 
   # The most operations dfo-apis admits as queued or running at once. It
   # refuses a mint over this backlog.
@@ -82,7 +89,8 @@ locals {
   # nothing about what the queue still holds. The value lets every delivery
   # wait behind a full backlog and then run to its dispatch deadline, with the
   # backoff between deliveries and a margin:
-  # 3 * (9,000 + 1,800) + 2 * 180 + 240 = 33,000 s.
+  # 3 * (9,000 + 1,800) + 2 * 1,680 + 240 = 36,000 s, or 33,000 s with the
+  # 180 s backoff of a 120 s lease.
   datasets_operation_deadline_seconds = (local.datasets_retry_max_attempts * (local.datasets_queue_wait_seconds + local.datasets_dispatch_deadline_seconds)
   + (local.datasets_retry_max_attempts - 1) * local.datasets_retry_backoff_seconds + 240)
 }
@@ -485,6 +493,13 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = tostring(local.datasets_operation_deadline_seconds)
       }
 
+      # The queue's max_attempts, so the attempt ceiling of an image that runs
+      # v1 operations and the queue's cannot drift. A later image ignores it.
+      env {
+        name  = "DATASETS_OPERATION_MAX_ATTEMPTS"
+        value = tostring(local.datasets_retry_max_attempts)
+      }
+
       env {
         name  = "DATASETS_OPERATION_BACKLOG_MAX"
         value = tostring(local.datasets_operation_backlog_max)
@@ -626,18 +641,18 @@ resource "google_cloud_tasks_queue" "datasets_worker" {
     # retry safe; these bounds keep a permanently-failing job from retrying
     # forever rather than surfacing as failed.
     #
-    # Invariant with the worker's lease: min_backoff exceeds dfo-apis's
-    # JOB_LEASE_SECONDS (120 s, local.datasets_job_lease_seconds). A worker
-    # that dies last renewed its lease at or before the moment its delivery
-    # fails, and the retry lands min_backoff later, so the first retry always
-    # finds the lease lapsed and re-claims: a killed worker's job restarts
-    # within 3 minutes. A shorter min_backoff could meet the live lease, get a
-    # 409 and burn an attempt. min_backoff is 180 s: the lease plus 60 s of
-    # slack for clock skew.
+    # Invariant with the worker's lease: min_backoff exceeds the lease
+    # (var.datasets_job_lease_seconds). A worker that dies last took or renewed
+    # its lease at or before the moment its delivery fails, and the retry lands
+    # min_backoff later, so the first retry always finds the lease lapsed and
+    # re-claims. A shorter min_backoff could meet the live lease, get a 409 and
+    # burn an attempt. min_backoff is the lease plus 60 s of slack for clock
+    # skew: 1,680 s, or 180 s once the lease is 120 s.
     #
-    # A delivery that outlives the 1,800 s dispatch_deadline is retried while
-    # its worker still holds the lease, and those retries end in 409s. The job
-    # runs on, and dfo-apis's recover task settles it if its worker dies.
+    # At 120 s, a delivery that outlives the 1,800 s dispatch_deadline is
+    # retried while its worker still has the lease, and those retries end in
+    # 409s. The job runs on, and dfo-apis's recover task settles it if its
+    # worker dies.
     # max_backoff equals min_backoff, which caps every doubling, so every
     # retry is spaced the same and meets an expired lease. max_doublings is
     # Cloud Tasks' default of 16: the provider sends no zero, so a 0 here
@@ -647,9 +662,10 @@ resource "google_cloud_tasks_queue" "datasets_worker" {
     # max_retry_duration has passed, so a duration longer than the fastest
     # run of attempts adds attempts beyond max_attempts. max_retry_duration
     # is the fastest start of the last attempt, (max_attempts - 1) *
-    # min_backoff = 360 s, which makes max_attempts the exact bound. The
+    # min_backoff = 3,360 s, which makes max_attempts the exact bound. The
     # slowest run, where every attempt lasts the 1,800 s dispatch_deadline,
-    # takes 3 * 1,800 + 2 * 180 = 5,760 s.
+    # takes 3 * 1,800 + 2 * 1,680 = 8,760 s. A 120 s lease makes them 360 s
+    # and 5,760 s.
     max_attempts       = local.datasets_retry_max_attempts
     max_retry_duration = "${(local.datasets_retry_max_attempts - 1) * local.datasets_retry_backoff_seconds}s"
     min_backoff        = "${local.datasets_retry_backoff_seconds}s"
