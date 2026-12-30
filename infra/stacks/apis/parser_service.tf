@@ -141,12 +141,12 @@ resource "google_cloud_run_v2_service" "parser" {
 
       # Four vCPU for the image's THREADS=4: each llama-server takes every
       # vCPU, since 94% of requests use only the sliced model. Memory peaked
-      # at about 735 MiB; 4 vCPU needs at least 2 GiB, and the measured runs
-      # used 4 GiB.
+      # at about 0.9 GB. 2 GiB is the least that Cloud Run allows with 4 vCPU,
+      # and reads the same questions as fast as 4 GiB does.
       resources {
         limits = {
           cpu    = "4"
-          memory = "4Gi"
+          memory = "2Gi"
         }
         cpu_idle          = true
         startup_cpu_boost = true
