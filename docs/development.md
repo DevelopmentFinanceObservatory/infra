@@ -12,6 +12,10 @@ This page covers what a ONE Data maintainer needs to run this repository: access
 
 Local plan and apply of the `dcp` stack read the Data Commons API key from the `dc-api-key` secret. An admin grants read access with `just grant-dc-key <email>`, after which you run `just bootstrap`.
 
+### Cloud agent sessions
+
+`scripts/dfo-gcp COMMAND` gives a command Google Cloud dev, Gemini and TypeSafe access in a cloud agent session, where an HTTPS proxy adds the saved keys to requests and the session holds none. For example, `dfo-gcp just dev` in the `apis` repository runs the search engine against dev data. It serves Application Default Credentials for `dfo-dev-claude-reader`, a service account created by hand outside Terraform. The account reads the origin catalogue and graph release buckets and invokes the dev apis and Data Commons services, the same access as `dfo-dev-apis-eval-reader`. On your own machine, use `just auth` instead.
+
 ## Environments
 
 | Environment | GCP project            | Namespace  | Region                    |

@@ -5,4 +5,4 @@
 # review. Do not add a second variable here: anything else placed in this
 # file inherits that unowned status and merges without review. Other
 # committed, non-secret dcp config belongs in dfo.auto.tfvars.
-datacommons_services_image = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/datacommons/dfo-services-image@sha256:a556969ed2c29fa8d9e12a69da39362481400b3a5ed85b24384ad5f598698601"
+datacommons_services_image = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/datacommons/dfo-services-image@sha256:333efb78cf87eb42845a219225f59c94a0f9ebad61a02b5be7d490e21f12106a"
