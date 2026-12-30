@@ -115,13 +115,14 @@ resource "google_cloud_run_v2_service" "parser" {
     # gen2 with concurrency 8 and four slots per llama-server (the image's
     # PARALLEL default) handed 4.4% and 8.9% of a busy-day schedule to the
     # fallback in two runs, against 41% and 96% at concurrency 4 with two
-    # slots. Eight slots at concurrency 16 handed off 21%.
+    # slots. Eight slots at concurrency 16 handed off 21%. All four were
+    # measured with 4 GiB and llama-server's prompt cache on.
     execution_environment            = "EXECUTION_ENVIRONMENT_GEN2"
     max_instance_request_concurrency = 8
 
     # One warm instance, the default, keeps a cold start (5 to 8 s to ready) off the first
     # query. Two instances kept up with 8.3 requests per second on average,
-    # and the second took 4 to 10 s to start under a burst.
+    # and the second took 4 to 10 s to start under a burst, also with 4 GiB.
     scaling {
       min_instance_count = var.parser_min_instances
       max_instance_count = 2
@@ -140,9 +141,9 @@ resource "google_cloud_run_v2_service" "parser" {
       }
 
       # Four vCPU for the image's THREADS=4: each llama-server takes every
-      # vCPU, since 94% of requests use only the sliced model. Memory peaked
-      # at about 0.9 GB. 2 GiB is the least that Cloud Run allows with 4 vCPU,
-      # and reads the same questions as fast as 4 GiB does.
+      # vCPU, since 94% of requests use only the sliced model. 2 GiB is the
+      # least that Cloud Run allows with 4 vCPU. Memory stayed at 22% of it
+      # over 4,000 different questions, with the prompt cache below off.
       resources {
         limits = {
           cpu    = "4"
@@ -150,6 +151,15 @@ resource "google_cloud_run_v2_service" "parser" {
         }
         cpu_idle          = true
         startup_cpu_boost = true
+      }
+
+      # llama-server keeps the state of finished prompts in memory, up to 8 GiB
+      # in each of the two servers by default, so memory grew with every new
+      # question: from 11% to 30% of 4 GiB over the same 4,000. 0 turns that
+      # cache off, and new questions are then read faster.
+      env {
+        name  = "LLAMA_ARG_CACHE_RAM"
+        value = "0"
       }
 
       # /health answers 200 only once both llama-servers answer their own,
