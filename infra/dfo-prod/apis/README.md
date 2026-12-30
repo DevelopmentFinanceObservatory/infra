@@ -74,7 +74,7 @@ The v2 Graph and component groups, component writes and the component takedown w
 
 `env.auto.tfvars` lists every v2 setting this stack renders for the API in `v2_settings`, each with its value. The API service, the worker and every apis Job that runs the application image carry the map as their environment. Each off value equals what the application reads when the variable is unset, so the all-off map changes no behaviour. It does add the 18 variables to each of those containers, so the first apply that carries the map rolls one new revision of the API and of the worker and updates every Job template. `scripts/apis-settings-parity.test.sh` guards the off map here: it checks `env.auto.tfvars` against its `OFF` table of those defaults, and checks that every container renders each `v2_settings` entry with its value, as `tests/settings` asserts for the API, worker and maintenance Job. Turning v2 on is an edit to `env.auto.tfvars` merged to `main`, since the apply workflow plans with no `-var-file` and would undo an apply made any other way. `v2-on.tfvars` is the reference the edit copies from: its `v2_settings` map, the recover and reconcile schedules, and a placeholder for each value the owner supplies, which fails its validation until replaced. The plan's validations refuse an on map without the owner's values.
 
-The turn-on takes two edits, and the parity script accepts the map in these states alone:
+The search query parser comes up before the turn-on, in an edit of its own ("Search query parser" below). The turn-on takes two edits, and the parity script accepts the map in these states alone:
 
 | State | The map | May go to |
 | --- | --- | --- |
@@ -86,6 +86,30 @@ The turn-on takes two edits, and the parity script accepts the map in these stat
 The three settings that stay off in the first edit each wait for a maintenance run on the image that serves, with the rest of v2 on. dfo-apis's `deploy/README.md`, "The identity version 2 setting", gives the runs and what they must print. The closed state stops new version 2 definitions and leaves stored datasets served. The off state is the way below `/v2`, which dfo-apis's compatibility check refuses once the store holds v2 state. The script reads the state before the edit from the commit a pull request merges into, or by hand from where the branch left `main`, and `V2_SETTINGS_BASE` names another commit. It refuses an edit that skips a step, so merge each edit to `main` by itself and let its apply finish before the next.
 
 Set `DFO_EMIT_V2_PATHS` to `true` after the equivalent destination readers serve those links. That setting reaches the API service, worker and maintenance Job together so the same version's artifacts agree on their links. `DFO_ADMISSION` stays `modules` until the admission comparison passes, then `classes`. `dfo_cors_origins` must list the website's origin before the website's v2 switches go on: the site's pages post to `/v2/search/resolve` and `/v2/datasets/{id}/versions` through its `/v2` gateway, which forwards the browser's `Origin`, and the API refuses a `/v2` POST from an `Origin` the list lacks. The same list is the CORS allow-list the API's middleware answers every mounted surface with, so each origin on it can call every surface from a browser, not only `/v2`. `v2-on.tfvars` sets it to `https://developmentfinance.org`, the website root's `website_url`, and `scripts/apis-settings-parity.test.sh` fails any apis tfvars file that mounts `/v2` search or datasets without its environment's website origin on the list.
+
+## Search query parser
+
+`dfo-prod-search-parser` reads raw_text search queries for the API with the model that dev and v2 run, at the same size: one to two instances with four CPUs and 4 GiB each, billed by request, with one kept warm. `infra/dfo-dev/apis/README.md` describes the service. The warm instance costs about $53 in a month without a question at Google's list prices. A slow or failed read falls back to Gemini, and so does every read while the service is not declared. The service reads the questions of `/api` and `/v2` alike.
+
+Bring it up in an edit of its own, after the dfo-apis build that serves `/v2` is deployed, since earlier builds do not read `SEARCH_PARSER_SERVICE_URL`, and before the first turn-on edit. The API takes the service's URL, so an apply in which the service fails to start leaves the API as it was. In the turn-on edit that would put the worker and the Jobs on the new settings without the API.
+
+1. `parser_service` in `env.auto.tfvars` has `model` alone, which declares the `search-parser` repository and no service. Any apply creates the repository.
+2. Copy the image that v2 runs, as an operator with `roles/artifactregistry.reader` on v2's repository and `roles/artifactregistry.writer` on production's. The last command must print the digest that the first one prints:
+
+   ```sh
+   DIGEST=$(grep -o 'parser-serve@sha256:[0-9a-f]*' infra/dfo-v2/apis/env.auto.tfvars | cut -d@ -f2); echo "$DIGEST"
+   gcloud auth configure-docker northamerica-northeast1-docker.pkg.dev,europe-west1-docker.pkg.dev
+   docker buildx imagetools create \
+     -t europe-west1-docker.pkg.dev/prod-fin-observatory/search-parser/parser-serve:exp9-D-all-Q8_0 \
+     "northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/search-parser/parser-serve@$DIGEST"
+   docker buildx imagetools inspect \
+     europe-west1-docker.pkg.dev/prod-fin-observatory/search-parser/parser-serve:exp9-D-all-Q8_0
+   ```
+
+3. Add `image` to `parser_service` in `env.auto.tfvars`: `europe-west1-docker.pkg.dev/prod-fin-observatory/search-parser/parser-serve@` and that digest. `model` must equal the one in `infra/dfo-v2/apis/env.auto.tfvars`. Merge the edit by itself. Its apply creates the service and the API's invoker grant, and sets the three `SEARCH_PARSER_SERVICE_*` variables on `dfo-prod-apis`, which starts a new revision.
+4. Send a raw_text search. The API logs show a read by `parser:` and the model. If every read is a Gemini fallback, the API is not reaching the parser.
+
+Turning v2 on or off leaves `parser_service` as it is. To read with Gemini alone, first apply with `stateless_deletion_protection` `false`, which otherwise refuses the removal, then take `image` out again. That apply removes the service and its settings and keeps the images. Then turn the protection on again.
 
 ## Component and dataset takedown Job
 
