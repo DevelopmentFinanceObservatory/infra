@@ -29,6 +29,15 @@ v2_settings = {
   DATASETS_PRINCIPAL_SOURCE = "account"
 }
 
+# The search query parser service (parser_service.tf): dev's image, copied by
+# digest into this project's repository, so production reads a question with
+# the model dev and v2 read it with. The image must be there before the apply
+# (README.md, "Search query parser").
+parser_service = {
+  image = "europe-west1-docker.pkg.dev/prod-fin-observatory/search-parser/parser-serve@sha256:9aad2a5ef92e7d369d226137f1835836d592c234c8c0bb8f61425a2d1f5f37a0"
+  model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
+}
+
 datasets_recover_schedule_enabled              = true
 datasets_reconcile_slot_holds_schedule_enabled = true
 

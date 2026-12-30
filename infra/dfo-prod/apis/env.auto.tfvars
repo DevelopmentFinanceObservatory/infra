@@ -140,6 +140,12 @@ datasets_edge_purge_zone_id                    = null
 datasets_recover_schedule_enabled              = false
 datasets_reconcile_slot_holds_schedule_enabled = false
 
+# The repository of the search query parser's image, without the service, which
+# v2-on.tfvars adds (README.md, "Search query parser").
+parser_service = {
+  model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
+}
+
 # Two concurrent analysis renders need more than 4 GiB, and Cloud Run allows
 # at most 4 GiB of memory on one vCPU.
 apis_cpu    = "2"
