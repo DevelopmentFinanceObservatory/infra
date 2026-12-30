@@ -89,7 +89,7 @@ Set `DFO_EMIT_V2_PATHS` to `true` after the equivalent destination readers serve
 
 ## Search query parser
 
-`dfo-prod-search-parser` reads raw_text search queries for the API with the model that dev and v2 run, at the same size: one to two instances with four CPUs and 4 GiB each, billed by request, with one kept warm. `infra/dfo-dev/apis/README.md` describes the service. The warm instance costs about $53 in a month without a question at Google's list prices. A slow or failed read falls back to Gemini, and so does every read while the service is not declared. The service reads the questions of `/api` and `/v2` alike.
+`dfo-prod-search-parser` reads raw_text search queries for the API with the model that dev and v2 run, at the same size: one to two instances with four CPUs and 2 GiB each, billed by request, with one kept warm. `infra/dfo-dev/apis/README.md` describes the service. The warm instance costs about $39 in a month without a question at Google's list prices. A slow or failed read falls back to Gemini, and so does every read while the service is not declared. The service reads the questions of `/api` and `/v2` alike.
 
 Bring it up in an edit of its own, after the dfo-apis build that serves `/v2` is deployed, since earlier builds do not read `SEARCH_PARSER_SERVICE_URL`, and before the first turn-on edit. The API takes the service's URL, so an apply in which the service fails to start leaves the API as it was. In the turn-on edit that would put the worker and the Jobs on the new settings without the API.
 
