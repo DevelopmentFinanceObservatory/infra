@@ -38,13 +38,4 @@ run "v2_on" {
     )
     error_message = "Production with v2 on must plan the takedown Job and the recover and reconcile triggers."
   }
-
-  assert {
-    condition = (
-      length(google_cloud_run_v2_service.parser) == 1 &&
-      google_cloud_run_v2_service.parser[0].template[0].scaling[0].min_instance_count == 1 &&
-      startswith(google_cloud_run_v2_service.parser[0].template[0].containers[0].image, "${var.region}-docker.pkg.dev/${var.project_id}/search-parser/")
-    )
-    error_message = "Production with v2 on must plan the search query parser from its own repository, with one warm instance."
-  }
 }

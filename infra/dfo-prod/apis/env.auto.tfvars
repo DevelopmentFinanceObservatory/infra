@@ -140,8 +140,9 @@ datasets_edge_purge_zone_id                    = null
 datasets_recover_schedule_enabled              = false
 datasets_reconcile_slot_holds_schedule_enabled = false
 
-# The repository of the search query parser's image, without the service, which
-# v2-on.tfvars adds (README.md, "Search query parser").
+# The search query parser (parser_service.tf). With model alone it declares the
+# image's repository. An edit of its own adds the image, and with it the
+# service, before v2 is turned on (README.md, "Search query parser").
 parser_service = {
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }
