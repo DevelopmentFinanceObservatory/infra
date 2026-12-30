@@ -3,10 +3,9 @@
 # `datasets-maintenance`, and each execution names one task in its args:
 #
 #   sweep           reconciles both artifact tiers against the artifact
-#                   inventory, logging counts per tier, and settles expired
-#                   export claims; the reconciliation only reads
-#   sweep-export-claims
-#                   settles expired export claims; runs every five minutes
+#                   inventory and logs counts per tier, which only reads; an
+#                   image that still pins exports also settles its
+#                   expired export claims
 #   age-operations  fails abandoned rows of datasets.operation, then
 #                   deletes done and failed rows older than the advertised
 #                   retention of 30 days
@@ -46,8 +45,8 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
     template {
       service_account = module.apis_service.runtime_service_account_email
 
-      # Every task is safe to run again (the sweep settles expired export
-      # claims and otherwise only reads, age-operations fails abandoned rows
+      # Every task is safe to run again (the sweep reads, and on an older image
+      # settles expired export claims, age-operations fails abandoned rows
       # and deletes by age, and the backfill only adds objects and links), and
       # the next daily trigger covers a failed scheduled run, so a failed
       # task waits for that run or an operator.
@@ -343,16 +342,14 @@ variable "datasets_reconcile_slot_holds_schedule_enabled" {
 
 locals {
   # Daily, half an hour apart so the daily tasks never share the database
-  # connection budget, plus the export claim sweep every five minutes. Each
-  # name is the task passed to `datasets-maintenance`.
+  # connection budget. Each name is the task passed to `datasets-maintenance`.
   # recover joins every five minutes once datasets_recover_schedule_enabled
   # is set, and reconcile-slot-holds daily once
   # datasets_reconcile_slot_holds_schedule_enabled is.
   datasets_maintenance_schedules = merge(
     {
-      sweep               = "0 3 * * *"
-      age-operations      = "30 3 * * *"
-      sweep-export-claims = "*/5 * * * *"
+      sweep          = "0 3 * * *"
+      age-operations = "30 3 * * *"
     },
     var.datasets_recover_schedule_enabled ? { recover = "*/5 * * * *" } : {},
     var.datasets_reconcile_slot_holds_schedule_enabled ? { reconcile-slot-holds = "30 4 * * *" } : {},

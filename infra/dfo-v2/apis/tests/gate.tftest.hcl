@@ -49,7 +49,7 @@ run "bootstrap" {
   }
   assert {
     condition = toset([for task, job in google_cloud_scheduler_job.datasets_maintenance : task if !job.paused]) == toset([
-      "sweep", "age-operations", "sweep-export-claims"
+      "sweep", "age-operations"
     ])
     error_message = "Bootstrap and post-sample cleanup must run every cleanup schedule."
   }
