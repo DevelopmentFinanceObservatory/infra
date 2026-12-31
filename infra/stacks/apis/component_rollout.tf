@@ -24,7 +24,41 @@ locals {
     DFO_ADMISSION             = ["modules", "classes"]
     DATASETS_PRINCIPAL_SOURCE = ["secret", "account"]
   }
-  v2_count_settings = ["DFO_V2_DAILY_LIMIT_SCALE"]
+  v2_count_settings  = ["DFO_V2_DAILY_LIMIT_SCALE"]
+  v1_route_groups    = toset(["datasets", "graph", "components", "share-writes", "share-slots", "search"])
+  v1_route_timestamp = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+  v1_notices_env = {
+    V1_ROUTE_NOTICES = jsonencode({
+      for group, notice in var.v1_route_notices : group => merge(
+        { deprecated_at = notice.deprecated_at },
+        notice.sunset_at == null ? {} : { sunset_at = notice.sunset_at },
+      )
+    })
+  }
+}
+
+variable "v1_route_notices" {
+  description = "Version 1 route groups that GET /v2 lists under deprecations, each once it has a sunset. The same value as v1_route_notices of the website root, which sends the headers. An empty map lists none."
+  type = map(object({
+    deprecated_at = string
+    sunset_at     = optional(string)
+  }))
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for group, notice in var.v1_route_notices :
+      contains(local.v1_route_groups, group) &&
+      can(regex(local.v1_route_timestamp, notice.deprecated_at)) &&
+      can(timecmp(notice.deprecated_at, notice.deprecated_at)) &&
+      (notice.sunset_at == null ? true : (
+        can(regex(local.v1_route_timestamp, notice.sunset_at)) &&
+        try(timecmp(notice.sunset_at, notice.deprecated_at) >= 0, false)
+      ))
+    ])
+    error_message = "Use known version 1 groups and UTC YYYY-MM-DDTHH:MM:SSZ dates with sunset at or after deprecation."
+  }
 }
 
 variable "v2_settings" {

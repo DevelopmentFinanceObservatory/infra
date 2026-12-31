@@ -346,6 +346,7 @@ module "apis_service" {
     # Every v2 setting, on or off, as each environment's tfvars lists it, and
     # the principal group.
     local.v2_container_env,
+    local.v1_notices_env,
     # graph_release.tf's bucket, once var.graph_release_serving is true. The
     # service loads the release the pointer names at startup and refuses to
     # start when none is published, so it stays unset until the builder has
