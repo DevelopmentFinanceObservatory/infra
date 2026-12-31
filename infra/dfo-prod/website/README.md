@@ -112,6 +112,10 @@ Run it to its end before the API's authority moves to `account`, which refuses t
 
 On exit 1, read the `share <id>:` lines in the execution's logs, fix the cause, and run it again. Then run `normalise-recipes` on `dfo-prod-datasets-maintenance` (see the `apis` stack's README). The Job, the import route and its principal are removed once prod's shares are migrated.
 
+## Conversation erasure
+
+The Job `dfo-prod-website-conversation-erase` has the harness erase its copy of each deleted Studio conversation daily at 06:30 UTC ("Conversation erasure" in `infra/dfo-dev/website/README.md`). `conversation_erase_enabled` is false, so the trigger is paused and the alert disabled. `conversation_erase_apply` is false, so a run counts and erases nothing. After the apply, run `scripts/handoff.sh dfo-prod website`, which writes `CONVERSATION_ERASE_JOB_WEBSITE`, before the website deploys. The alert notifies `one-data-platform-alerts`.
+
 ## Library share check
 
 The Job `dfo-prod-website-library-share-check` reads every published Library artifact's share from dfo-apis daily at 06:00 UTC ("Library share check" in `infra/dfo-dev/website/README.md`). Its alert policies, "Library share check failed on dfo-prod-website" and "Library share check not running on dfo-prod-website", notify `one-data-platform-alerts`, the Slack channel the `apis` stack's alerts use, set as `alert_notification_channel` in `env.auto.tfvars`. "Alerts" in `infra/dfo-prod/apis/README.md` gives the steps to make it by hand, and plan fails until it exists. After the apply, run `scripts/handoff.sh dfo-prod website`, which writes `LIBRARY_SHARE_CHECK_JOB_WEBSITE`, so the next deploy moves the Job to the website image. Until then each daily run fails on the bootstrap image and opens the failure alert, and the not-running alert stays open until the first execution completes. It uses the website’s `V2_COMPONENTS_ENABLED` and `V2_VERSIONS_ENABLED` settings and its `LIVE_REFRESH_PRINCIPAL` mount, so its share reads switch with the service.

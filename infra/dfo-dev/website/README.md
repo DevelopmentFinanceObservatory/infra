@@ -322,6 +322,16 @@ gcloud run jobs execute dfo-dev-website-staging-library-share-check \
   --region=northamerica-northeast1 --project=dev-fin-observatory --wait
 ```
 
+## Conversation erasure
+
+`conversation_erase.tf` builds the Job `dfo-dev-website-staging-conversation-erase`, which runs dfo-website's `node dist/erase-conversations.cjs` every day at 06:30 UTC. It has the harness erase its copy of each deleted Studio conversation (dfo-website `docs/development.md`, "Conversation erasure"). It runs as the service's runtime account with the service's `WEBSITE_DB_*` settings, `STUDIO_API_BASE` and `STUDIO_TOKEN`.
+
+`conversation_erase_enabled` is false by default, which pauses the daily trigger and disables the alert. Set it to true once the website image with the job and the harness with `POST /api/studio/erase` are live, and start the Job once by hand, since the alert is open until the first successful run.
+
+`conversation_erase_apply` is false by default, and the run then only counts what is due. Setting it to true is permanent, and the first two runs erase every conversation deleted so far. Read the counts first, in the `conversation_erase_summary` line of the last run.
+
+After the apply, run `scripts/handoff.sh dfo-dev website`, which writes `CONVERSATION_ERASE_JOB_WEBSITE`. The website's deploy fails its configuration check without it. The alert "Conversation erasure not succeeding" opens after 26 hours with no successful run.
+
 ## Docs corpus bucket
 
 `docs_corpus.tf` builds the bucket `dfo-dev-docs-corpus-dev-fin-observatory`, which holds the docs corpus: an immutable copy of each corpus version under `versions/<version>/`, and `current.json` at the root, a small pointer to the live version that the website polls. The bucket has uniform bucket-level access and enforced public access prevention. The bucket has no lifecycle rule, since an age rule would delete the live version after 90 days without a publish; the publisher prunes old versions only once a version is marked good, and then keeps the live, previous and marked ones. The service gets the bucket name as `DOCS_BUCKET`.
