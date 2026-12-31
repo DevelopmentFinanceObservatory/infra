@@ -58,9 +58,18 @@ Publish the environment's public ES256 JWKS out of band to `dfo-prod-token-verif
 
 ## Workload grants
 
-Set `datasets_service_token_audience` to the bare Cloud Run API origin used by callers to mint their Google ID token. The website, AI and replay clients forward the token as `x-dfo-service-token` for application checks as well as using Cloud Run IAM. While `v2_settings.DATASETS_PRINCIPAL_SOURCE` is `secret`, compare each allowed caller and operation against `service_account` and `principal_grants` in request logs. Include publish, pin, live refresh and verify wherever those callers are deployed. Record successful comparisons and a refusal for the wrong caller before switching authority to `account`. Legacy bearer mounts remain available during rollback. The `component_accounts` grant requires account mode and is exclusive to the website workload.
+`env.auto.tfvars` sets `datasets_service_token_audience` to `https://dfo-prod-apis-533754688761.europe-west1.run.app`, the URL the website, ai, replay and Topics specs services call and mint their Google ID token for. "Workload grants" in `infra/dfo-dev/apis/README.md` lists the account behind each grant and what `v2_settings.DATASETS_PRINCIPAL_SOURCE` changes. `component_accounts` belongs to the website's account alone.
 
-The legacy share migration Job uses the website runtime account and a separate bearer secret. Workload authority grants that account no `share_import` right. Before switching to `account`, finish the legacy migration, retire the website share migration Job and the API's `PUT /api/presentation/shares/{share_id}/import` route, and verify neither can run. Perform that retirement in its scheduled release.
+The setting is `secret` here, so the audience only adds the account each token names to the request logs. `account` would refuse a caller that sends only a shared secret, and "Callers that `account` refuses" in that README names them. Production has all of them: a website or ai release from before `/v2`, the share migration Job in every release, and the replay Job until its image comes from an analytics commit that sends the token. So switch in this order:
+
+1. Merge the audience. An API image that does not read it ignores it.
+2. Finish the legacy share migration and retire the website's share migration Job, or accept that it cannot run.
+3. Deploy the dfo-apis image that serves `/api` and `/v2` together, the website and ai releases that send `x-dfo-service-token`, and the analytics image whose replay Job sends it.
+4. In the request logs, compare `principal_account_grants` with `principal_grants` for publish, pin, live refresh and verify. Each caller must show the same grants in both, and another account must show none.
+5. Set `account`. The first turn-on edit does it with the rest of the map ("Step 6 component rollout" below), and `v2-on.tfvars` also turns the `recover` and `reconcile-slot-holds` schedules on. To switch earlier, set `DATASETS_PRINCIPAL_SOURCE` alone in an edit of its own, the `accounts` state below.
+6. Deploy the dfo-apis image that serves `/v2` alone only once `account` is on and both schedules run. It does not start without the audience and a granted account.
+
+To undo step 5 while the image of step 3 serves and component writes are off, set `secret` again. Component writes need `account`.
 
 The `records` grant admits the Topics specs Job to the protected dataset members and exact version inputs reads. In secret mode the API mounts `dfo-prod-records-principal` as `RECORDS_PRINCIPAL` at its pinned version. Deploy an API revision that recognises `records` before applying the workload grant map. In account mode the record readers accept `dfo-prod-analytics-topic-specs` as the sole workload with this grant. Rotate the secret by incrementing `records_principal_version` outside the Job's daily 08:00 UTC execution window.
 
@@ -78,10 +87,11 @@ The search query parser comes up before the turn-on, in an edit of its own ("Sea
 
 | State | The map | May go to |
 | --- | --- | --- |
-| off | every setting off | mounted |
-| mounted | `v2-on.tfvars` with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY` and `DFO_V2_LIVE_SLOT_PASS` `"false"` | on, off |
-| on | `v2-on.tfvars` whole | closed, off |
-| closed | `v2-on.tfvars` with `DFO_V2_IDENTITY` `"false"` | on, off |
+| off | every setting off | accounts, mounted |
+| accounts | every setting off but `DATASETS_PRINCIPAL_SOURCE`, which is `"account"` | mounted, off |
+| mounted | `v2-on.tfvars` with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY` and `DFO_V2_LIVE_SLOT_PASS` `"false"` | on, off, accounts |
+| on | `v2-on.tfvars` whole | closed, off, accounts |
+| closed | `v2-on.tfvars` with `DFO_V2_IDENTITY` `"false"` | on, off, accounts |
 
 The three settings that stay off in the first edit each wait for a maintenance run on the image that serves, with the rest of v2 on. dfo-apis's `deploy/README.md`, "The identity version 2 setting", gives the runs and what they must print. The closed state stops new version 2 definitions and leaves stored datasets served. The off state is the way below `/v2`, which dfo-apis's compatibility check refuses once the store holds v2 state. The script reads the state before the edit from the commit a pull request merges into, or by hand from where the branch left `main`, and `V2_SETTINGS_BASE` names another commit. It refuses an edit that skips a step, so merge each edit to `main` by itself and let its apply finish before the next.
 

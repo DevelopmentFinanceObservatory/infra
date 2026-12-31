@@ -90,7 +90,22 @@ parser_service = {
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }
 
-# Every v2 setting this stack renders for the API, all off.
+# The API's own Cloud Run origin (../ai dfo_apis_url, ../website
+# search_api_base), the audience each caller mints its Google ID token for.
+datasets_service_token_audience = "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app"
+
+# The maintenance Job's five-minute recover and daily reconcile-slot-holds
+# runs. An apis image without the tasks fails each run on the task name, so
+# these wait for the first image that has them (README.md, "Order of the
+# account switch").
+datasets_recover_schedule_enabled              = true
+datasets_reconcile_slot_holds_schedule_enabled = true
+
+# Every v2 setting this stack renders for the API, all off but the principal
+# source. With DATASETS_PRINCIPAL_SOURCE "account" the API admits a first-party
+# caller by its service account alone and refuses one that sends only a shared
+# secret. README.md, "Callers that `account` refuses", names them, and
+# "secret" admits them again.
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "false"
   DFO_V2_MOUNT_DATASETS     = "false"
@@ -110,7 +125,7 @@ v2_settings = {
   DFO_TAKEDOWN_COMPONENTS   = "false"
   DFO_SEARCH_CACHE_LAYERS   = "all"
   DFO_ADMISSION             = "modules"
-  DATASETS_PRINCIPAL_SOURCE = "secret"
+  DATASETS_PRINCIPAL_SOURCE = "account"
 }
 
 # Cloud Run calls GET /internal/refresh on every API instance each minute, so

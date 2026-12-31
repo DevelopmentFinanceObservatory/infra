@@ -20,7 +20,6 @@ override_data {
 # supplies, so the plan shows production with v2 on.
 variables {
   token_verify_keys_version         = "1"
-  datasets_service_token_audience   = "https://dfo-prod-apis-533754688761.europe-west1.run.app"
   datasets_takedown_image           = "example.invalid/dfo-apis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   datasets_takedown_operators       = ["group:operators@example.invalid"]
   datasets_edge_purge_token_version = "1"
@@ -37,5 +36,16 @@ run "v2_on" {
       contains(keys(google_cloud_scheduler_job.datasets_maintenance), "reconcile-slot-holds")
     )
     error_message = "Production with v2 on must plan the takedown Job and the recover and reconcile triggers."
+  }
+
+  assert {
+    condition = (
+      local.datasets_grant_accounts.publish == tolist(["dfo-prod-ai-run@prod-fin-observatory.iam.gserviceaccount.com"]) &&
+      toset(local.datasets_grant_accounts.refresh) == toset(["dfo-prod-ai-run@prod-fin-observatory.iam.gserviceaccount.com", "dfo-prod-website-run@prod-fin-observatory.iam.gserviceaccount.com"]) &&
+      local.datasets_grant_accounts.component_accounts == tolist(["dfo-prod-website-run@prod-fin-observatory.iam.gserviceaccount.com"]) &&
+      local.datasets_grant_accounts.verify == tolist(["dfo-prod-analytics-replay@prod-fin-observatory.iam.gserviceaccount.com"]) &&
+      tolist(local.datasets_grant_accounts.records) == tolist(["dfo-prod-analytics-topic-specs@prod-fin-observatory.iam.gserviceaccount.com"])
+    )
+    error_message = "Account authority must give each production workload its exact grants."
   }
 }

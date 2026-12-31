@@ -98,13 +98,13 @@ Cloud Run IAM is the service's only identity boundary. Each `roles/run.invoker` 
 - The `invokers` object of the `<namespace>-apis-principals` secret (`dfo-dev-apis-principals` here, `dfo-prod-apis-principals` in prod) grants it to each member listed, as `google_cloud_run_v2_service_iam_member.apis_invoker` in `main.tf`, and `roles/run.viewer` as `apis_viewer`, which `gcloud run services proxy` needs to read the service first. It holds the people and groups no stack owns, as `user:` and `group:` members only, so no address sits in this repository. See "Adding a developer" below.
 - The `website` and `ai` stacks grant it to their own runtime service accounts, as `google_cloud_run_v2_service_iam_member.website_apis_invoker` in `infra/stacks/website/main.tf` and `google_cloud_run_v2_service_iam_member.ai_apis_invoker` in `infra/stacks/ai/main.tf`. Each names this service through its `apis_service_name` variable, copied from this stack's `service_name` output. `apply.yml` applies this stack first, so the service exists before either grant, and this stack names no account another stack creates.
 - `main.tf` grants it to `dfo-apis-deployer`, the identity dfo-apis's deploy workflow runs as, as `apis_deployer_invoker`, so the workflow can call the new revision once it serves and start the skills index and Graph schema builds that a revision with no request in flight leaves stalled under CPU throttling. `apis_deployer_self_id_token` gives the deployer `roles/iam.serviceAccountOpenIdTokenCreator` on itself, which the IAM Credentials `generateIdToken` call needs when the workflow's credentials are the deployer's own. Until both apply, the workflow's warm step answers 403 and the deploy goes on with a warning.
-- In dfo-dev, `eval_reader.tf` grants it to `dfo-dev-apis-eval-reader` and `sdk_e2e.tf` to `dfo-dev-sdk-e2e`, each by resource reference. The first serves the apis repository's eval jobs. The second serves the sdk repository's end-to-end workflow, and only a run on that repository's `refs/heads/main` can mint it, matched on `attribute.repo_ref`. The sdk repository has an entry in the `foundation` stack's `github_repositories` so the shared pool admits its tokens, and `dfo_sdk_repository_id` here copies that entry's id.
+- In dfo-dev, `eval_reader.tf` grants it to `dfo-dev-apis-eval-reader`, `eval_nightly.tf` to `dfo-dev-apis-eval-nightly` and `sdk_e2e.tf` to `dfo-dev-sdk-e2e`, each by resource reference. The first serves the apis repository's eval jobs. The second serves its nightly eval ("Search eval nightly" below). The third serves the sdk repository's end-to-end workflow, and only a run on that repository's `refs/heads/main` can mint it, matched on `attribute.repo_ref`. The sdk repository has an entry in the `foundation` stack's `github_repositories` so the shared pool admits its tokens, and `dfo_sdk_repository_id` here copies that entry's id.
 
 A caller authenticates with a Google ID token minted as one of those identities, with the service URL it calls as the audience (origin only, no path), sent as `X-Serverless-Authorization: Bearer <token>`. Cloud Run checks that header in preference to `Authorization` and strips the signature before the container sees it, so it never collides with the `Authorization` header the website proxy passes through or the ai bearer. Cloud Run refuses a request without a valid token from a granted identity.
 
-Publish, pin and the refresh routes also compare an `x-dfo-principal` value (the three principal sections below), so a direct caller needs that value as well. Public users keep anonymous dataset creation through the website's `/api/v1/datasets` proxy, which the edge rate-limits in prod. `DFO_CORS_ORIGINS` applies platform-wide, so an origin allowlisted for Search also reaches the write doors.
+Publish, pin and the refresh routes also check the caller. While `DATASETS_PRINCIPAL_SOURCE` is `account`, as it is here, they read the account from a second copy of the ID token in `x-dfo-service-token` ("Workload grants" below). While it is `secret` they compare an `x-dfo-principal` value (the three principal sections below). A direct caller needs that proof as well. Public users keep anonymous dataset creation through the website's `/api/v1/datasets` proxy, which the edge rate-limits in prod. `DFO_CORS_ORIGINS` applies platform-wide, so an origin allowlisted for Search also reaches the write doors.
 
-The Data Commons service is a second service callers reach. `dcp_access.tf` grants `roles/run.invoker` on it to the apis runtime account, the datasets worker, the origin catalogue, graph release and search catalogue jobs, and the Data Commons workshop backend ("Data Commons workshop backend" below). In dfo-dev, `eval_reader.tf` grants it to `dfo-dev-apis-eval-reader`. Neither environment's DC service grants `allUsers`, so a caller without one of these grants gets 403.
+The Data Commons service is a second service callers reach. `dcp_access.tf` grants `roles/run.invoker` on it to the apis runtime account, the datasets worker, the origin catalogue, graph release and search catalogue jobs, and the Data Commons workshop backend ("Data Commons workshop backend" below). In dfo-dev, `eval_reader.tf` grants it to `dfo-dev-apis-eval-reader` and `eval_nightly.tf` to `dfo-dev-apis-eval-nightly`. Neither environment's DC service grants `allUsers`, so a caller without one of these grants gets 403.
 
 The website and ai services mint tokens from the metadata server as their runtime accounts. In dfo-dev the apis repository's eval jobs mint them as `dfo-dev-apis-eval-reader` from the workflow's WIF credentials, and the sdk repository's end-to-end workflow mints them as `dfo-dev-sdk-e2e`. The Data Commons prototype calls the website's proxy and holds no grant on this service.
 
@@ -324,10 +324,10 @@ In `search_alert.tf`, two log metrics on `dfo-dev-apis` feed one alert policy, `
 
 A search answer shows no figure from a withdrawn dataset. `search_alert.tf` has a log metric and an alert policy for each of the two ways this can go wrong. Both count lines the service writes at `ERROR` with `event` set to the name below, and one line opens the incident.
 
-| Policy | Line | Meaning | Closes |
-| --- | --- | --- | --- |
-| `Search could not rebuild an answer without withdrawn figures` | `withholding_failed` | An answer could not be rebuilt without its figures, so it went out bare or in part. No withdrawn figure was shown. The code has a fault. | An hour after the last line |
-| `Search cannot read which datasets are withdrawn` | `withdrawn_datasets_stale` | An instance has failed for 2 minutes to read the set of withdrawn datasets. It uses the last set until that is 10 minutes old, then shows no figures. | 10 minutes after the last line |
+| Policy                                                         | Line                       | Meaning                                                                                                                                               | Closes                         |
+| -------------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `Search could not rebuild an answer without withdrawn figures` | `withholding_failed`       | An answer could not be rebuilt without its figures, so it went out bare or in part. No withdrawn figure was shown. The code has a fault.              | An hour after the last line    |
+| `Search cannot read which datasets are withdrawn`              | `withdrawn_datasets_stale` | An instance has failed for 2 minutes to read the set of withdrawn datasets. It uses the last set until that is 10 minutes old, then shows no figures. | 10 minutes after the last line |
 
 The second policy opens about a minute after the first line, because Cloud Monitoring lets a condition close on missing data only when its duration is at least 60 seconds. The service reads the set only while searches arrive, so 10 minutes without a search also closes that incident. The documentation on each policy gives the query that shows the cause. A `withholding_failed` line names in `unruled` the model or field that has no ruling, when that is the cause. A revision from before the service wrote these lines leaves both metrics empty.
 
@@ -379,9 +379,17 @@ The deployer holds `roles/run.developer` on the Job, so the deploy pipeline can 
 
 ## Search eval reader
 
-`eval_reader.tf` gives the apis repo's search eval workflows a read-only identity, `dfo-dev-apis-eval-reader`. It holds `roles/storage.objectViewer` on the origin catalogue and graph release buckets and no project role. It also holds `roles/run.invoker` on `dfo-dev-apis` and on the Data Commons service, so the eval jobs call the service with an ID token minted as this account, and `roles/iam.serviceAccountOpenIdTokenCreator` on itself, which the IAM Credentials `generateIdToken` call needs when the job's credentials are this account's own. Any GitHub Actions run in `DevelopmentFinanceObservatory/apis` may impersonate it through the shared pool, matched on `attribute.repository_id`, since pull requests, pushes and the nightly schedule all run the eval. The pool's mapping carries no event attribute, and changing that mapping risks every GitHub run's access to GCP.
+`eval_reader.tf` gives the apis repo's search eval workflows a read-only identity, `dfo-dev-apis-eval-reader`. It holds `roles/storage.objectViewer` on the origin catalogue and graph release buckets and no project role. It also holds `roles/run.invoker` on `dfo-dev-apis` and on the Data Commons service, so the eval jobs call the service with an ID token minted as this account, and `roles/iam.serviceAccountOpenIdTokenCreator` on itself, which the IAM Credentials `generateIdToken` call needs when the job's credentials are this account's own. Any GitHub Actions run in `DevelopmentFinanceObservatory/apis` may impersonate it through the shared pool, matched on `attribute.repository_id`, since pull requests and pushes run the eval too. So it holds no application grant on the service ("Workload grants" below). The pool's mapping carries no event attribute, and changing that mapping risks every GitHub run's access to GCP.
 
 The pool id and the apis repository's id reach this stack as `github_wif_pool_id` and `dfo_apis_repository_id` defaults copied from the `foundation` stack. The apis repo needs two repository secrets for the eval workflows, because they run on pull requests and cannot read the `dev` environment's `WIF_PROVIDER` and `WIF_SA`. `EVAL_WIF_SA` takes the `eval_reader_service_account_email` output. `EVAL_WIF_PROVIDER` takes the `foundation` stack's `workload_identity_provider` output, `projects/41292283861/locations/global/workloadIdentityPools/github-pool/providers/github`.
+
+## Search eval nightly
+
+`eval_nightly.tf` gives the apis repo's nightly eval, `eval-nightly.yml`, its own caller identity, `dfo-dev-apis-eval-nightly`. The nightly reads the members of the datasets it judges from `/internal/datasets/records/`, which needs the `records` grant, and dev gives that grant to this account alone. Every apis workflow can mint the eval reader above, pull request jobs included, so the grant does not name it.
+
+The account holds `roles/storage.objectViewer` on the origin catalogue and graph release buckets, `roles/run.invoker` on `dfo-dev-apis` and on the Data Commons service, and `roles/iam.serviceAccountOpenIdTokenCreator` on itself, and no project role. Its WIF binding matches `attribute.repo_workflow_ref`, which requires the apis repository's id and `.github/workflows/eval-nightly.yml` on `refs/heads/dev`, as the run writer's does in `eval_runs.tf`. A nightly dispatched from another branch cannot mint it. Writing run records stays with that writer.
+
+The nightly holds the grant once its workflow authenticates as this account, whose address is the `apis_eval_nightly_service_account_email` output. A run that authenticates as the eval reader gets no member record.
 
 ## Search query parser
 
@@ -455,9 +463,43 @@ Publish the environment's public ES256 JWKS out of band to `dfo-dev-token-verify
 
 ## Workload grants
 
-Set `datasets_service_token_audience` to the bare Cloud Run API origin used by callers to mint their Google ID token. The website, AI and replay clients forward the token as `x-dfo-service-token` for application checks as well as using Cloud Run IAM. While `v2_settings.DATASETS_PRINCIPAL_SOURCE` is `secret`, compare each allowed caller and operation against `service_account` and `principal_grants` in request logs. Include publish, pin, live refresh and verify wherever those callers are deployed. Record successful comparisons and a refusal for the wrong caller before switching authority to `account`. Legacy bearer mounts remain available during rollback. The `component_accounts` grant requires account mode and is exclusive to the website workload.
+The API admits a first-party caller by its Google service account. The caller mints an ID token for `datasets_service_token_audience` and sends it as `x-dfo-service-token`, beside the copy Cloud Run IAM checks. The audience is the URL the callers use, `dfo_apis_url` in ../ai and `search_api_base` in ../website. The API refuses a token for any other, another URL of the same service included, and `scripts/apis-settings-parity.test.sh` fails when the three differ. `principal_accounts.tf` in the shared stack derives the accounts from the environment's name:
 
-The legacy share migration Job uses the website runtime account and a separate bearer secret. Workload authority grants that account no `share_import` right. Before switching to `account`, finish the legacy migration, retire the website share migration Job and the API's `PUT /api/presentation/shares/{share_id}/import` route, and verify neither can run. Perform that retirement in its scheduled release.
+| Grant                | dfo-dev                       | dfo-v2               | dfo-prod                         |
+| -------------------- | ----------------------------- | -------------------- | -------------------------------- |
+| `publish`            | `dfo-dev-ai-run`              | `dfo-v2-ai-run`      | `dfo-prod-ai-run`                |
+| `refresh`            | the ai and website accounts   | the same two         | the same two                     |
+| `component_accounts` | `dfo-dev-website-staging-run` | `dfo-v2-website-run` | `dfo-prod-website-run`           |
+| `pin`                | the website account           | the same             | the same                         |
+| `verify`             | none                          | none                 | `dfo-prod-analytics-replay`      |
+| `records`            | `dfo-dev-apis-eval-nightly`   | none                 | `dfo-prod-analytics-topic-specs` |
+| `share_import`       | none                          | none                 | none                             |
+
+`v2_settings.DATASETS_PRINCIPAL_SOURCE` says what an API image that still reads shared secrets goes by, and each environment sets its own. On `account` only the token above grants anything. On `secret` only the `x-dfo-principal` value does, and with an audience set the request logs also carry `service_account` and `principal_account_grants`, the grants the token would give. An image without the setting ignores it. The secret mounts stay, so an environment can go back by setting `secret` again.
+
+### Callers that `account` refuses
+
+On an image that reads both, `account` refuses every caller that sends only a shared secret:
+
+- A website or ai release that does not send `x-dfo-service-token`. Neither repository's `dev` branch does before its `v2` branch is merged. A live share stops refreshing, and Studio stops publishing.
+- The website's share migration Job, in every release. It proves itself to `PUT /api/presentation/shares/{share_id}/import` with its own secret, it runs as the website's account, and no account holds `share_import`.
+- In production, the replay Job, until its image is built from an analytics commit that sends the token. Its share sample and verify calls are refused.
+- A person or a local service that sends a secret read from Secret Manager, such as a local ai harness pointed at this environment with `LIVE_REFRESH_PRINCIPAL`. It needs a token minted as an account that holds the grant.
+
+The sdk end-to-end workflow, the eval reader and the deployer send no secret and use no route that needs a grant.
+
+### Order of the account switch
+
+This environment's `env.auto.tfvars` turns `account` and the `recover` and `reconcile-slot-holds` schedules on, so apply it in this order:
+
+1. Finish the share migration, or accept that its Job cannot run while `account` is on.
+2. Deploy the dfo-apis image that serves `/api` and `/v2` together. An older image's `datasets-maintenance` has neither task, so with the schedules on it fails a run every five minutes and one a day.
+3. Deploy the website and ai releases that send `x-dfo-service-token`.
+4. Apply this stack. In the request logs, check that `principal_grants` names the grants above for the website and ai accounts, and that a token of another account gets a 403.
+5. Point the nightly eval at `dfo-dev-apis-eval-nightly` ("Search eval nightly" above).
+6. Deploy the dfo-apis image that serves `/v2` alone. It does not start without the audience and a granted account.
+
+To undo step 4 while the image of step 2 serves, set `DATASETS_PRINCIPAL_SOURCE` to `"secret"` and apply.
 
 ## Step 6 component rollout
 

@@ -102,9 +102,16 @@ datasets_analysis_refuse_unmigrated_recipes = true
 # generation.
 datasets_reference_gate_accepts_uri = "gs://prod-fin-observatory-datasets-pinned/reference-gate/accepts-20261204T130834Z.txt#1796389717747232"
 
+# The API's own Cloud Run origin (../ai dfo_apis_url, ../website
+# search_api_base), the audience each caller mints its Google ID token for.
+# While DATASETS_PRINCIPAL_SOURCE below is "secret" the API only logs the
+# account a token names.
+datasets_service_token_audience = "https://dfo-prod-apis-533754688761.europe-west1.run.app"
+
 # Every v2 setting this stack renders for the API, all off. Step 6 starts with legacy readers
-# and module admission. Compare the workload audience in secret mode before
-# any authority change.
+# and module admission. DATASETS_PRINCIPAL_SOURCE goes to "account" with the
+# rest in the first turn-on edit, or before it in an edit of its own, once no
+# caller sends only a shared secret (README.md, "Workload grants").
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "false"
   DFO_V2_MOUNT_DATASETS     = "false"
@@ -127,12 +134,10 @@ v2_settings = {
   DATASETS_PRINCIPAL_SOURCE = "secret"
 }
 
-# What the v2 mounts, components, visitor tokens, account authority and
-# takedown read, all off. Turning v2 on replaces these values and the map
+# What the v2 mounts, components, visitor tokens and takedown read, all off. Turning v2 on replaces these values and the map
 # above with those in v2-on.tfvars, with the owner's value for each
 # placeholder there.
 token_verify_keys_version                      = null
-datasets_service_token_audience                = null
 datasets_takedown_image                        = null
 datasets_takedown_operators                    = []
 datasets_edge_purge_token_version              = null

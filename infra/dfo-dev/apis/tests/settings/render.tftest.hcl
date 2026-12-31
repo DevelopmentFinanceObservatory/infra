@@ -24,11 +24,39 @@ run "render" {
 
   assert {
     condition = (
-      !contains(keys(local.datasets_grant_accounts), "records") &&
       length(google_secret_manager_secret.records_principal) == 0 &&
       length(local.records_principal_secret_env) == 0
     )
-    error_message = "Dev must have no Topics records grant or credential."
+    error_message = "Dev must have no Topics records credential."
+  }
+
+  assert {
+    condition = (
+      local.datasets_grant_accounts.publish == tolist(["dfo-dev-ai-run@dev-fin-observatory.iam.gserviceaccount.com"]) &&
+      toset(local.datasets_grant_accounts.refresh) == toset(["dfo-dev-ai-run@dev-fin-observatory.iam.gserviceaccount.com", "dfo-dev-website-staging-run@dev-fin-observatory.iam.gserviceaccount.com"]) &&
+      local.datasets_grant_accounts.component_accounts == tolist(["dfo-dev-website-staging-run@dev-fin-observatory.iam.gserviceaccount.com"]) &&
+      length(local.datasets_grant_accounts.verify) == 0
+    )
+    error_message = "Account authority must give each dev workload its exact grants."
+  }
+
+  # Pull request jobs mint the eval reader, so the records grant must name an
+  # account that only the nightly workflow on dev can mint.
+  assert {
+    condition = (
+      tolist(local.datasets_grant_accounts.records) == tolist(["${google_service_account.apis_eval_nightly.account_id}@dev-fin-observatory.iam.gserviceaccount.com"]) &&
+      endswith(google_service_account_iam_member.apis_eval_nightly_wif.member, "/attribute.repo_workflow_ref/${var.dfo_apis_repository_id}:DevelopmentFinanceObservatory/apis/.github/workflows/eval-nightly.yml@refs/heads/dev") &&
+      !strcontains(local.datasets_principal_env.DATASETS_PRINCIPAL_ACCOUNTS, google_service_account.eval_reader.account_id)
+    )
+    error_message = "Only the nightly eval on dev may hold the records grant, and the eval reader may hold none."
+  }
+
+  assert {
+    condition = (
+      contains(keys(google_cloud_scheduler_job.datasets_maintenance), "recover") &&
+      contains(keys(google_cloud_scheduler_job.datasets_maintenance), "reconcile-slot-holds")
+    )
+    error_message = "Dev must plan the recover and reconcile-slot-holds triggers."
   }
 
   # The service's environment merges this local whole (main.tf); the worker and

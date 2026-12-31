@@ -1,5 +1,5 @@
 variable "datasets_service_token_audience" {
-  description = "Cloud Run API origin the callers use as their Google ID token audience. Set it before comparison in secret mode. Null disables service-account observation."
+  description = "Cloud Run API origin the callers mint their Google ID token for: the ai stack's dfo_apis_url and the website stack's search_api_base. In secret mode it only logs the account each token names. Null disables that."
   type        = string
   default     = null
 
@@ -71,9 +71,15 @@ locals {
     # the Job and its bearer-only route before switching workload authority.
     share_import       = []
     component_accounts = compact([local.datasets_website_account])
-    }, var.namespace == "dfo-prod" ? {
-    records = ["${var.namespace}-analytics-topic-specs${local.workload_domain}"]
-  } : {})
+    },
+    # The records readers return every member of a dataset, so each environment
+    # names one account: production's topics Job, and in dev the nightly eval
+    # (dfo-dev/apis/eval_nightly.tf), which no pull request can impersonate.
+    { for namespace, account in {
+      dfo-prod = "analytics-topic-specs"
+      dfo-dev  = "apis-eval-nightly"
+    } : "records" => ["${namespace}-${account}${local.workload_domain}"] if namespace == var.namespace },
+  )
   # The principal source and what account mode needs travel as one group, so a
   # container never holds the source without the audience and accounts.
   datasets_principal_env = merge(
