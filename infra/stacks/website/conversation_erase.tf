@@ -9,7 +9,7 @@ locals {
 }
 
 variable "conversation_erase_apply" {
-  description = "Whether the daily conversation erasure erases. False counts what is due and writes nothing. True is permanent: the first run erases every conversation deleted so far."
+  description = "Whether the daily conversation erasure erases. False counts what is due and writes nothing. True is permanent: the first two runs erase every conversation deleted so far."
   type        = bool
   default     = false
 }
