@@ -108,6 +108,8 @@ gcloud run jobs execute dfo-prod-website-share-migrate \
   --region=europe-west1 --project=prod-fin-observatory --wait
 ```
 
+Run it to its end before the API's authority moves to `account`, which refuses this Job ([docs/switch-to-v2.md](../../../docs/switch-to-v2.md), step 5).
+
 On exit 1, read the `share <id>:` lines in the execution's logs, fix the cause, and run it again. Then run `normalise-recipes` on `dfo-prod-datasets-maintenance` (see the `apis` stack's README). The Job, the import route and its principal are removed once prod's shares are migrated.
 
 ## Library share check
@@ -142,8 +144,8 @@ gcloud storage cat gs://dfo-prod-docs-corpus-prod-fin-observatory/versions/<vers
 
 Publish the private P-256 JWK with its `kid` out of band to `dfo-prod-token-signing-key`. Set `token_signing_key_version` to its numeric version only after the API accepts the matching public key. Only the website runtime gets the signing key. The issuer is `https://dfo-prod.tokens.developmentfinance.org` and the audience is `api.developmentfinance.org`. Keep the versions needed by revisions within the rollback window. Setting a signing version supplies the signer configuration without opening visitor token routes.
 
-## Step 6 website rollout
+## v2 switches
 
-Use `website_v2` to configure the gateway and each consumer separately. All switches default to off. Pin `token_signing_key_version` before enabling visitor tokens. Guest registration uses the existing Turnstile keys and caller HMAC, with `guest_issue_daily_max` at 50 per address per UTC day in `env.auto.tfvars`. The API must grant the website workload `component_accounts` before enabling component account operations. Obtain release approval first. Even deletion of an account with no components records a fence that older images cannot honor. Enable Studio and Library component writes after tokens and the account operations are serving.
+[docs/switch-to-v2.md](../../../docs/switch-to-v2.md) gives the order in which `website_v2` turns on and back, with the API and the assistant. All switches default to off, and `scripts/v2-switch-order.test.sh` accepts three sets: none, the four that stay on for good, and all ten. Guest registration uses the existing Turnstile keys and caller HMAC, with `guest_issue_daily_max` at 50 per address per UTC day in `env.auto.tfvars`. Even deletion of an account with no components records a fence that older images cannot honour.
 
-Use `v1_route_notices` for notices by route group. Give each notice a UTC `deprecated_at` and an optional `sunset_at`. An empty map sends no headers. Keep `v1_route_retirements` empty until the matching release passes the traffic, notice and destination checks for each group. Terraform reconciles these values with the other service settings.
+Use `v1_route_notices` for notices by route group. Give each notice a UTC `deprecated_at` and an optional `sunset_at`. An empty map sends no headers. `v1_route_retirements` closes a group early, and the switch leaves it empty. Terraform reconciles these values with the other service settings.

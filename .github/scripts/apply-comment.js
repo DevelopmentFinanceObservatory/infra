@@ -32,6 +32,7 @@ module.exports = async ({ github, context, core }) => {
   const guardOutcome = process.env.GUARD_OUTCOME || "skipped";
   // Only the website stack runs the secret pin check; elsewhere it is skipped.
   const pinsOutcome = process.env.PINS_OUTCOME || "skipped";
+  const liveOutcome = process.env.LIVE_OUTCOME || "skipped";
   const applyOutcome = process.env.APPLY_OUTCOME || "skipped";
   // Redacted here, at the read, so neither the summary nor the comment can
   // see an address.
@@ -95,6 +96,8 @@ module.exports = async ({ github, context, core }) => {
     verdict = "**Blocked by the destroy guard.** The plan would destroy or replace protected resources without the `allow-destroy` label; apply was skipped.";
   } else if (pinsOutcome !== "success" && pinsOutcome !== "skipped") {
     verdict = "**Blocked by the secret pin check.** A pinned secret version is missing, disabled or destroyed, a required env var has no numeric pin, or the check could not run; apply was skipped. The run's `Check pinned secret versions` step names the cause.";
+  } else if (liveOutcome !== "success" && liveOutcome !== "skipped") {
+    verdict = "**Blocked by the running image.** The plan removes a v2 setting that a running image still reads, or that image's source could not be read; apply was skipped. The run's `Check settings the running image reads` step names the setting.";
   } else {
     verdict = "**Apply failed.** See details below.";
   }

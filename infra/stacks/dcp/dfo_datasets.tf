@@ -39,11 +39,6 @@ variable "datasets_pinned_bucket_name" {
   type        = string
 }
 
-variable "datasets_cors_origins" {
-  description = "Origins allowed to read cross-origin responses from signed URLs against the Datasets buckets (the CORS `origin` allowlist on both buckets). Must include every site origin that fetches dataset files directly from GCS via a signed URL."
-  type        = list(string)
-}
-
 variable "platform_postgres_instance_name" {
   description = "Name of the shared Cloud SQL instance from the `platform` stack, e.g. \"dfo-dev-platform-postgres\". A plain value copied from that stack's `instance_name` output into dfo.auto.tfvars, not read via terraform_remote_state, so this stack's plan never depends on platform having applied. A database resource only needs the instance name, which is why it lives in this stack rather than platform's."
   type        = string
@@ -108,8 +103,12 @@ resource "google_storage_bucket" "datasets_working" {
     retention_duration_seconds = 0
   }
 
+  # Any page may read a file it holds a signed URL for. The API's file routes
+  # answer a redirect to one, and after a redirect to another origin the
+  # browser sends `Origin: null`, so no list of named origins would match. The
+  # signature grants the read, and the bucket stays private without one.
   cors {
-    origin          = var.datasets_cors_origins
+    origin          = ["*"]
     method          = ["GET"]
     response_header = ["Content-Type", "Content-Length", "Content-Range", "Content-Disposition", "ETag"]
     max_age_seconds = 3600
@@ -142,8 +141,9 @@ resource "google_storage_bucket" "datasets_pinned" {
     retention_duration_seconds = 7776000 # 90 days
   }
 
+  # As on the working bucket.
   cors {
-    origin          = var.datasets_cors_origins
+    origin          = ["*"]
     method          = ["GET"]
     response_header = ["Content-Type", "Content-Length", "Content-Range", "Content-Disposition", "ETag"]
     max_age_seconds = 3600

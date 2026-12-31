@@ -63,10 +63,6 @@ spanner_create_bigquery_reservation = false
 datasets_working_bucket_name = "prod-fin-observatory-datasets-working"
 datasets_pinned_bucket_name  = "prod-fin-observatory-datasets-pinned"
 
-# Every site origin that fetches dataset files through a signed URL. No
-# deployed site does yet, and dev lists only localhost, so prod lists none.
-datasets_cors_origins = []
-
 # The platform stack names its instance "${namespace}-platform-postgres".
 platform_postgres_instance_name   = "dfo-prod-platform-postgres"
 platform_postgres_connection_name = "prod-fin-observatory:europe-west1:dfo-prod-platform-postgres"

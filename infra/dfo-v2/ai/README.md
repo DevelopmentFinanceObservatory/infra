@@ -46,7 +46,7 @@ Testers read the two tokens through the reader objects of `dfo-v2-ai-principals`
 - `V2_PRESENTATION_ENABLED` reads the Presentation catalogue from `/internal/presentation/catalogue` at startup. The service fails to start while the API does not answer it.
 - `V2_COMPONENTS_ENABLED` stores charts as v2 components, which needs the components mount and component writes.
 
-Under the API's account authority these calls need this service's runtime account in `isolated_service_accounts.ai`, which that overlay sets. Apply ../apis with the overlay and ../website before this root. While `harness_v2` is empty the service renders none of the three and the harness uses the v1 routes. dev and production leave it empty.
+Under the API's account authority these calls need this service's runtime account in `isolated_service_accounts.ai`, which that overlay sets. Apply ../apis with the overlay and ../website before this root. While `harness_v2` is empty the service renders none of the three and the harness uses the v1 routes. [docs/switch-to-v2.md](../../../docs/switch-to-v2.md) says when dev and production set it.
 
 ## Harness maintenance Jobs
 
