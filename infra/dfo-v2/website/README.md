@@ -4,11 +4,12 @@ This root runs the shared website stack in `v2-fin-observatory` as one private s
 
 ## What this root leaves out
 
-The root links every stack file except these five, and replaces a sixth:
+The root links every stack file except these six, and replaces a seventh:
 
 - `docs_publisher.tf`: no docs corpus publisher. The `dfo-v2-docs-corpus-v2-fin-observatory` bucket exists, empty, and `/docs` answers 500 until an operator copies a corpus version and its `current.json` into it.
 - `docs_corpus_alert.tf` and `library_evergreen_alert.tf`: no log metrics, alert policies or uptime check.
 - `library_share_check_schedule.tf`: no trigger or alerts for the Library share check Job, which runs here only by hand ("Stored-reference collector").
+- `conversation_erase.tf`: no conversation erasure Job. Run `node dist/erase-conversations.cjs` by hand against this database if one is needed.
 - `share_migrate_job.tf`: no share migration Job and no access to `dfo-v2-share-import-principal`. The v2 deploy workflow moves neither Job. `share_import_principal_secret_id` stays in env.auto.tfvars only because the stack declares it with no default.
 - `token_keys.tf` is replaced by a local file that reads `dfo-v2-token-signing-key`, which ../apis creates, where the stack would create it. The service module grants the runtime account access to it.
 
@@ -65,7 +66,7 @@ The `v2` deploy runs only once the repository variable `DEPLOY_V2` (a repository
 | `SERVICE_WEBSITE`     | var    | `dfo-v2-website`                                                  | this root's output `service_name`                             |
 | `MIGRATE_JOB_WEBSITE` | var    | `dfo-v2-website-migrate`                                          | this root's output `migrate_job_name`                         |
 
-The v2 deploy workflow reads no `SHARE_MIGRATE_JOB_WEBSITE`, `LIBRARY_SHARE_CHECK_JOB_WEBSITE` or `EXPORT_JOB_WEBSITE`, so leave all three unset.
+The v2 deploy workflow reads no `SHARE_MIGRATE_JOB_WEBSITE`, `LIBRARY_SHARE_CHECK_JOB_WEBSITE`, `CONVERSATION_ERASE_JOB_WEBSITE` or `EXPORT_JOB_WEBSITE`, so leave all four unset.
 
 ## Stored-reference collector
 
