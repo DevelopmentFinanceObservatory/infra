@@ -31,8 +31,11 @@ plan="${1:?usage: check-destroys.sh <planfile>}"
 protected='^google_(spanner_instance|spanner_database|sql_database_instance|sql_database|storage_bucket|bigquery_dataset|bigquery_reservation|secret_manager_secret|compute_network|compute_subnetwork|compute_address|dns_managed_zone|dns_record_set)$'
 
 # Write the JSON to a file first rather than piping: the setup-terraform wrapper
-# can interleave its own lines into a piped stdout and break jq parsing.
-terraform show -json "$plan" >"$plan.json"
+# can interleave its own lines into a piped stdout and break jq parsing. The
+# file holds every value of the plan in plain text, so the trap removes it.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+terraform show -json "$plan" >"$work/plan.json"
 
 # A plan for a stack with no resources has no resource_changes key at all.
 destroys="$(jq -r --arg re "$protected" '
@@ -40,7 +43,7 @@ destroys="$(jq -r --arg re "$protected" '
   | select(.change.actions | index("delete"))
   | select(.type | test($re))
   | "  \(.change.actions | join("+"))\t\(.address)\t(\(.action_reason // "n/a"))"
-' "$plan.json")"
+' "$work/plan.json")"
 
 if [ -n "$destroys" ]; then
   echo "Protected-resource destroys/replacements in this plan:"
