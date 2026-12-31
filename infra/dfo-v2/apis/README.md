@@ -221,11 +221,13 @@ SCOPE=(--region=northamerica-northeast1 --project=v2-fin-observatory)
 FILES=(-var-file=readonly.tfvars -var-file=consumers.tfvars -var-file=load-test.tfvars)
 ```
 
-1. Record the settings to go back to. The second value is the concurrency, which the last step needs:
+1. Record the settings to go back to. The first command's second value is the concurrency. The second command prints `ENABLED` while the origin catalogue schedule runs, which here means the environment was applied with `catalogue-schedule.tfvars`, and `PAUSED` otherwise. "Go back" needs both:
 
    ```sh
    gcloud run services describe dfo-v2-apis "${SCOPE[@]}" \
      --format='value(status.latestReadyRevisionName,spec.template.spec.containerConcurrency)'
+   gcloud scheduler jobs describe dfo-v2-origin-catalogue-tick --location=northamerica-northeast1 \
+     --project=v2-fin-observatory --format='value(state)'
    ```
 
 2. Publish the documents before any instance waits for them. Plan and apply with warm start off. Always-allocated CPU and the 250 requests go on with this apply:
@@ -258,8 +260,10 @@ To measure one setting without another, override it after the files, such as `-v
    terraform plan -var-file=readonly.tfvars -var-file=consumers.tfvars -var=apis_max_request_concurrency=RECORDED
    ```
 
+   If the schedule was `ENABLED`, add `-var-file=catalogue-schedule.tfvars` after `consumers.tfvars`. A plan without it leaves the schedule paused.
+
    Without the `-var` the service keeps 250, since a plan with no value leaves the live one. Later plans need no `-var`. This plan also removes the grant on the dev mixer, stops publication and lets Cloud Run throttle the CPU between requests again. The published documents stay in the bucket, and nothing reads them.
-3. Check the result with the command that recorded the settings.
+3. Check the result with the commands that recorded the settings.
 
 A setting that the test settles belongs in each environment's `env.auto.tfvars`, in a change of its own.
 
