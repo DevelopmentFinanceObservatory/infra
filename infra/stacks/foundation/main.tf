@@ -91,6 +91,16 @@ resource "google_artifact_registry_repository" "datacommons" {
     }
   }
 
+  # docs/switch-to-v2.md tags the images a way back needs with this prefix.
+  cleanup_policies {
+    id     = "keep-way-back"
+    action = "KEEP"
+    condition {
+      tag_state    = "TAGGED"
+      tag_prefixes = ["way-back-"]
+    }
+  }
+
   cleanup_policies {
     id     = "delete-stale"
     action = "DELETE"
@@ -156,6 +166,16 @@ resource "google_artifact_registry_repository" "website" {
     action = "KEEP"
     most_recent_versions {
       keep_count = 10
+    }
+  }
+
+  # docs/switch-to-v2.md tags the images a way back needs with this prefix.
+  cleanup_policies {
+    id     = "keep-way-back"
+    action = "KEEP"
+    condition {
+      tag_state    = "TAGGED"
+      tag_prefixes = ["way-back-"]
     }
   }
 

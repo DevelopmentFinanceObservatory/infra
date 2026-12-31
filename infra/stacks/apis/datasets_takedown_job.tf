@@ -10,7 +10,7 @@ variable "datasets_takedown_image" {
 }
 
 variable "datasets_takedown_operators" {
-  description = "People or groups allowed to execute the dedicated takedown Job with argument overrides."
+  description = "People or groups allowed to execute the dedicated takedown Job with argument overrides, for a root whose members come from TF_VAR_ inputs. A committed root names them in the takedown_operators object of its principals secret instead, since this repository is public."
   type        = set(string)
   default     = []
 
@@ -21,6 +21,15 @@ variable "datasets_takedown_operators" {
     ])
     error_message = "Use explicit user or group IAM members for takedown operators."
   }
+}
+
+# The takedown operators, keyed by label from the principals secret and by
+# member from the input.
+locals {
+  takedown_operators = merge(
+    { for member in var.datasets_takedown_operators : member => member },
+    lookup(local.principals, "takedown_operators", {}),
+  )
 }
 
 variable "datasets_edge_purge_token_version" {
@@ -211,6 +220,10 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
       client,
       client_version,
     ]
+    precondition {
+      condition     = length(local.takedown_operators) > 0
+      error_message = "Takedown requires someone who may run it: name them in the takedown_operators object of ${var.namespace}-apis-principals, or pass datasets_takedown_operators as a TF_VAR_ input."
+    }
   }
 
   depends_on = [
@@ -224,10 +237,10 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
 }
 
 resource "google_cloud_run_v2_job_iam_member" "datasets_takedown_operator" {
-  for_each = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? var.datasets_takedown_operators : toset([])
+  for_each = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? toset(nonsensitive(keys(local.takedown_operators))) : toset([])
   project  = var.project_id
   location = var.region
   name     = google_cloud_run_v2_job.datasets_takedown[0].name
   role     = "roles/run.jobsExecutorWithOverrides"
-  member   = each.value
+  member   = local.takedown_operators[each.key]
 }

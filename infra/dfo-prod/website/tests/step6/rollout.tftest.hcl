@@ -25,6 +25,17 @@ override_resource {
   }
 }
 
+# Every switch off and nothing announced, so each run tests the stack from the
+# off state whatever env.auto.tfvars holds. A run that needs another value
+# sets it.
+variables {
+  website_v2                = {}
+  token_signing_key_version = null
+  guest_issue_daily_max     = 50
+  v1_route_notices          = {}
+  v1_route_retirements      = []
+}
+
 run "website_defaults_are_dark" {
   command = plan
 
@@ -42,7 +53,7 @@ run "website_defaults_are_dark" {
       local.website_rollout_env.V1_ROUTE_RETIREMENTS == "[]" &&
       !contains(keys(local.token_signing_secret), "DFO_TOKEN_SIGNING_KEY")
     )
-    error_message = "Production must default to no v2 consumers, key mount, notices or retirements."
+    error_message = "With no v2 value set, the website must have no v2 consumers, key mount, notices or retirements."
   }
 
   assert {

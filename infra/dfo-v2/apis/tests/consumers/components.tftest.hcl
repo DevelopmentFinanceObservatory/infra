@@ -226,7 +226,7 @@ run "reject_takedown_without_operators" {
     datasets_takedown_operators = []
   }
 
-  expect_failures = [var.v2_settings]
+  expect_failures = [google_cloud_run_v2_job.datasets_takedown]
 }
 
 run "reject_writes_without_website_account" {

@@ -30,7 +30,8 @@ if ! command -v terraform >/dev/null; then
 fi
 
 # <root>:<test directory> and the -var-file it plans with.
-VAR_FILES='dfo-prod/apis:tests/v2on v2-on.tfvars'
+VAR_FILES='dfo-dev/apis:tests/v2on v2-on.tfvars
+dfo-prod/apis:tests/v2on v2-on.tfvars'
 # Run by tests/readonly.sh in their root.
 READONLY='dfo-v2/apis:tests/readonly
 dfo-v2/apis:tests/consumers

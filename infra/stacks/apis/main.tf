@@ -231,6 +231,8 @@ module "apis_service" {
     SEARCH_ENGINE_MODEL = var.search_engine_model
     DFO_CORS_ORIGINS    = var.dfo_cors_origins
 
+    DFO_SPEND_CEILING_USD = tostring(var.model_spend_ceiling_usd)
+
     # TYPESAFE_API_KEY above is mounted whenever SEARCH_BINDER is not gemini.
     SEARCH_BINDER          = var.search_binder
     SEARCH_JEV_TRAFFIC_PCT = tostring(var.search_jev_traffic_pct)

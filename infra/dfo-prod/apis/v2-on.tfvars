@@ -2,10 +2,9 @@
 # turn-on copies every value below into env.auto.tfvars, in place of its off
 # values, with the owner's value for each OWNER placeholder, and merges that
 # edit to main. Each placeholder fails its validation, so a copy that keeps one
-# fails the plan. The first edit leaves DFO_V2_DEFINITION_ROWS, DFO_V2_IDENTITY
-# and DFO_V2_LIVE_SLOT_PASS "false", and a second turns the three on (README.md,
-# "Operator inputs"). scripts/apis-settings-parity.test.sh refuses an edit that
-# skips a step, and any other map.
+# fails the plan. docs/switch-to-v2.md gives the edits and their order, and
+# scripts/apis-settings-parity.test.sh refuses an edit that skips a step, and
+# any other map.
 # DFO_V2_ANSWER_MEMO stays off: the memo runs only in the v2 project.
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "true"
@@ -46,10 +45,11 @@ token_verify_keys_version = "OWNER: numeric version"
 # Google ID token for. DATASETS_PRINCIPAL_SOURCE = "account" needs it.
 datasets_service_token_audience = "OWNER: bare https Cloud Run origin of the API"
 
-# DFO_TAKEDOWN_COMPONENTS needs these four: the digest-pinned dfo-apis image
-# with the takedown commands, the people or groups who run takedowns, the
-# published version of dfo-prod-cloudflare-datasets-purge and the zone ID.
+# DFO_TAKEDOWN_COMPONENTS needs these three: the digest-pinned dfo-apis image
+# with the takedown commands, the published version of
+# dfo-prod-cloudflare-datasets-purge and the zone ID. The people or groups who
+# run takedowns go in the takedown_operators object of the
+# dfo-prod-apis-principals secret, since this repository is public.
 datasets_takedown_image           = "OWNER: image@sha256 digest"
-datasets_takedown_operators       = ["OWNER: group:<address>"]
 datasets_edge_purge_token_version = "OWNER: numeric version"
 datasets_edge_purge_zone_id       = "OWNER: 32-character zone ID"

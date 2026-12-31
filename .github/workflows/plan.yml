@@ -99,6 +99,15 @@
 # destroy guard, whatever the guard's outcome, so the plan comment reports
 # both. apply-stack.yml runs the same check before it applies.
 #
+# Settings the running image reads
+# --------------------------------
+# The images are deployed from the service repositories, so a plan can remove
+# a v2 setting that the running image still reads, which turns that part of
+# version 2 off. `scripts/check-live-settings.sh` finds the commit each such
+# image was built from, reads its source on GitHub, and fails the job if the
+# source names the setting. No label overrides it. apply-stack.yml runs the
+# same check before it applies, since the image can change in between.
+#
 # Removed stacks
 # --------------
 # A PR into `dev` that deletes or renames a directory under `infra/dfo-dev`
@@ -321,6 +330,12 @@ jobs:
           PROJECT: ${{ steps.auth.outputs.project_id }}
         run: '"$GITHUB_WORKSPACE/scripts/check-secret-pins.sh" tfplan "$PROJECT" API_KEY_TAG_SECRETS ADMIN_EMAILS'
 
+      # See "Settings the running image reads" above.
+      - name: Check settings the running image reads
+        id: live
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' }}
+        run: '"$GITHUB_WORKSPACE/scripts/check-live-settings.sh" tfplan'
+
       - name: Comment plan on PR
         if: always()
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
@@ -332,6 +347,7 @@ jobs:
           PLAN_OUTCOME: ${{ steps.plan.outcome }}
           GUARD_OUTCOME: ${{ steps.guard.outcome }}
           PINS_OUTCOME: ${{ steps.pins.outcome }}
+          LIVE_OUTCOME: ${{ steps.live.outcome }}
         with:
           script: |
             const comment = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/plan-comment.js`);

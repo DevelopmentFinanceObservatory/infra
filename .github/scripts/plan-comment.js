@@ -35,6 +35,7 @@ module.exports = async ({ github, context, core }) => {
   const guardOutcome = process.env.GUARD_OUTCOME || "skipped";
   // Only the website stack runs the secret pin check; elsewhere it is unset.
   const pinsOutcome = process.env.PINS_OUTCOME || "skipped";
+  const liveOutcome = process.env.LIVE_OUTCOME || "skipped";
   // Redacted here, at the read, so neither the summary nor the comment can
   // see an address.
   const redact = redactor(process.env.PRINCIPALS_FILE);
@@ -74,7 +75,8 @@ module.exports = async ({ github, context, core }) => {
   // collapsed plan section below.
   const guardBlocked = guardOutcome !== "success" && guardOutcome !== "skipped";
   const pinsBlocked = pinsOutcome !== "success" && pinsOutcome !== "skipped";
-  // Both checks run on a successful plan, so a plan can fail both, and the
+  const liveBlocked = liveOutcome !== "success" && liveOutcome !== "skipped";
+  // Every check runs on a successful plan, so a plan can fail several, and the
   // verdict names each.
   const blocks = [];
   if (guardBlocked) {
@@ -82,6 +84,9 @@ module.exports = async ({ github, context, core }) => {
   }
   if (pinsBlocked) {
     blocks.push("**Blocked by the secret pin check.** A pinned secret version is missing, disabled or destroyed, a required env var has no numeric pin, or the check could not run. The run's `Check pinned secret versions` step names the cause.");
+  }
+  if (liveBlocked) {
+    blocks.push("**Blocked by the running image.** This plan removes a v2 setting that a running image still reads, or that image's source could not be read. Deploy the release that stops reading it first. The run's `Check settings the running image reads` step names the setting.");
   }
   let verdict;
   if (blocks.length > 0) {
@@ -113,7 +118,7 @@ module.exports = async ({ github, context, core }) => {
   // Prefer plan's own output; fall back to validate's, then
   // init's, when a later step never ran.
   const detailText = planText || validateText || initText;
-  const sectionKind = !detailText ? "none" : (planOutcome === "success" && !guardBlocked && !pinsBlocked) ? "collapsed" : "expanded";
+  const sectionKind = !detailText ? "none" : (planOutcome === "success" && blocks.length === 0) ? "collapsed" : "expanded";
 
   // Compute the fence once, from the full (pre-truncation) detail
   // text, and reuse it everywhere: truncation only removes

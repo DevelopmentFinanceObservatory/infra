@@ -6,6 +6,8 @@
 *.tfstate
 *.tfstate.*
 crash.log
+# A saved plan holds every value in plain text.
+tfplan*
 
 # Keep .terraform.lock.hcl committed to pin provider versions.
 

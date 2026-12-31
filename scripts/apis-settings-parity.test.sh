@@ -14,8 +14,8 @@
 # OFF is this repository's record of those defaults, and the container check
 # below makes each tfvars value the one every container renders.
 #
-# Production's map, with no terraform needed: dfo-v2/apis/consumers.tfvars sets
-# every key to its value in dfo-prod/apis/v2-on.tfvars, apart from the keys
+# The maps agree, with no terraform needed: dfo-dev/apis/v2-on.tfvars holds
+# production's v2_settings, and dfo-v2/apis/consumers.tfvars sets every key to its value in dfo-prod/apis/v2-on.tfvars, apart from the keys
 # V2_DIFFERS below names with a reason, so v2 tests what production runs.
 #
 # Website origin, with no terraform needed: a tfvars file that mounts /v2
@@ -34,9 +34,10 @@
 # google_cloud_run_v2_service and google_cloud_run_v2_job from the plan, so a
 # new Job is covered without being named here. The dfo-v2 root also plans
 # readonly.tfvars with consumers.tfvars, the overlay it runs with
-# (tests/consumers), and the dfo-prod root plans v2-on.tfvars with stand-in
-# owner values (tests/v2on), whole and in the two states with settings off, so
-# the takedown Job and the values those overlays turn on are covered too.
+# (tests/consumers), and the dfo-dev and dfo-prod roots plan v2-on.tfvars with
+# stand-in owner values (tests/v2on), production's also in the two states with
+# settings off, so the takedown Job and the values those overlays turn on are
+# covered too.
 #
 # The search query parser service runs another repository's image and is the
 # one container left out (EXCLUDED below). The rehearsal root
@@ -55,6 +56,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/v2-settings-lib.sh
+. "$ROOT/scripts/v2-settings-lib.sh"
 EXCLUDED='["google_cloud_run_v2_service.parser"]'
 
 # The keys of the v2_settings block in one tfvars file, sorted, one per line.
@@ -157,14 +160,6 @@ next_states() {
         closed) echo closed on off ;;
     esac
 }
-# One file at the revision the edit starts from, or nothing where that revision
-# lacks it.
-at_base() {
-    [ -z "$(git -C "$ROOT" ls-tree --name-only "$BASE" -- "$1")" ] || git -C "$ROOT" show "$BASE:$1"
-}
-# checks.yml sets V2_SETTINGS_BASE to the commit a pull request merges into. By
-# hand it is where the branch left main, the branch production applies from.
-BASE="${V2_SETTINGS_BASE:-$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null || true)}"
 roots=0
 states=
 off_failed=0
@@ -186,13 +181,15 @@ for f in "$ROOT"/infra/dfo-*/apis/env.auto.tfvars; do
     fi
     # Off is open to every state, so only the others need the state before.
     [ "$state" != off ] || continue
-    if [ -z "$BASE" ] || ! git -C "$ROOT" cat-file -e "$BASE^{commit}" 2>/dev/null; then
-        echo "FAIL: $name is $state, and the revision before the edit [$BASE] cannot be read. Set V2_SETTINGS_BASE to the commit it starts from"
+    env="$(basename "$(dirname "$(dirname "$f")")")"
+    start="$(start_of "$env")" || {
+        echo "FAIL: $name is $state, and the revision before the edit [${V2_SETTINGS_BASE:-}] cannot be read. Set V2_SETTINGS_BASE to the commit it starts from"
         off_failed=1
         continue
-    fi
-    before_values="$(at_base "$name" | off_values /dev/stdin)"
-    before_on="$(at_base "${on#"$ROOT"/}" | off_values /dev/stdin)"
+    }
+    [ "$start" != applied ] || continue
+    before_values="$(file_at "$start" "$name" | off_values /dev/stdin)"
+    before_on="$(file_at "$start" "${on#"$ROOT"/}" | off_values /dev/stdin)"
     before="$(state_of "$before_values" "$before_on")" || exit 1
     case " $(next_states "$before") " in
         *" $state "*) ;;
@@ -219,7 +216,11 @@ if [ "$differing" != "$(cut -d' ' -f1 <<<"$V2_DIFFERS" | sort)" ] || grep -qvE '
     diff <(cut -d' ' -f1 <<<"$V2_DIFFERS" | sort) <(echo "$differing") || true
     exit 1
 fi
-echo "production's map: v2 differs in $(grep -c . <<<"$V2_DIFFERS") listed settings"
+diff <(off_values "$ROOT/infra/dfo-prod/apis/v2-on.tfvars") <(off_values "$ROOT/infra/dfo-dev/apis/v2-on.tfvars") || {
+    echo "FAIL: dfo-dev/apis/v2-on.tfvars holds another v2_settings map than dfo-prod/apis/v2-on.tfvars, so dev would not rehearse production's turn-on"
+    exit 1
+}
+echo "production's map: dev turns on the same, and v2 differs in $(grep -c . <<<"$V2_DIFFERS") listed settings"
 
 # The website's origin, with no terraform needed: a tfvars file under
 # infra/dfo-*/apis whose v2_settings turns DFO_V2_MOUNT_SEARCH or
@@ -319,6 +320,7 @@ run() {
 run "$ROOT/infra/dfo-dev/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings
+run "$ROOT/infra/dfo-dev/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
 run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
 # The two states between, as v2-on.tfvars with those lines off.
 for state in mounted closed; do
@@ -333,27 +335,33 @@ for state in mounted closed; do
 done
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/consumers -var-file=readonly.tfvars -var-file=consumers.tfvars
 
-# dfo-prod/apis/v2-on.tfvars holds placeholders for the values only the owner
-# supplies. Planned as committed, each one must fail its own validation.
-echo "== infra/dfo-prod/apis v2-on.tfvars placeholders"
-(
-    cd "$ROOT/infra/dfo-prod/apis"
-    use_data_dir
-    out="$(terraform test -test-directory=tests/settings -var-file=v2-on.tfvars -no-color 2>&1)" && {
-        echo "FAIL: v2-on.tfvars passed validation with its placeholders"
-        exit 1
-    }
-    missing=0
-    for v in token_verify_keys_version datasets_service_token_audience datasets_takedown_image \
-        datasets_takedown_operators datasets_edge_purge_token_version datasets_edge_purge_zone_id; do
-        line="$(grep -n "^$v " v2-on.tfvars | cut -d: -f1)"
-        if [ -z "$line" ] || ! grep -q "on v2-on.tfvars line $line:" <<<"$out"; then
-            echo "FAIL: no validation failure for $v"
-            missing=1
-        fi
-    done
-    [ "$missing" -eq 0 ] && echo "refused all 6 placeholders"
-    exit "$missing"
-) || failed=1
+# Each v2-on.tfvars holds placeholders for the values only the owner supplies.
+# Planned as committed, each one must fail its own validation.
+placeholders() {
+    local env="$1"
+    shift
+    echo "== infra/$env/apis v2-on.tfvars placeholders"
+    (
+        cd "$ROOT/infra/$env/apis"
+        use_data_dir
+        out="$(terraform test -test-directory=tests/settings -var-file=v2-on.tfvars -no-color 2>&1)" && {
+            echo "FAIL: v2-on.tfvars passed validation with its placeholders"
+            exit 1
+        }
+        missing=0
+        for v in "$@"; do
+            line="$(grep -n "^$v " v2-on.tfvars | cut -d: -f1)"
+            if [ -z "$line" ] || ! grep -q "on v2-on.tfvars line $line:" <<<"$out"; then
+                echo "FAIL: no validation failure for $v"
+                missing=1
+            fi
+        done
+        [ "$missing" -eq 0 ] && echo "refused all $# placeholders"
+        exit "$missing"
+    ) || failed=1
+}
+placeholders dfo-dev token_verify_keys_version datasets_service_token_audience datasets_takedown_image
+placeholders dfo-prod token_verify_keys_version datasets_service_token_audience datasets_takedown_image \
+    datasets_edge_purge_token_version datasets_edge_purge_zone_id
 
 exit "$failed"

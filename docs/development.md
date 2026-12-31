@@ -80,6 +80,12 @@ Both plan workflows run `terraform plan -out=tfplan` and pass the saved plan to 
 
 `google_storage_bucket.datasets_working` and `datasets_pinned` in `infra/stacks/dcp/dfo_datasets.tf` also carry `prevent_destroy`, which stops Terraform generating a destructive plan for them at all. That holds on the break-glass path below, where `check-destroys.sh` does not run.
 
+### Settings a running image reads
+
+The service repositories deploy the images, so a plan can remove a v2 setting that the running image still reads, and turn that part of version 2 off. `scripts/check-live-settings.sh` runs on every plan and before every apply. For each v2 setting a plan removes, it finds the commit the running image was built from, reads its source on GitHub, and fails when the source names the setting. No label overrides it. Deploy the release that stops reading the setting, then run the plan again. An owner applying by hand runs it on the saved plan first.
+
+[switch-to-v2.md](switch-to-v2.md) is the plan for moving dev and production to version 2.
+
 ### Principal addresses
 
 Stacks read group and person addresses from Secret Manager secrets named `<namespace>-<stack>-principals`. Before Terraform runs, `scripts/mask-principals.sh` registers current member values and bare addresses, including case and URL-encoded variants, with the Actions log masker. The PR comments and job summaries use the same list.

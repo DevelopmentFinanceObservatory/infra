@@ -130,10 +130,6 @@ spanner_create_bigquery_reservation = false
 datasets_working_bucket_name = "dev-fin-observatory-datasets-working"
 datasets_pinned_bucket_name  = "dev-fin-observatory-datasets-pinned"
 
-# TODO: add production site origins here before a browser can read
-# cross-origin responses from signed URLs against the Datasets buckets.
-datasets_cors_origins = ["http://localhost:3000"]
-
 # The shared Cloud SQL instance from the `platform` stack (#29/#41). Copied
 # here as plain values from that stack's `instance_name` and
 # `connection_name` outputs, not read via terraform_remote_state, so this
