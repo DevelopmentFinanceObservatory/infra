@@ -354,11 +354,11 @@ The second build of the website ([#558](https://github.com/DevelopmentFinanceObs
 No page reads the table, and no deployment erases it. The commands are in `website` `docs/share-export.md`, "Erase the old table".
 
 1. The website lists the ids and dates of its old shares.
-1. `admin check-old-shares` compares the list with the API's shares. It passes with exit 0, `missing` 0 and `different` 0. A share taken down counts as copied. Run it on the copy of step 2 as well, since the API imports no share from step 11 on.
+1. `admin check-old-shares` compares the list with the API's shares. It passes with exit 0, `missing` 0 and `different` 0. A share taken down counts as copied. Any other result erases nothing and goes to the owner, since the API imports no share from step 11 on. Step 5 makes it unlikely: its last run found each row in the API or imported it, and no row is added to the table.
 1. With the owner's yes on `shares`, the website erases the rows, for good. It takes the `checked` value of the line that passed, and keeps every row if the table has changed since. `old_shares_erased` counts the same `shares`.
 1. Delete the list. An id opens its share.
 
-Afterwards remove the share migration Job (`infra/stacks/website/share_migrate_job.tf`), which the second build's image cannot run. When every environment has erased its rows, a website migration can drop the empty tables.
+Once production has erased its rows and step 26 will not be undone, remove the share migration Job from both environments: `infra/stacks/website/share_migrate_job.tf`, its links in both roots, and `SHARE_MIGRATE_JOB_WEBSITE` in `scripts/deploy-targets.sh`. Until then a deployment of the first build needs it. A website migration can then drop the empty tables.
 
 ## Pull requests
 
