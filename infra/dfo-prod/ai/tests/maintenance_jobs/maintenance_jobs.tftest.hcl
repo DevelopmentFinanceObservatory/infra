@@ -62,6 +62,17 @@ run "default_image" {
     error_message = "Each Job must carry the service's three SESSION_STORE_* settings."
   }
   assert {
+    condition = { for tool, job in google_cloud_run_v2_job.harness_maintenance : tool => [
+      for env in job.template[0].template[0].containers[0].env : one(one(env.value_source).secret_key_ref).secret if env.name == "LIVE_REFRESH_PRINCIPAL"
+      ] } == {
+      "plan-rewrite"        = []
+      "price-key-rewrite"   = [var.live_refresh_principal_secret_id]
+      "conversion-restore"  = []
+      "cited-frames-export" = []
+    }
+    error_message = "Only the price key rewrite, which imports datasets into dfo-apis, must read the live-refresh principal."
+  }
+  assert {
     condition     = alltrue([for job in google_cloud_run_v2_job.harness_maintenance : job.template[0].template[0].vpc_access[0].egress == "PRIVATE_RANGES_ONLY"])
     error_message = "Each Job must reach Postgres over the service's PSC network."
   }
