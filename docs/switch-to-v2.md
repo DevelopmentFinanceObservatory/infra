@@ -88,7 +88,7 @@ In this order:
 1. For production's `ai` root, create the secret `dfo-prod-ai-typesafe-api-key`, or set `jev_key_enabled = false`. The plan fails without either.
 1. Check whether the plan-rewrite Job exists in the environment outside Terraform's state. If it does, import it first.
 1. Keep the DCP image pin that the environment's branch holds.
-1. Merge and apply. The four alerts of `v2_alerts.tf` start here and add a small monthly cost.
+1. Merge and apply. The four alerts of `v2_alerts.tf` start here. Google charges for alerts from September 2027 at the earliest, about $1.60 a month for these four in each environment.
 1. Add the people who may run a takedown to `<env>-apis-principals`, under `takedown_operators` (`scripts/bootstrap-principals.sh edit`). A branch whose `infra/modules/principals-secret/schemas.json` lacks that key refuses every plan of the `apis` stack once the secret holds it.
 1. Run `scripts/handoff.sh <env> ai`, which gives the `ai` repository the names of the new Jobs.
 1. Run `scripts/setup-github-repos.sh`, read its dry run, then `--apply`. It makes `Checks passed` required, so that a refused order cannot merge. It converges the rules, environments and default branch of every repository, so read all of it.
