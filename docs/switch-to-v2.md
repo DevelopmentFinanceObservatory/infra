@@ -55,6 +55,11 @@ An edit counts as done when its apply has finished and its proof below has passe
 
 Step 1 passes when each line below does, on the commits that will be released and on production's server sizes. Step 2 gives the last two. Write each result with its commit and date in the release pull request of step 8.
 
+The v2 environment differs from production in settings that these tests depend on. Change them there before the tests, with the owner's yes:
+
+- `apis_cpu` `"2"` and `apis_memory` `"8Gi"`. It runs on 1 and 4 GiB.
+- `DFO_V2_DEFINITION_ROWS` and `DFO_V2_LIVE_SLOT_PASS` on, each after its Job (`infra/dfo-v2/apis/README.md`, "Settings that need a Job run first"). Otherwise dev is the first place that runs them.
+
 | Test | Pass mark |
 | --- | --- |
 | The 509 test questions, asked of `/api` and `/v2` | `/v2` answers each one that `/api` answers. No `503` without a cause |
