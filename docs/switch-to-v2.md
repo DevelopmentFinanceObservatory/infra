@@ -13,7 +13,7 @@ This is the one plan for moving dev and production from version 1 of the API to 
 | Steps 1 to 5 | Once, before dev starts. Step 5 in each environment | |
 | Steps 6 to 23, the way back and the return included | Dev, whole, then production | A week on dev, one to two weeks on production |
 | Steps 24 to 26 | Dev, then production, once production has served v2 for 30 days | |
-| Step 27 | Once, after both. It changes every environment | |
+| Steps 27 and 28 | Once, after both. They change every environment | |
 
 Production starts when dev has served v2 for seven days after step 19 with no reading that means "go back" ([Watch](#watch)). Steps 9 to 19 freeze merges for four to nine days.
 
@@ -321,6 +321,7 @@ At least 30 days after step 20. From step 26 there is no way back to version 1's
 | 25 | Let the API check API keys ([Step 25](#step-25-api-keys)). Turn the last switch on shortly before step 26, since a limit counts a keyed call twice while version 1 is served | A keyed question answers 200. The API's own `v2_request` line for it has `credential` `api_key` | An edit that turns the website's switch off, then the API's |
 | 26 | Release the second build, one service at a time: website, assistant, API. Check the previous step's proof before each. The website must hold [#561](https://github.com/DevelopmentFinanceObservatory/website/pull/561) before the API is released, or it shows charts that have ended as live. Before the API, run `admin sweep-export-claims` once more on the old image and apply [#395](https://github.com/DevelopmentFinanceObservatory/infra/pull/395), which deletes its schedule: the second build has no such command. Once every proof here passes, erase [the website's old share table](#step-26-the-websites-old-share-table) | Every route of version 1 answers 410, and a dataset or a version read without a query answers 308 to its `/v2` address. The routes that [#1386](https://github.com/DevelopmentFinanceObservatory/apis/pull/1386) and [#559](https://github.com/DevelopmentFinanceObservatory/website/pull/559) list are among them. `/v2` works on the site, in Studio and in both libraries. Straight after the API's old revision takes no traffic, `admin backfill-cited-frames` and then the gate exit 0 on a new export, with no pair under `live_unpinned`: until then a read can move a live share to figures that nothing keeps | Undo the API first, then the assistant, then the website, each to its first-build release with its settings unchanged. Undo step 27 before any of them |
 | 27 | Point the takedown Job at the API's image (`apis` `deploy/takedown.md`), then merge [#402](https://github.com/DevelopmentFinanceObservatory/infra/pull/402), which removes the v2 settings from every environment | `scripts/check-live-settings.sh` passes on every plan. It refuses while any running image still reads one | Revert the edit |
+| 28 | Remove what is left of the old share table, once production has erased its rows and step 26 will not be undone ([Step 28](#step-28-what-is-left-of-the-old-share-table)) | No environment has the tables `share` and `share_ref`, or the Job `<env>-website-share-migrate` | None needed: both are empty or idle |
 
 ### Step 24: before version 1 goes
 
@@ -358,7 +359,12 @@ No page reads the table, and no deployment erases it. The commands are in `websi
 1. With the owner's yes on `shares`, the website erases the rows, for good. It takes the `checked` value of the line that passed, and keeps every row if the table has changed since. `old_shares_erased` counts the same `shares`.
 1. Delete the list. An id opens its share.
 
-Once production has erased its rows and step 26 will not be undone, remove the share migration Job from both environments: `infra/stacks/website/share_migrate_job.tf`, its links in both roots, and `SHARE_MIGRATE_JOB_WEBSITE` in `scripts/deploy-targets.sh`. Until then a deployment of the first build needs it. A website migration can then drop the empty tables.
+### Step 28: what is left of the old share table
+
+A deployment of the first build needs the Job, so neither change merges before.
+
+1. Here: remove `infra/stacks/website/share_migrate_job.tf`, its links in both roots, and `SHARE_MIGRATE_JOB_WEBSITE` in `scripts/deploy-targets.sh`.
+1. In `website`: a migration that drops the two tables and refuses while either has a row. Each deployment applies migrations by itself.
 
 ## Pull requests
 
