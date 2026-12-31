@@ -121,7 +121,7 @@ Freeze merges to the released branch of `ai`, `website` and this repository from
 | 17 | Release the assistant's first build ([Step 17](#step-17-release-the-assistant)). Studio and `/mcp` are closed for about 30 minutes | The gate exits 0. The new revision holds all traffic. A new chart of a signed-in user logs `POST /v2/components` 201 | Before the deploy: reopen, nothing is lost. After it: "Go back" below |
 | 18 | At once after the reopen: `admin write-names`, then convert the stored conversations and the old cards ([Step 18](#step-18-convert-what-is-stored)). Then set `datasets_backfill_reads_ai_frames` to `false` | `write-names` exits 0, no conversation is `unconverted`, and the proof of [Old cards and shares](#old-cards-and-shares) | None needed: old links keep working at each point |
 | 19 | Website settings, on: the other six switches. Then `admin migrate-pins`, `admin write-names` and the [owners of old shares](#owners-of-old-shares), for what the website stored since step 17 | A question on the site logs `POST /v2/search/resolve`. A download, a share and the graph explorer work. The commands end as in step 12 | An edit back to kept |
-| 20 | The same day: deploy the v2 docs corpus and set `v1_route_notices` for all six groups in `infra/<env>/website/env.auto.tfvars`. In production only, once: publish the libraries and the notice | A call to `/api/v1` carries `Deprecation` and `Sunset`. The published library answers a question | Notices: an edit. A published library version stays published |
+| 20 | The same day: deploy the v2 docs corpus and set the same `v1_route_notices` for all six groups in `infra/<env>/website/env.auto.tfvars` and `infra/<env>/apis/env.auto.tfvars`. In production only, once: publish the libraries and the notice | A call to `/api/v1` carries `Deprecation` and `Sunset`, and `GET /v2` lists the same dates under `deprecations`. The published library answers a question | Notices: an edit. A published library version stays published |
 
 The two edits of steps 15 and 19, written out:
 
@@ -281,7 +281,7 @@ The way back moves the readers and leaves the API and its data where they are. I
 
 | # | Step | Proof |
 | --- | --- | --- |
-| 21 | Website settings from on to kept. This alone takes v2 search, downloads and new pages off the site. Clear or move `sunset_at` in `v1_route_notices` if the date can no longer hold | A question on the site logs `POST /api/search/resolve` on the API |
+| 21 | Website settings from on to kept. This alone takes v2 search, downloads and new pages off the site. Clear or move `sunset_at` in `v1_route_notices` of both roots if the date can no longer hold | A question on the site logs `POST /api/search/resolve` on the API |
 | 22 | If the assistant is at fault too: freeze `ai`'s released branch and disable its deploy workflow, close the assistant, restore its conversations, drop the triggers, serve the previous image by digest, reopen (`ai` `deploy/README.md`, "Rolling back from `/v2`"). Leave `harness_v2` on: the previous image ignores it, and a return needs it. Set `conversation_erase_enabled` to `false` | The job reports each conversation restored or already written to. A chart is made and opens |
 | 23 | Keep the API's image and every setting. Freeze pushes to the website's released branch, since the next one deploys over this state | Component pages, `/v/` links and account deletion work |
 

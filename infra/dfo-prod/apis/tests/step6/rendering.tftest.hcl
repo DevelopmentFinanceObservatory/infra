@@ -226,3 +226,31 @@ run "refuse_memory_above_the_vcpu_bound" {
 
   expect_failures = [var.apis_memory]
 }
+
+run "route_notices" {
+  command = plan
+
+  variables {
+    v1_route_notices = {
+      graph  = { deprecated_at = "2026-12-01T00:00:00Z" }
+      search = { deprecated_at = "2026-12-01T00:00:00Z", sunset_at = "2027-03-01T00:00:00Z" }
+    }
+  }
+
+  assert {
+    condition     = local.v1_notices_env.V1_ROUTE_NOTICES == "{\"graph\":{\"deprecated_at\":\"2026-12-01T00:00:00Z\"},\"search\":{\"deprecated_at\":\"2026-12-01T00:00:00Z\",\"sunset_at\":\"2027-03-01T00:00:00Z\"}}"
+    error_message = "The API must receive each notice, with sunset_at only where one is set."
+  }
+}
+
+run "refuse_sunset_before_deprecation" {
+  command = plan
+
+  variables {
+    v1_route_notices = {
+      search = { deprecated_at = "2027-03-01T00:00:00Z", sunset_at = "2026-12-01T00:00:00Z" }
+    }
+  }
+
+  expect_failures = [var.v1_route_notices]
+}
