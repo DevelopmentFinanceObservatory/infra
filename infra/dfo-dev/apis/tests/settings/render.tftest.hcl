@@ -11,6 +11,11 @@ mock_provider "google" {
 }
 mock_provider "time" {}
 
+# Read from env.auto.tfvars.
+variable "v2_settings" {
+  type = map(string)
+}
+
 override_data {
   target = data.google_service_account.apis_deployer
   values = {
@@ -51,14 +56,6 @@ run "render" {
     error_message = "Only the nightly eval on dev may hold the records grant, and the eval reader may hold none."
   }
 
-  assert {
-    condition = (
-      contains(keys(google_cloud_scheduler_job.datasets_maintenance), "recover") &&
-      contains(keys(google_cloud_scheduler_job.datasets_maintenance), "reconcile-slot-holds")
-    )
-    error_message = "Dev must plan the recover and reconcile-slot-holds triggers."
-  }
-
   # The service's environment merges this local whole (main.tf); the worker and
   # the maintenance Job render it through their own env blocks.
   assert {
@@ -70,5 +67,25 @@ run "render" {
       ] : [for name, value in var.v2_settings : lookup(envs, name, null) == value]
     ]))
     error_message = "Every v2 setting must reach the API service, the datasets worker and the maintenance Job with its value."
+  }
+}
+
+# The edit README.md, "Order of the account switch", makes once every caller
+# sends its account's token.
+run "account_switch" {
+  command = plan
+
+  variables {
+    datasets_recover_schedule_enabled              = true
+    datasets_reconcile_slot_holds_schedule_enabled = true
+    v2_settings                                    = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
+  }
+
+  assert {
+    condition = (
+      contains(keys(google_cloud_scheduler_job.datasets_maintenance), "recover") &&
+      contains(keys(google_cloud_scheduler_job.datasets_maintenance), "reconcile-slot-holds")
+    )
+    error_message = "The switch must plan the recover and reconcile-slot-holds triggers."
   }
 }

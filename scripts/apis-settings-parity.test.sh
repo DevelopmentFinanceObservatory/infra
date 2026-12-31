@@ -9,8 +9,8 @@
 # Off values, with no terraform needed: each environment's env.auto.tfvars
 # sets every key to its value in OFF below, the value the application reads
 # when the variable is unset, with DATASETS_PRINCIPAL_SOURCE on "account" or
-# not, or, in a root with a v2-on.tfvars, to one of the states a turn-on passes
-# through on the way to that file's map. The state must
+# not, or, in dfo-prod and dfo-dev, to one of the states a turn-on passes
+# through on the way to the map of dfo-prod/apis/v2-on.tfvars. The state must
 # follow from the one at the revision before the edit, so no edit skips a step.
 # OFF is this repository's record of those defaults, and the container check
 # below makes each tfvars value the one every container renders.
@@ -116,9 +116,9 @@ off_values() {
     awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 }
         inside { gsub(/"/, "", $3); print $1 "=" $3 }' "$1" | sort
 }
-# Any root may hold one of two states with v2 off, and a root with a
-# v2-on.tfvars turns v2 on in steps through three more. Each is made from OFF or
-# from v2-on.tfvars here, so no copy can fall behind:
+# Any root may hold one of two states with v2 off, and dfo-prod and dfo-dev turn
+# v2 on in steps through three more, to the one map in dfo-prod's v2-on.tfvars.
+# Each is made from OFF or from that file here, so no copy can fall behind:
 #   off      every setting off
 #   accounts every setting off but DATASETS_PRINCIPAL_SOURCE, which is "account"
 #   mounted  v2-on.tfvars with the settings in LAST off
@@ -139,8 +139,8 @@ with_off() {
     done
     echo "$values"
 }
-# The state of a map: $1 holds its KEY=value lines, $2 those of the root's
-# v2-on.tfvars or nothing. A key the map lacks is off, as the application reads
+# The state of a map: $1 holds its KEY=value lines, $2 those of v2-on.tfvars, or
+# nothing for a root that never turns v2 on in env.auto.tfvars. A key the map lacks is off, as the application reads
 # it, so a map from before a setting existed is still off.
 state_of() {
     local mounted closed
@@ -174,17 +174,18 @@ at_base() {
     [ -z "$(git -C "$ROOT" ls-tree --name-only "$BASE" -- "$1")" ] || git -C "$ROOT" show "$BASE:$1"
 }
 # checks.yml sets V2_SETTINGS_BASE to the commit a pull request merges into. By
-# hand it is where the branch left main, the branch production applies from.
+# hand it is where the branch left main, the branch production applies from, so
+# set it to origin/dev to check an edit to dev's map.
 BASE="${V2_SETTINGS_BASE:-$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null || true)}"
+ON=infra/dfo-prod/apis/v2-on.tfvars
 roots=0
 states=
 off_failed=0
 for f in "$ROOT"/infra/dfo-*/apis/env.auto.tfvars; do
     roots=$((roots + 1))
     name="${f#"$ROOT"/}"
-    on="$(dirname "$f")/v2-on.tfvars"
     on_values=
-    [ ! -f "$on" ] || on_values="$(off_values "$on")"
+    case "$name" in infra/dfo-prod/* | infra/dfo-dev/*) on_values="$(off_values "$ROOT/$ON")" ;; esac
     values="$(off_values "$f")"
     state="$(state_of "$values" "$on_values")" || exit 1
     states="$states ${name%/apis/*}=$state"
@@ -203,7 +204,7 @@ for f in "$ROOT"/infra/dfo-*/apis/env.auto.tfvars; do
         continue
     fi
     before_values="$(at_base "$name" | off_values /dev/stdin)"
-    before_on="$(at_base "${on#"$ROOT"/}" | off_values /dev/stdin)"
+    before_on="$(at_base "$ON" | off_values /dev/stdin)"
     before="$(state_of "$before_values" "$before_on")" || exit 1
     case " $(next_states "$before") " in
         *" $state "*) ;;

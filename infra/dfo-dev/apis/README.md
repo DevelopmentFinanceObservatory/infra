@@ -26,7 +26,7 @@ The Datasets API reads its graph endpoint from `DATASETS_GRAPH_BASE_URL` and its
 
 The Graph API reads its DCP endpoint from `GRAPH_DCP_BASE_URL`, pointed at the same `dfo-dev` Data Commons service and carrying the same `/core/api` root as the two Datasets variables above, since `materialise.graph.LiveGraphReader` appends `/v2/node` and `/v2/observation` onto it the same way the Datasets clients append their own paths.
 
-`DFO_CORS_ORIGINS` is a comma-separated browser-origin allowlist applied platform-wide across every surface this service mounts, and starts empty: empty means no CORS headers are added, and a wildcard is never used. It is also the list the `/v2` POST routes check a request's `Origin` against. Dev holds no v2 turn-on set yet. The tfvars file that turns the `/v2` mounts on here sets `dfo_cors_origins` to the dev website's origin, `https://dfo-dev-website-staging-zms5lj4zhq-nn.a.run.app` (../website `website_url`), beside them.
+`DFO_CORS_ORIGINS` is a comma-separated browser-origin allowlist applied platform-wide across every surface this service mounts, set by `dfo_cors_origins`. Empty means no CORS headers are added outside the public paths, and a wildcard is never used. It is also the list the `/v2` POST routes check a request's `Origin` against. Dev lists its website's origin, `https://dfo-dev-website-staging-zms5lj4zhq-nn.a.run.app` (../website `website_url`), so scripts on that site can read this API's responses.
 
 ## Ownership split with the `dfo-apis` repo
 
@@ -102,7 +102,7 @@ Cloud Run IAM is the service's only identity boundary. Each `roles/run.invoker` 
 
 A caller authenticates with a Google ID token minted as one of those identities, with the service URL it calls as the audience (origin only, no path), sent as `X-Serverless-Authorization: Bearer <token>`. Cloud Run checks that header in preference to `Authorization` and strips the signature before the container sees it, so it never collides with the `Authorization` header the website proxy passes through or the ai bearer. Cloud Run refuses a request without a valid token from a granted identity.
 
-Publish, pin and the refresh routes also check the caller. While `DATASETS_PRINCIPAL_SOURCE` is `account`, as it is here, they read the account from a second copy of the ID token in `x-dfo-service-token` ("Workload grants" below). While it is `secret` they compare an `x-dfo-principal` value (the three principal sections below). A direct caller needs that proof as well. Public users keep anonymous dataset creation through the website's `/api/v1/datasets` proxy, which the edge rate-limits in prod. `DFO_CORS_ORIGINS` applies platform-wide, so an origin allowlisted for Search also reaches the write doors.
+Publish, pin and the refresh routes also check the caller. While `DATASETS_PRINCIPAL_SOURCE` is `secret`, as it is here, they compare an `x-dfo-principal` value (the three principal sections below). While it is `account` they read the account from a second copy of the ID token in `x-dfo-service-token` ("Workload grants" below). A direct caller needs that proof as well. Public users keep anonymous dataset creation through the website's `/api/v1/datasets` proxy, which the edge rate-limits in prod. `DFO_CORS_ORIGINS` applies platform-wide, so an origin allowlisted for Search also reaches the write doors.
 
 The Data Commons service is a second service callers reach. `dcp_access.tf` grants `roles/run.invoker` on it to the apis runtime account, the datasets worker, the origin catalogue, graph release and search catalogue jobs, and the Data Commons workshop backend ("Data Commons workshop backend" below). In dfo-dev, `eval_reader.tf` grants it to `dfo-dev-apis-eval-reader` and `eval_nightly.tf` to `dfo-dev-apis-eval-nightly`. Neither environment's DC service grants `allUsers`, so a caller without one of these grants gets 403.
 
@@ -389,7 +389,7 @@ The pool id and the apis repository's id reach this stack as `github_wif_pool_id
 
 The account holds `roles/storage.objectViewer` on the origin catalogue and graph release buckets, `roles/run.invoker` on `dfo-dev-apis` and on the Data Commons service, and `roles/iam.serviceAccountOpenIdTokenCreator` on itself, and no project role. Its WIF binding matches `attribute.repo_workflow_ref`, which requires the apis repository's id and `.github/workflows/eval-nightly.yml` on `refs/heads/dev`, as the run writer's does in `eval_runs.tf`. A nightly dispatched from another branch cannot mint it. Writing run records stays with that writer.
 
-The nightly holds the grant once its workflow authenticates as this account, whose address is the `apis_eval_nightly_service_account_email` output. A run that authenticates as the eval reader gets no member record.
+The workflow authenticates as the account that the apis repository's secret `EVAL_NIGHTLY_WIF_SA` names. Set it to the `apis_eval_nightly_service_account_email` output. A run that authenticates as the eval reader gets no member record. The nightly also needs the `/v2` datasets routes, which hold the member reader, so "Order of the account switch" below puts it last.
 
 ## Search query parser
 
@@ -490,16 +490,33 @@ The sdk end-to-end workflow, the eval reader and the deployer send no secret and
 
 ### Order of the account switch
 
-This environment's `env.auto.tfvars` turns `account` and the `recover` and `reconcile-slot-holds` schedules on, so apply it in this order:
+A merge to `dev` applies this stack, so `env.auto.tfvars` holds `secret` with the `recover` and `reconcile-slot-holds` schedules off, and the switch is a second edit:
 
-1. Finish the share migration, or accept that its Job cannot run while `account` is on.
-2. Deploy the dfo-apis image that serves `/api` and `/v2` together. An older image's `datasets-maintenance` has neither task, so with the schedules on it fails a run every five minutes and one a day.
-3. Deploy the website and ai releases that send `x-dfo-service-token`.
-4. Apply this stack. In the request logs, check that `principal_grants` names the grants above for the website and ai accounts, and that a token of another account gets a 403.
-5. Point the nightly eval at `dfo-dev-apis-eval-nightly` ("Search eval nightly" above).
-6. Deploy the dfo-apis image that serves `/v2` alone. It does not start without the audience and a granted account.
+1. Merge the audience and the accounts. In secret mode the audience only adds the account each token names to the request logs, and an API image that does not read it ignores it.
+2. Finish the share migration, or accept that its Job cannot run while `account` is on.
+3. Deploy the dfo-apis image that serves `/api` and `/v2` together, and the website and ai releases that send `x-dfo-service-token`.
+4. In the request logs, check each caller's lines. `principal_grants` holds the grant of the one secret the request sent, and `principal_account_grants` holds every grant its account has. The second must contain the first and match the account's row in the table above, and another account must show none. `records` shows only on the `/internal/datasets/records/` routes.
+5. In an edit of its own, set `DATASETS_PRINCIPAL_SOURCE` to `"account"`, `datasets_recover_schedule_enabled` to `true` and `datasets_reconcile_slot_holds_schedule_enabled` to `true`. The schedules wait for the image of step 3, because an older image's `datasets-maintenance` has neither task and would fail a run every five minutes and one a day. After the apply, `principal_grants` names the account's grants, and a token of another account gets a 403.
+6. Turn `/v2` on in the two edits that "Step 6 component rollout" in `infra/dfo-prod/apis/README.md` describes, with this environment's own token keys version, takedown image and operators. The map is the one in `infra/dfo-prod/apis/v2-on.tfvars`.
+7. Deploy the dfo-apis image that serves `/v2` alone, once everything in "Before the image that serves `/v2` alone" below is true.
+8. Set `EVAL_NIGHTLY_WIF_SA` in the apis repository, before the first nightly run that reads it, and dispatch `eval-nightly.yml` on `dev`. Without the datasets routes the run stops before its first question.
 
-To undo step 4 while the image of step 2 serves, set `DATASETS_PRINCIPAL_SOURCE` to `"secret"` and apply.
+To undo step 5 while the image of step 3 serves and component writes are off, set `DATASETS_PRINCIPAL_SOURCE` to `"secret"` and apply. `scripts/apis-settings-parity.test.sh` accepts the maps of steps 5 and 6 here, in the states production's README lists. By hand, run it with `V2_SETTINGS_BASE=origin/dev`, since it otherwise compares with `main`.
+
+### Before the image that serves `/v2` alone
+
+dfo-apis's `deploy/README.md`, "What each environment needs before this build runs", holds the full list with the command for each check. All of it must be true in dev and in production before that image is deployed there. This repository sets these:
+
+- `datasets_service_token_audience`, the accounts in the table above, and the three `DFO_*_SURFACE` settings, which are on by default. The image does not start without the audience and a granted account.
+- `token_verify_keys_version`, the published version of the environment's token keys. Without it the component routes refuse every visitor token.
+- `datasets_recover_schedule_enabled` and `datasets_reconcile_slot_holds_schedule_enabled`, both `true`.
+- Component takedown: `DFO_TAKEDOWN_COMPONENTS` `"true"`, `datasets_takedown_image` and `datasets_takedown_operators`, and in production `datasets_edge_purge_token_version` and `datasets_edge_purge_zone_id`.
+- `dfo_cors_origins`, with the website's origin on it.
+- `DFO_V2_LIVE_SLOT_PASS` `"true"`, followed by a `reconcile-slot-holds` run that exits 0.
+- `datasets_backfill_reads_ai_frames` `true` before `admin backfill-cited-frames`. The backfill and then `admin cited-frames-gate` must exit 0 before the deploy, and both again after it. Then set it back to `false`.
+- The `render-ahead` and `sweep-export-claims` schedules removed, which pull request #395 of this repository does. The image has neither task. Run `sweep-export-claims` once more on the image that serves, then apply the removal.
+
+The list also needs an assistant release without `probe_readers`, a `repair-definition-rows` dry run that reads 0 and 0, and the migration `1009_component_intent_fill.sql`. Keep `v2_settings` as it is for as long as a rollback to an image that reads it is possible.
 
 ## Step 6 component rollout
 
