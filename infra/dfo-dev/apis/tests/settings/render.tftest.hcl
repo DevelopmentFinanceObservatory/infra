@@ -44,4 +44,13 @@ run "render" {
     ]))
     error_message = "Every v2 setting must reach the API service, the datasets worker and the maintenance Job with its value."
   }
+
+  # recover names the spend row of a deleted account by a digest under this key.
+  assert {
+    condition = one([
+      for env in google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].env :
+      env.value_source[0].secret_key_ref[0].secret if env.name == "DFO_CALLER_HMAC_KEY"
+    ]) == google_secret_manager_secret.caller_hmac_key.secret_id
+    error_message = "The maintenance Job must read the caller key that the API service reads."
+  }
 }

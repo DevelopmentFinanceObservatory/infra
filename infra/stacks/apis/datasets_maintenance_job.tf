@@ -114,6 +114,19 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
           value = google_sql_user.datasets_runtime.name
         }
 
+        # recover finishes the deletion of an account, whose model spend row is
+        # named by a digest under this key. The same pinned version as the apis
+        # service (main.tf), whose runtime identity already reads the secret.
+        env {
+          name = "DFO_CALLER_HMAC_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.caller_hmac_key.secret_id
+              version = google_secret_manager_secret_version.caller_hmac_key.version
+            }
+          }
+        }
+
         # The worker queue recover dispatches v2 jobs onto, with the values
         # the apis service reads (main.tf). The runtime identity already
         # holds cloudtasks.enqueuer on the queue and actAs on the invoker

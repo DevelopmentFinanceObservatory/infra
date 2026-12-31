@@ -184,7 +184,7 @@ Readers, rotation and the `latest` mounts in `ai` and `website` work as for the 
 
 ## Caller HMAC key
 
-`caller_hmac_key.tf` generates the key that names a client by a keyed digest of its address, stores it as `dfo-dev-caller-hmac-key`, and mounts it on this service as `DFO_CALLER_HMAC_KEY`, pinned to its version. The website mounts the same secret as `CALLER_HMAC_KEY` and sends the digest as `x-dfo-caller`, so this service and the website name a client by one digest. The digest is the `ip:` caller in the combined MCP server's request log lines, the frame `writer` data-mcp and analysis-mcp record, and the key of each per-caller allowance here. This stack owns the key because it applies before `website`.
+`caller_hmac_key.tf` generates the key that names a client by a keyed digest of its address, stores it as `dfo-dev-caller-hmac-key`, and mounts it on this service and on the `datasets-maintenance` Job as `DFO_CALLER_HMAC_KEY`, pinned to its version. The website mounts the same secret as `CALLER_HMAC_KEY` and sends the digest as `x-dfo-caller`, so this service and the website name a client by one digest. The digest is the `ip:` caller in the combined MCP server's request log lines, the frame `writer` data-mcp and analysis-mcp record, and the key of each per-caller allowance here. This stack owns the key because it applies before `website`.
 
 The key moved here from the `website` stack, whose `dfo-dev-website-staging-caller-hmac-key` that move destroyed. The new key is a fresh value, so every visitor's `ip:` caller id changed once on that apply, and allowance rows keyed by the old digest stopped matching anyone.
 
