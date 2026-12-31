@@ -1,12 +1,13 @@
 # Plans the root with mocked providers so scripts/apis-settings-parity.test.sh
 # can compare the v2 settings of every container in the plan, and checks that
-# the API service, worker and maintenance Job carry each setting.
+# the API service, worker and maintenance Job carry each setting. The mocked
+# secret names a takedown operator, which a plan with takedowns on needs.
 mock_provider "google" {
   mock_data "google_project" {
     defaults = { number = "533754688761" }
   }
   mock_data "google_secret_manager_secret_version" {
-    defaults = { secret_data = "{\"invokers\":{}}" }
+    defaults = { secret_data = "{\"invokers\":{},\"takedown_operators\":{\"operators\":\"group:operators@example.invalid\"}}" }
   }
 }
 mock_provider "time" {}

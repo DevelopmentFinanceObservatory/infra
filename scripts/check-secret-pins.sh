@@ -45,7 +45,9 @@ shift 2
 command -v gcloud >/dev/null || { echo "::error::gcloud not found." >&2; exit 1; }
 
 # The JSON goes to a file first, as in check-destroys.sh.
-terraform show -json "$plan" >"$plan.pins.json"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+terraform show -json "$plan" >"$work/plan.json"
 
 # One line per pinned mount: project, secret, version, resource address, env
 # name.
@@ -66,7 +68,7 @@ pins="$(jq -r --arg project "$default_project" '
   | select(.version | test("^[0-9]+$"))
   | [$proj, .secret, .version, $addr, $name]
   | @tsv
-' "$plan.pins.json" | sort -u)"
+' "$work/plan.json" | sort -u)"
 
 # Secrets whose first version this plan may write, as project<TAB>secret_id:
 # each secret the plan creates, and each secret in state that the plan
@@ -86,7 +88,7 @@ created="$(jq -r --arg project "$default_project" '
       empty
     end
   | @tsv
-' "$plan.pins.json")"
+' "$work/plan.json")"
 
 bad=0
 for required in "$@"; do

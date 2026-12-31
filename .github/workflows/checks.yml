@@ -107,6 +107,7 @@ jobs:
         env:
           TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
           V2_SETTINGS_BASE: HEAD^1
+          V2_SETTINGS_BRANCH: ${{ github.base_ref }}
         run: |
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
           scripts/run-tests.sh

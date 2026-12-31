@@ -180,6 +180,12 @@ jobs:
           PROJECT: ${{ steps.auth.outputs.project_id }}
         run: '"$GITHUB_WORKSPACE/scripts/check-secret-pins.sh" tfplan "$PROJECT" API_KEY_TAG_SECRETS ADMIN_EMAILS'
 
+      # See plan.yml's "Settings the running image reads".
+      - name: Check settings the running image reads
+        id: live
+        if: steps.plan.outcome == 'success'
+        run: '"$GITHUB_WORKSPACE/scripts/check-live-settings.sh" tfplan'
+
       # Apply the exact plan the guard inspected (not a fresh re-plan), so what
       # ran through the destroy check is what gets applied.
       - name: terraform apply
@@ -199,6 +205,7 @@ jobs:
           PLAN_OUTCOME: ${{ steps.plan.outcome }}
           GUARD_OUTCOME: ${{ steps.guard.outcome }}
           PINS_OUTCOME: ${{ steps.pins.outcome }}
+          LIVE_OUTCOME: ${{ steps.live.outcome }}
           APPLY_OUTCOME: ${{ steps.apply.outcome }}
         with:
           script: |
