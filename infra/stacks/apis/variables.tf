@@ -99,6 +99,22 @@ variable "dfo_cors_origins" {
   default     = ""
 }
 
+# What /v2 may spend on search models in one UTC day, for all callers together.
+# dfo-apis keeps 40% of it for callers who are not signed in, of which a sixth
+# may go in one clock hour (SpendSettings in its v2/limits/prices.py). Once a
+# share is spent, new questions of its callers answer 503 until the window
+# ends. Version 1 search has no ceiling. The default is dfo-apis's own.
+variable "model_spend_ceiling_usd" {
+  description = "Most US dollars /v2 may spend on search models in one UTC day."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.model_spend_ceiling_usd >= 0
+    error_message = "model_spend_ceiling_usd must be 0 or more. At 0, /v2 answers no new question."
+  }
+}
+
 # Two variables for one value. The graph and SDMX endpoints are separate
 # fields on the app's settings, so each can point at its own deployment.
 variable "datasets_graph_base_url" {

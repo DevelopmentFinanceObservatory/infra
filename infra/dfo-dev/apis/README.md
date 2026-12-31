@@ -320,6 +320,12 @@ The graph release stale, not-running, no-progress and serving policies and the t
 
 In `search_alert.tf`, two log metrics on `dfo-dev-apis` feed one alert policy, `Search failing on the apis service`, that fires on either. The first metric counts the lines the service writes at `ERROR` with `event` set to `search_engine_infra_error`, one for every engine infrastructure failure on the streaming resolve or a JSON route, such as Gemini rejecting the key or the graph answering 500. The second counts 5xx answers on `/api/search/resolve` in Cloud Run's request log, which also covers crashes and front-end timeouts the engine never logs. A revision with a key Gemini rejects starts, takes traffic and answers 503 to every search, so these metrics are the only alert for it. Each condition sums its metric across revisions over a rolling 5 minutes and opens at three or more. Over the 14 days to 2026-10-24 prod logged one or two failures in a 5-minute window 17 times outside outages, and three or more only during outages, so the policy stays quiet for a lone failure and opens within 5 minutes of the first three failed searches. The documentation on the policy tells the responder to read the service's errors and compare the Gemini key version the failing revision started on with the previous one. The policy auto-closes after an hour.
 
+## Alerts on `/v2`
+
+`v2_alerts.tf` has four policies: `Questions on /v2 refused for model spend`, `/v2 failing outside search`, `Charts refused on /v2` and `Datasets maintenance failed`. The documentation on each says what to read. The thresholds are guesses, since no environment has served `/v2` to the public yet: set them again after its first week.
+
+`model_spend_ceiling_usd` is the most `/v2` may spend on search models in a UTC day, $10 unless `env.auto.tfvars` sets another value.
+
 ## Withheld figures alerts
 
 A search answer shows no figure from a withdrawn dataset. `search_alert.tf` has a log metric and an alert policy for each of the two ways this can go wrong. Both count lines the service writes at `ERROR` with `event` set to the name below, and one line opens the incident.
