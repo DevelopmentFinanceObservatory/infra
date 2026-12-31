@@ -1,25 +1,13 @@
-# The live-refresh principal is the shared bearer value that gates the routes a
-# live Studio share calls each time it opens. On the dfo-apis side that is the
-# dataset frame refresh route (`POST /api/datasets/frames/refresh`) and the
-# Presentation render routes (`POST
-# /api/presentation/components/{component_id}/revisions/{revision}/render` and
-# its `/render/data` export), which compare the `x-dfo-principal` header
-# against it. On the dfo-ai side it gates `POST /api/studio/refresh`, which
-# takes it as `Authorization: Bearer <value>`. The website holds the value and
-# sends it server-side on both calls. Unset or empty, every one of those
-# routes refuses, and the website offers no Live Data option on a share.
-# It is a separate value from `datasets_first_party_principal.tf`'s and
-# `datasets_pin_principal.tf`'s, and from the ai stack's `STUDIO_API_TOKEN`.
-# The refresh routes rebuild frames and render cards on a caller's behalf and
-# publish or pin nothing, a narrower grant than either door, and the
-# allowlists have to be free to rotate independently.
-# While var.allow_unauthenticated is true, any caller reaches the apis
-# service, so a caller who learns this value reaches the refresh routes. With
-# it false, only identities holding an invoker grant reach the service and
-# this value is a second check behind Cloud Run IAM.
-# This stack applies before `ai` and `website`, which `apply.yml` does by
-# listing it as a producer stack. Both read the secret by id, and a revision
-# that mounts a secret that does not exist yet fails to start.
+# The live-refresh principal is the bearer value that gates dfo-ai's
+# `POST /api/studio/refresh`, which takes it as `Authorization: Bearer <value>`.
+# The ai service mounts it and does not start without it. The API admits
+# first-party callers by their service account (principal_accounts.tf) and does
+# not mount this secret.
+# It is a separate value from `datasets_first_party_principal.tf`'s and from the
+# ai stack's `STUDIO_API_TOKEN`, so each rotates independently.
+# This stack applies before `ai`, which `apply.yml` does by listing it as a
+# producer stack. The ai stack reads the secret by id, and a revision that
+# mounts a secret that does not exist yet fails to start.
 
 locals {
   # Single counter for the write-only pair below. The ephemeral value
@@ -50,18 +38,13 @@ resource "google_secret_manager_secret_version" "live_refresh_principal" {
 
   lifecycle {
     # A counter bump replaces this resource, and the replacement must exist
-    # before the old version is destroyed so this stack's own pinned
-    # reference never points at nothing.
+    # before the old version is destroyed, so `latest` always resolves.
     create_before_destroy = true
   }
 }
 
-# Humans who need to read the value directly (to call a refresh route from a
-# laptop against deployed dev, or to configure a local `.env` that points at
-# deployed dev) read it from Secret Manager, and each grant is scoped to this
-# one secret. Empty by default, because this stack mounts it directly (in
-# main.tf) and the `ai` and `website` stacks' services carry it through their
-# own `secret_env_vars` grants, so no human needs read access until one does.
+# People who call the route from a laptop, or set the value in a local `.env`,
+# read it from Secret Manager, and each grant is scoped to this one secret.
 resource "google_secret_manager_secret_iam_member" "live_refresh_principal_readers" {
   for_each  = toset(var.live_refresh_principal_readers)
   secret_id = google_secret_manager_secret.live_refresh_principal.secret_id

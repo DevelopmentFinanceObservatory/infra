@@ -137,7 +137,7 @@ resource "google_cloud_run_v2_job" "datasets_reference_gate" {
         command = ["datasets-maintenance"]
         args    = ["reference-gate"]
 
-        # Every v2 setting and the principal group, identical to the API service's.
+        # The /v2 settings and the first-party accounts, identical to the API service's.
         dynamic "env" {
           for_each = local.v2_container_env
           content {

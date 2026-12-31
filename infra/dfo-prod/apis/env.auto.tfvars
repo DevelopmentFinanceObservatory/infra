@@ -102,47 +102,30 @@ datasets_analysis_refuse_unmigrated_recipes = true
 # generation.
 datasets_reference_gate_accepts_uri = "gs://prod-fin-observatory-datasets-pinned/reference-gate/accepts-20261204T130834Z.txt#1796389717747232"
 
-# Every v2 setting this stack renders for the API, all off. Step 6 starts with legacy readers
-# and module admission. Compare the workload audience in secret mode before
-# any authority change.
-v2_settings = {
-  DFO_V2_MOUNT_SERVICE      = "false"
-  DFO_V2_MOUNT_DATASETS     = "false"
-  DFO_V2_MOUNT_JOBS         = "false"
-  DFO_V2_MOUNT_SEARCH       = "false"
-  DFO_V2_MOUNT_GRAPH        = "false"
-  DFO_V2_MOUNT_COMPONENTS   = "false"
-  DFO_V2_COMPONENT_WRITES   = "false"
-  DFO_V2_IDENTITY           = "false"
-  DFO_V2_KEEPING            = "false"
-  DFO_V2_DEFINITION_ROWS    = "false"
-  DFO_V2_ANSWER_MEMO        = "false"
-  DFO_V2_LIVE_SLOT_PASS     = "false"
-  DFO_V2_ANSWER_SHARES      = "false"
-  DFO_V2_DAILY_LIMIT_SCALE  = "1"
-  DFO_EMIT_V2_PATHS         = "false"
-  DFO_TAKEDOWN_COMPONENTS   = "false"
-  DFO_SEARCH_CACHE_LAYERS   = "all"
-  DFO_ADMISSION             = "modules"
-  DATASETS_PRINCIPAL_SOURCE = "secret"
-}
+# The API service's bare Cloud Run origin (../ai dfo_apis_url, ../website
+# search_api_base), the audience callers mint their Google ID token for.
+datasets_service_token_audience = "https://dfo-prod-apis-533754688761.europe-west1.run.app"
 
-# What the v2 mounts, components, visitor tokens, account authority and
-# takedown read, all off. Turning v2 on replaces these values and the map
-# above with those in v2-on.tfvars, with the owner's value for each
-# placeholder there.
-token_verify_keys_version                      = null
-datasets_service_token_audience                = null
-datasets_takedown_image                        = null
-datasets_takedown_operators                    = []
-datasets_edge_purge_token_version              = null
-datasets_edge_purge_zone_id                    = null
-datasets_recover_schedule_enabled              = false
-datasets_reconcile_slot_holds_schedule_enabled = false
+# The website's origin (../website website_url). Its pages post to /v2 through
+# its gateway, which forwards the browser's Origin, and the API refuses a /v2
+# POST from an Origin this list lacks. The same list is the CORS allow-list the
+# API answers every mounted surface with.
+dfo_cors_origins = "https://developmentfinance.org"
+
+# The owner's five values. The plan fails while one is unset (README.md,
+# "Operator inputs"): the published version of dfo-prod-token-verify-keys, the
+# digest-pinned dfo-apis image with the takedown commands, the people or groups
+# who run takedowns, the published version of
+# dfo-prod-cloudflare-datasets-purge, and the zone ID.
+token_verify_keys_version         = null
+datasets_takedown_image           = null
+datasets_takedown_operators       = []
+datasets_edge_purge_token_version = null
+datasets_edge_purge_zone_id       = null
 
 # The search query parser (parser_service.tf). With model alone it declares the
 # image's repository. An edit of its own adds the image, and with it the
-# service, before v2 is turned on (README.md, "Search query parser").
+# service (README.md, "Search query parser").
 parser_service = {
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }

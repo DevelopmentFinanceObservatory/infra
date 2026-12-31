@@ -63,26 +63,20 @@ run "private_service_without_extras" {
 
   assert {
     condition = (
-      data.google_secret_manager_secret.token_signing_key[0].secret_id == "dfo-v2-token-signing-key" &&
-      local.token_signing_secret.DFO_TOKEN_SIGNING_KEY.secret_id == data.google_secret_manager_secret.token_signing_key[0].secret_id &&
+      data.google_secret_manager_secret.token_signing_key.secret_id == "dfo-v2-token-signing-key" &&
+      local.token_signing_secret.DFO_TOKEN_SIGNING_KEY.secret_id == data.google_secret_manager_secret.token_signing_key.secret_id &&
       local.token_signing_secret.DFO_TOKEN_SIGNING_KEY.version == "3"
     )
     error_message = "The website mounts the signing key the API root creates, at the pinned version."
   }
-
-  # The switch set follows the API overlay's mounts (env.auto.tfvars).
-  assert {
-    condition     = alltrue(values(var.website_v2))
-    error_message = "v2 turns on every website switch."
-  }
 }
 
-run "refuse_visitor_tokens_without_key_version" {
+run "refuse_missing_signing_key_version" {
   command = plan
 
   variables {
     token_signing_key_version = null
   }
 
-  expect_failures = [var.website_v2]
+  expect_failures = [var.token_signing_key_version]
 }

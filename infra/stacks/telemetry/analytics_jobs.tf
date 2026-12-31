@@ -285,8 +285,8 @@ locals {
       }
     }
     # VERIFY_PRINCIPAL is the apis stack's verify principal
-    # (verify_principal.tf), which opens the share sample and the analysis
-    # verify routes alone. EXPORT_ID_HMAC_KEY is the website stack's event
+    # (verify_principal.tf). The API admits the Job by its service account's
+    # verify grant instead. EXPORT_ID_HMAC_KEY is the website stack's event
     # export key (event_export.tf), so the Job's share_digest equals the
     # export's digest of the same shareId.
     replay = {

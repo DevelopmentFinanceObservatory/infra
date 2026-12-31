@@ -132,38 +132,6 @@ module "apis_service" {
     # invalid key fails the revision immediately rather than on first request.
     GEMINI_API_KEY = { secret_id = data.google_secret_manager_secret.gemini.secret_id }
 
-    # Authenticates the publish door only (datasets_api.doors.publish) — see
-    # datasets_pin_principal.tf for the pin door's own value below.
-    DATASETS_FIRST_PARTY_PRINCIPAL = {
-      secret_id = google_secret_manager_secret.datasets_first_party_principal.secret_id
-      # Pinned rather than latest so warm and new instances can never
-      # disagree during a rotation; the pin moves with the version resource,
-      # rolling the service in the same apply.
-      version = google_secret_manager_secret_version.datasets_first_party_principal.version
-    }
-
-    # Authenticates the pin door only (datasets_api.doors.pin), a separate
-    # value from DATASETS_FIRST_PARTY_PRINCIPAL above — see
-    # datasets_pin_principal.tf.
-    DATASETS_PIN_FIRST_PARTY_PRINCIPAL = {
-      secret_id = google_secret_manager_secret.datasets_pin_principal.secret_id
-      # Pinned rather than latest so warm and new instances can never
-      # disagree during a rotation; the pin moves with the version resource,
-      # rolling the service in the same apply.
-      version = google_secret_manager_secret_version.datasets_pin_principal.version
-    }
-
-    # Authenticates the frame refresh and Presentation render routes a live
-    # Studio share calls, a separate value from both datasets principals
-    # above. See live_refresh_principal.tf.
-    LIVE_REFRESH_PRINCIPAL = {
-      secret_id = google_secret_manager_secret.live_refresh_principal.secret_id
-      # Pinned so warm and new instances never disagree during a rotation.
-      # The pin moves with the version resource, rolling the service in the
-      # same apply.
-      version = google_secret_manager_secret_version.live_refresh_principal.version
-    }
-
     # Lets dfo-apis trust the x-dfo-caller header the website and dfo-ai send
     # beside it. See caller_principal.tf.
     DFO_CALLER_PRINCIPAL = {
@@ -195,31 +163,12 @@ module "apis_service" {
       version = google_secret_manager_secret_version.search_query_hmac_key.version
     }
 
-    # Authenticates the share import route the website's share migration Job
-    # calls. See share_import_principal.tf.
-    PRESENTATION_SHARE_IMPORT_PRINCIPAL = {
-      secret_id = google_secret_manager_secret.share_import_principal.secret_id
-      # Pinned so warm and new instances never disagree during a rotation.
-      # The pin moves with the version resource, rolling the service in the
-      # same apply.
-      version = google_secret_manager_secret_version.share_import_principal.version
-    }
-
-    # Authenticates the analysis verify route and the Presentation share
-    # sample the telemetry stack's replay Job calls. See verify_principal.tf.
-    VERIFY_PRINCIPAL = {
-      secret_id = google_secret_manager_secret.verify_principal.secret_id
-      # Pinned so warm and new instances never disagree during a rotation.
-      # The pin moves with the version resource, rolling the service in the
-      # same apply.
-      version = google_secret_manager_secret_version.verify_principal.version
-    }
     }, {
     # Mounted only when search_binder sends calls to Jev, so a gemini
     # environment needs no TypeSafe secret.
     for name, secret_id in { TYPESAFE_API_KEY = one(data.google_secret_manager_secret.typesafe[*].secret_id) } :
     name => { secret_id = secret_id } if var.search_binder != "gemini"
-  }, local.records_principal_secret_env)
+  })
 
   env_vars = merge({
     # The project Cloud Logging's trace field names. dfo-apis writes JSON log
@@ -341,8 +290,7 @@ module "apis_service" {
     },
     local.datasets_runtime_env,
     local.token_verify_env,
-    # Every v2 setting, on or off, as each environment's tfvars lists it, and
-    # the principal group.
+    # The /v2 settings and the first-party accounts (component_rollout.tf).
     local.v2_container_env,
     # graph_release.tf's bucket, once var.graph_release_serving is true. The
     # service loads the release the pointer names at startup and refuses to

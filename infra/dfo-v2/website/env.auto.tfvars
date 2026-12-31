@@ -13,8 +13,6 @@ studio_api_base                   = "https://dfo-v2-ai-950587840944.northamerica
 search_api_base                   = "https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app"
 apis_service_name                 = "dfo-v2-apis"
 website_url                       = "https://dfo-v2-website-950587840944.northamerica-northeast1.run.app"
-datasets_pin_principal_secret_id  = "dfo-v2-datasets-pin-principal"
-live_refresh_principal_secret_id  = "dfo-v2-live-refresh-principal"
 caller_principal_secret_id        = "dfo-v2-caller-principal"
 share_import_principal_secret_id  = "dfo-v2-share-import-principal"
 caller_hmac_key_secret_id         = "dfo-v2-caller-hmac-key"
@@ -37,23 +35,8 @@ api_key_tag_secrets_version              = "1"
 # The `none` placeholder, which admits nobody.
 admin_emails_version = "1"
 
-# The website's v2 switches follow the API overlay's mounts
-# (../apis/consumers.tfvars). README.md, "Website v2 switches", says what each
-# needs. The visitor token and download citation switches sign with a key, so
-# the plan fails until the operator supplies its version as
-# TF_VAR_token_signing_key_version.
-website_v2 = {
-  versions_enabled                  = true
-  search_enabled                    = true
-  studio_seed_enabled               = true
-  graph_enabled                     = true
-  components_enabled                = true
-  component_accounts_enabled        = true
-  component_share_writes_enabled    = true
-  component_share_redirects_enabled = true
-  download_citations_enabled        = true
-  visitor_tokens_enabled            = true
-}
+# The website does not start without a signing key, so the plan fails until the
+# operator supplies its version as TF_VAR_token_signing_key_version.
 
 # v2 has no sign-in, so every tester is a guest and most share one address.
 # These give one address 500 new guests and 500 Studio prompts a UTC day, where

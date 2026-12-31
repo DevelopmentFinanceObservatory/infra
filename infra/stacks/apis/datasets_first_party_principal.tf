@@ -1,13 +1,6 @@
-# The datasets first-party principal: the shared bearer value the publish
-# door compares the `x-dfo-principal` header against
-# (`datasets_api.doors.publish`). Unset, the door reads an empty allowlist
-# and refuses every caller regardless of header -- its own fail-closed
-# default. The pin door reads its own separate value, generated in
-# datasets_pin_principal.tf.
-# While var.allow_unauthenticated is true, any caller reaches the apis
-# service, so a caller who learns this value reaches publish. With it false,
-# only identities holding an invoker grant reach the service and this value is
-# a second check behind Cloud Run IAM. See "Caller authentication" in the README.
+# The datasets first-party principal: a bearer value the ai stack mounts and its
+# harness reads at start-up. The API admits first-party callers by their service
+# account (principal_accounts.tf) and does not mount this secret.
 
 locals {
   # Single counter for the write-only pair below. The ephemeral value
@@ -38,19 +31,13 @@ resource "google_secret_manager_secret_version" "datasets_first_party_principal"
 
   lifecycle {
     # A counter bump replaces this resource, and the replacement must exist
-    # before the old version is destroyed so this stack's own pinned
-    # reference never points at nothing.
+    # before the old version is destroyed, so `latest` always resolves.
     create_before_destroy = true
   }
 }
 
-# Humans who need to read the value directly -- to publish from a laptop
-# against deployed dev, or to configure a local `.env` that points at
-# deployed dev instead of a local dfo-apis -- read it from Secret Manager
-# rather than passing it around; each grant is scoped to this one secret.
-# Empty by default: the `apis` and `ai` services carry the value between
-# themselves through their own `secret_env_vars` grants (below, and in
-# `../ai/main.tf`), so no human needs read access until one does.
+# People who set the value in a local ai `.env` read it from Secret Manager, and
+# each grant is scoped to this one secret.
 resource "google_secret_manager_secret_iam_member" "datasets_first_party_principal_readers" {
   for_each  = toset(var.datasets_first_party_principal_readers)
   secret_id = google_secret_manager_secret.datasets_first_party_principal.secret_id

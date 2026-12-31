@@ -123,16 +123,6 @@ variable "studio_prompt_enabled" {
   default     = false
 }
 
-variable "datasets_pin_principal_secret_id" {
-  description = "Secret Manager id of the datasets pin principal secret. Copied from the `apis` stack's `google_secret_manager_secret.datasets_pin_principal.secret_id`. A plain value keeps this stack's plan independent of whether the `apis` stack has created the secret yet, which a `data \"google_secret_manager_secret\"` lookup would not. See README."
-  type        = string
-}
-
-variable "live_refresh_principal_secret_id" {
-  description = "Secret Manager id of the live-refresh principal secret. Copied from the `apis` stack's `google_secret_manager_secret.live_refresh_principal.secret_id`. A plain value keeps this stack's plan independent of whether the `apis` stack has created the secret yet, which a `data \"google_secret_manager_secret\"` lookup would not. See README."
-  type        = string
-}
-
 variable "caller_hmac_key_secret_id" {
   description = "Secret Manager id of the caller HMAC key secret. Copied from the `apis` stack's `google_secret_manager_secret.caller_hmac_key.secret_id`. A plain value keeps this stack's plan independent of whether the `apis` stack has created the secret yet, which a `data \"google_secret_manager_secret\"` lookup would not. See README."
   type        = string
@@ -189,36 +179,6 @@ variable "ses" {
   }
 }
 
-variable "website_v2" {
-  description = "Independent v2 website switches. Set each after its upstream routes, token and account prerequisites are ready."
-  type = object({
-    versions_enabled                  = optional(bool, false)
-    graph_enabled                     = optional(bool, false)
-    visitor_tokens_enabled            = optional(bool, false)
-    component_accounts_enabled        = optional(bool, false)
-    download_citations_enabled        = optional(bool, false)
-    components_enabled                = optional(bool, false)
-    component_share_writes_enabled    = optional(bool, false)
-    component_share_redirects_enabled = optional(bool, false)
-    search_enabled                    = optional(bool, false)
-    studio_seed_enabled               = optional(bool, false)
-  })
-  default  = {}
-  nullable = false
-
-  validation {
-    condition     = !var.website_v2.visitor_tokens_enabled || var.token_signing_key_version != null
-    error_message = "Visitor tokens require a pinned website signing key version."
-  }
-
-  # A visitor token lets an account create components, which only the
-  # component account calls remove when the account is deleted.
-  validation {
-    condition     = !var.website_v2.visitor_tokens_enabled || var.website_v2.component_accounts_enabled
-    error_message = "Visitor tokens require component accounts, so that deleting an account removes its components."
-  }
-}
-
 variable "guest_issue_daily_max" {
   description = "Number of guest subjects the website may issue each UTC day per address."
   type        = number
@@ -267,18 +227,6 @@ variable "v1_route_notices" {
       ))
     ])
     error_message = "Use known legacy groups and UTC YYYY-MM-DDTHH:MM:SSZ dates with sunset at or after deprecation."
-  }
-}
-
-variable "v1_route_retirements" {
-  description = "Legacy route groups cleared for retirement after their notices and destination checks. Empty keeps every existing route."
-  type        = set(string)
-  default     = []
-  nullable    = false
-
-  validation {
-    condition     = length(setsubtract(var.v1_route_retirements, local.v1_route_groups)) == 0
-    error_message = "Use only known legacy route groups for retirement."
   }
 }
 

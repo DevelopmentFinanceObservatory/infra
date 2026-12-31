@@ -199,7 +199,7 @@ resource "google_cloud_run_v2_job" "origin_catalogue" {
         command = local.origin_catalogue_job.command
         args    = local.origin_catalogue_job.args
 
-        # Every v2 setting and the principal group, identical to the API service's.
+        # The /v2 settings and the first-party accounts, identical to the API service's.
         dynamic "env" {
           for_each = local.v2_container_env
           content {
@@ -289,7 +289,7 @@ resource "google_cloud_run_v2_job" "origin_catalogue_candidate" {
         command = local.origin_catalogue_job.command
         args    = local.origin_catalogue_job.args
 
-        # Every v2 setting and the principal group, identical to the API service's.
+        # The /v2 settings and the first-party accounts, identical to the API service's.
         dynamic "env" {
           for_each = local.v2_container_env
           content {

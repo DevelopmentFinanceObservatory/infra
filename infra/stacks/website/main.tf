@@ -40,16 +40,7 @@ locals {
 
   v1_route_groups    = toset(["datasets", "graph", "components", "share-writes", "share-slots", "search"])
   v1_route_timestamp = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-  website_v2_env     = { for switch, enabled in var.website_v2 : "V2_${upper(switch)}" => tostring(enabled) }
-  website_share_read_env = {
-    for name in ["V2_COMPONENTS_ENABLED", "V2_VERSIONS_ENABLED"] : name => local.website_v2_env[name]
-  }
-  # The website and its Library check share the refresh grant. The API stack
-  # owns the secret, and the website service module grants this runtime access.
-  website_share_read_secret_env = {
-    LIVE_REFRESH_PRINCIPAL = { secret_id = var.live_refresh_principal_secret_id, version = "latest" }
-  }
-  website_rollout_env = merge(local.website_v2_env, {
+  website_rollout_env = {
     GUEST_ISSUE_DAILY_MAX = tostring(var.guest_issue_daily_max)
     STUDIO_GUEST_PROMPTS  = tostring(var.studio_guest_prompts)
     V1_ROUTE_NOTICES = jsonencode({
@@ -58,8 +49,7 @@ locals {
         notice.sunset_at == null ? {} : { sunset_at = notice.sunset_at },
       )
     })
-    V1_ROUTE_RETIREMENTS = jsonencode(sort(tolist(var.v1_route_retirements)))
-  })
+  }
 }
 
 resource "google_project_service" "apis" {
@@ -185,7 +175,7 @@ module "website_service" {
       # signing key during a rotation. See README.
       version = google_secret_manager_secret_version.website_better_auth_secret.version
     }
-    # Key the /mcp proxy HMACs the client IP with to form the x-dfo-caller header it sends upstream. The apis stack owns and pins the secret and mounts it as DFO_CALLER_HMAC_KEY. This mount reads latest, as for DFO_PRINCIPAL below. See README.
+    # Key the /mcp proxy HMACs the client IP with to form the x-dfo-caller header it sends upstream. The apis stack owns and pins the secret and mounts it as DFO_CALLER_HMAC_KEY. This mount reads latest, since this stack holds no version resource of its own to pin against. See README.
     CALLER_HMAC_KEY = { secret_id = var.caller_hmac_key_secret_id }
     # Bearer token the studio proxy sends to the harness. Not version-pinned.
     # See README.
@@ -200,15 +190,10 @@ module "website_service" {
     # values are added out-of-band and the newest must win. See README and
     # feedback_webhook.tf.
     FEEDBACK_SLACK_WEBHOOK_URL = { secret_id = google_secret_manager_secret.website_feedback_slack_webhook.secret_id }
-    # Bearer value the app sends as x-dfo-principal on its server-side
-    # datasets pin call. The apis stack owns and pins the secret; this
-    # mount reads latest, since this stack holds no version resource of
-    # its own to pin against. See README.
-    DFO_PRINCIPAL = { secret_id = var.datasets_pin_principal_secret_id }
     # Value the app sends as x-dfo-caller-principal on every dfo-apis call, so
     # dfo-apis trusts the x-dfo-caller beside it. Unset, neither header is sent.
     # The apis stack owns and pins the secret. This mount reads latest, as for
-    # DFO_PRINCIPAL above. See README.
+    # CALLER_HMAC_KEY above. See README.
     DFO_CALLER_PRINCIPAL = { secret_id = var.caller_principal_secret_id }
     # Comma-separated emails or bare domains whose signed-in users' events carry internal_eng: true. Not version-pinned: the list is added out-of-band and the newest must win. See internal_eng_emails.tf and README.
     INTERNAL_ENG_EMAILS = { secret_id = google_secret_manager_secret.website_internal_eng_emails.secret_id }
@@ -233,7 +218,6 @@ module "website_service" {
     local.sign_in_secret_env_vars,
     local.email_sign_in_secret_env_vars,
     local.token_signing_secret,
-    local.website_share_read_secret_env,
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.website_deployer.email}"]

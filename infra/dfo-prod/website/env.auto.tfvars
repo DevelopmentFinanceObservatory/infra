@@ -9,8 +9,6 @@ deployer_service_account          = "dfo-website-deployer@prod-fin-observatory.i
 cloudsql_login_role_id            = "dfoProdWebsiteCloudsqlLoginOnly"
 platform_postgres_instance_name   = "dfo-prod-platform-postgres"                                   # platform output instance_name
 platform_postgres_connection_name = "prod-fin-observatory:europe-west1:dfo-prod-platform-postgres" # platform output connection_name
-datasets_pin_principal_secret_id  = "dfo-prod-datasets-pin-principal"
-live_refresh_principal_secret_id  = "dfo-prod-live-refresh-principal"
 caller_principal_secret_id        = "dfo-prod-caller-principal"
 share_import_principal_secret_id  = "dfo-prod-share-import-principal"
 caller_hmac_key_secret_id         = "dfo-prod-caller-hmac-key"
@@ -88,3 +86,8 @@ admin_emails_version = "2"
 # tokens are on. An office or a university shares one address. Each guest has
 # five questions before Studio asks for a sign-in.
 guest_issue_daily_max = 50
+
+# The numeric version of dfo-prod-token-signing-key that holds the private JWK, which
+# the operator publishes. The plan fails while it is unset (README.md, "Visitor
+# token signing").
+token_signing_key_version = null

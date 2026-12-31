@@ -35,7 +35,7 @@ def grants:
    ["roles/bigquery.connectionUser", sa("origin-catalogue-job"), connection],
    ["roles/bigquery.jobUser", sa("origin-catalogue-job"), "project"]] | sort;
 
-def check_plan($memo):
+def check_plan:
   map(select(.mode == "managed") | {type, address} + .change.after)
   | check(all(.[] | select((.type | startswith("google_spanner") or startswith("google_bigquery"))
                            or .role == "roles/bigquery.jobUser"); .project == dev);
@@ -63,7 +63,7 @@ def check_plan($memo):
   # no principal, the apis deployer included, may act as it or change its Job.
   # The account's name must be known in the plan, or a grant on it would not
   # be seen.
-  | check(all(.[] | select(.address == "google_service_account.datasets_takedown[0]");
+  | check(all(.[] | select(.address == "google_service_account.datasets_takedown");
               (.name // "") | endswith("/dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com")) and
           ([.[] | select((.type | startswith("google_service_account_iam_")) and
                          ((.service_account_id // "") | contains("dfo-v2-datasets-takedown@")))] == []) and
@@ -94,7 +94,6 @@ def check_plan($memo):
     | $env["dfo-v2-datasets-worker"] as $worker
     | $env["dfo-v2-graph-release"] as $builder
     | [$env["dfo-v2-origin-catalogue"], $env["dfo-v2-origin-catalogue-candidate"]] as $catalogues
-    | check($apis.DFO_V2_ANSWER_MEMO == (if $memo then "true" else "false" end); "Wrong memo mode")
     | check(all($apis, $worker; .DFO_GRAPH_GENERATION_SERVICE == generation and
                 .GOOGLE_CLOUD_PROJECT == "v2-fin-observatory" and
                 .GRAPH_RELEASE_URI == "gs://dfo-v2-graph-release-v2-fin-observatory/" and
@@ -130,7 +129,7 @@ def check_plan($memo):
 
 # $runs names the runs whose plans to check, sorted.
 [inputs | if .type == "test_plan" and (."@testrun" as $run | $runs | index($run))
-          then ."@testrun" as $run | .test_plan.resource_changes | check_plan($run == "readonly_memo") | $run
+          then ."@testrun" as $run | .test_plan.resource_changes | check_plan | $run
           elif .type == "diagnostic" and (.diagnostic.summary != "Invalid value for variable" or
                                            (."@testrun" // "" | startswith("reject_") | not))
           then .diagnostic | debug | empty

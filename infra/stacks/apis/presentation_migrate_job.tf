@@ -76,7 +76,7 @@ resource "google_cloud_run_v2_job" "presentation_migrate" {
         command = ["python"]
         args    = ["-m", "presentation_store.migrate", "up"]
 
-        # Every v2 setting and the principal group, identical to the API service's.
+        # The /v2 settings and the first-party accounts, identical to the API service's.
         dynamic "env" {
           for_each = local.v2_container_env
           content {
