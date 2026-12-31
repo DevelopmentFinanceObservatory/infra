@@ -44,7 +44,8 @@ locals {
   harness_maintenance_job_image = coalesce(var.harness_maintenance_job_image, module.ai_service.image)
 
   # args is each Job's default argument list, the tool's non-committing mode.
-  # dfo_apis marks the tool that calls dfo-apis at DFO_APIS_URL.
+  # dfo_apis marks the tool that calls dfo-apis at DFO_APIS_URL and presents
+  # LIVE_REFRESH_PRINCIPAL, which dfo-apis asks of every import.
   harness_maintenance_jobs = {
     # --count reads every conversation read-only and locks no row. The
     # module's own no-argument mode is a dry run that writes and rolls back.
@@ -56,8 +57,8 @@ locals {
     # run rolls back ai's own rows, but the conversion inside it asks dfo-apis
     # to import and describe each version 1 dataset, and those imports stay.
     # So the dry run, like --apply, is an execution an operator passes on
-    # purpose. Either needs DFO_APIS_URL and the runtime account's run.invoker
-    # on the apis service (main.tf, ai_apis_invoker).
+    # purpose. Either needs DFO_APIS_URL, LIVE_REFRESH_PRINCIPAL and the runtime
+    # account's run.invoker on the apis service (main.tf, ai_apis_invoker).
     "price-key-rewrite" = {
       args     = ["-m", "harness.db.price_key_rewrite", "--help"]
       dfo_apis = true
@@ -147,6 +148,21 @@ resource "google_cloud_run_v2_job" "harness_maintenance" {
           content {
             name  = "DFO_APIS_URL"
             value = env.value
+          }
+        }
+
+        # The runtime account reads the secret through the service's own mount
+        # of it (main.tf).
+        dynamic "env" {
+          for_each = each.value.dfo_apis ? [var.live_refresh_principal_secret_id] : []
+          content {
+            name = "LIVE_REFRESH_PRINCIPAL"
+            value_source {
+              secret_key_ref {
+                secret  = env.value
+                version = "latest"
+              }
+            }
           }
         }
       }
