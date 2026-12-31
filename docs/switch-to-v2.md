@@ -337,6 +337,8 @@ Every pull request of the first build merges into `v2` in one batch with one dep
 
 The release pull requests from `v2` conflict with `main` in `apis`, `website` and this repository, so each is prepared and tested ahead of its step.
 
+Close [#400](https://github.com/DevelopmentFinanceObservatory/infra/pull/400) and [#319](https://github.com/DevelopmentFinanceObservatory/infra/pull/319) without merging them. [#405](https://github.com/DevelopmentFinanceObservatory/infra/pull/405) replaces the first, and creates the same nightly evaluation account as the second, which targets `main`. The second also adds the setting `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS`, which only [apis #776](https://github.com/DevelopmentFinanceObservatory/apis/pull/776) reads, an open change into `dev`: it needs another way past the cache.
+
 ## Open decisions
 
 Each belongs to the owner and holds the step beside it:
