@@ -91,7 +91,7 @@ The mount here reads `latest` rather than a pinned version, since this stack doe
 
 ## Live-refresh principal
 
-`LIVE_REFRESH_PRINCIPAL` is the bearer value `POST /api/studio/refresh` compares the `Authorization: Bearer` header against. That endpoint redraws a derived card for a live Studio share without a conversation or a model, and the website calls it. It is separate from `STUDIO_API_TOKEN`. Unset or empty, the endpoint refuses every caller.
+`LIVE_REFRESH_PRINCIPAL` is the bearer value `POST /api/studio/refresh` compares the `Authorization: Bearer` header against. That endpoint redraws a derived card for a live Studio share without a conversation or a model, and the website calls it. The service and the price key rewrite Job also send it to dfo-apis, as `x-dfo-principal`, to import version 1 datasets. It is separate from `STUDIO_API_TOKEN`. Unset or empty, the endpoint refuses every caller and no version 1 dataset is imported.
 
 The secret is created and rotated in the `apis` stack, as `dfo-dev-live-refresh-principal`. This stack reads it through `var.live_refresh_principal_secret_id`, a plain value copied from that stack's secret id, because a `data "google_secret_manager_secret"` lookup would fail this stack's plan whenever the `apis` stack had not yet created the secret. When both stacks change in one merge, `apply.yml` applies `apis` first, since it lists `apis` as a producer stack.
 
