@@ -64,7 +64,7 @@ Step 1 passes when each line below does, on the commits that will be released an
 | Load: 120 questions a minute | No refusal, and memory stays under its limit |
 | Speed | Median and 95th percentile recorded for `/api` and `/v2`. The owner accepts any that is slower on `/v2` |
 | The switch and the way back | Both rehearsed whole in the v2 environment, and timed |
-| Conversion on a fresh copy of production | Conversations: `unconverted` 0. Charts: the proof of step 2 |
+| Conversion on a fresh copy of production | Conversations: `unconverted` 0. Charts: the proof of step 2. Owners of shares: the proof in that section |
 | Way back on that copy | Each conversation converted and not written to since is restored |
 
 ## Before the first edit
@@ -110,7 +110,7 @@ Freeze merges to the released branch of `ai`, `website` and this repository from
 | 16 | Assistant settings: all three switches of `harness_v2`. The serving assistant ignores them. They must be on before the v2 image serves: without `V2_COMPONENTS_ENABLED` it marks each conversation it opens as converted, for good | The three `V2_*_ENABLED` variables are on `<env>-ai`, and Studio works as before | An edit that removes the map, while the previous image serves |
 | 17 | Release the assistant's first build ([Step 17](#step-17-release-the-assistant)). Studio and `/mcp` are closed for about 30 minutes | The gate exits 0. The new revision holds all traffic. A new chart of a signed-in user logs `POST /v2/components` 201 | Before the deploy: reopen, nothing is lost. After it: "Go back" below |
 | 18 | At once after the reopen: `admin write-names`, then convert the stored conversations and the old cards ([Step 18](#step-18-convert-what-is-stored)). Then set `datasets_backfill_reads_ai_frames` to `false` | `write-names` exits 0, no conversation is `unconverted`, and the proof of [Old cards and shares](#old-cards-and-shares) | None needed: old links keep working at each point |
-| 19 | Website settings, on: the other six switches. Then `admin migrate-pins` and `admin write-names`, for what the website pinned since step 17 | A question on the site logs `POST /v2/search/resolve`. A download, a share and the graph explorer work. Both commands end as in step 12 | An edit back to kept |
+| 19 | Website settings, on: the other six switches. Then `admin migrate-pins`, `admin write-names` and the [owners of old shares](#owners-of-old-shares), for what the website stored since step 17 | A question on the site logs `POST /v2/search/resolve`. A download, a share and the graph explorer work. The commands end as in step 12 | An edit back to kept |
 | 20 | The same day: deploy the v2 docs corpus and set `v1_route_notices` for all six groups in `infra/<env>/website/env.auto.tfvars`. In production only, once: publish the libraries and the notice | A call to `/api/v1` carries `Deprecation` and `Sunset`. The published library answers a question | Notices: an edit. A published library version stays published |
 
 The two edits of steps 15 and 19, written out:
@@ -160,7 +160,9 @@ Remove the tags after step 27.
 1. In production, save the database flags, then set `log_min_messages=fatal` and `log_min_error_statement=panic`, so that the server's log quotes no row (`apis` `deploy/README.md`, "Database errors in the logs"). Put the saved flags back after the last conversion of step 18. Apply no change to the `platform` stack between.
 1. Pause the maintenance schedules by hand before the first deploy that applies migrations 1016 and 1017, and resume them after.
 1. Deploy. If it fails before traffic moves, reset the graph release Job: `--args=-m,graph_release.job` (`apis` `deploy/README.md`, "Roll back").
+1. A migration of this release erases the titles and payloads of version 1 shares that were already taken down. That cannot be undone, so the owner approves it before the deploy. The backup before this step still holds them until step 27.
 1. In production, bring up the question parser in an edit of its own (`infra/dfo-prod/apis/README.md`, "Search query parser").
+1. Wait for a new origin catalogue before step 11. The scheduled Job moves to the new image after traffic does, and its next run builds one, in up to two hours. Do not start it by hand. It has passed when `format-8/current.json` in the catalogue bucket names a build made after the release, whose `source_documentation.json` has `citations` for `dataset/InternationalAidTransparencyInitiative`. A dataset built on an older catalogue lacks its attribution for good, since stored files are not written again. Wait again after a rollback and a second release.
 
 This build also counts version 1's calls per minute for each account.
 
@@ -189,6 +191,7 @@ Take [#93](https://github.com/DevelopmentFinanceObservatory/analytics/pull/93) a
 | 5 | `admin migrate-pins`, dry run first, with `--accept-shortfall` for `derived_frame`, `derived_rendering` and `dataset_unmapped` | Exit 0. The owner accepts the three counts. No other outcome is left | 146 pins |
 | 6 | `reconcile-slot-holds` | Exit 0, `failed` 0 | |
 | 7 | `admin repair-definition-rows --dry-run` | `rewritten` 0, `deleted` 0 | |
+| 8 | [Owners of old shares](#owners-of-old-shares) | The proof in that section | |
 
 Stop when an id under `source_missing` has a stored version, or when a count is far from the rehearsal's. The first definition that command 2 stores ends the way back to version 1's API.
 
@@ -209,9 +212,25 @@ Run these at once, in order. Files of the versions that step 17 imported answer 
 
 1. `admin write-names`.
 1. `<env>-ai-price-key-rewrite`, a dry run and then `--apply` until it exits 0 (`ai` `deploy/README.md`, "Price decision key rewrite"). Read the line `price_key_rewrite_refusals` after each run. Without this Job a conversation that takes over 30 seconds to convert is refused when its reader opens it. 2,121 conversations took 15 minutes with `--at-once 10` against 12 API servers, so choose a quiet hour, have one person watch the API's answer times, and lower the number if they rise.
-1. `admin map-components --drain`, dry run first.
+1. A new export of the [owners of old shares](#owners-of-old-shares), then `admin map-components --drain`, dry run first.
 
 The second command starts the seven days in which each conversation can be put back.
+
+### Owners of old shares
+
+A share stores no owner when it is made, and the website alone knows who made it. Until the API has the owner, a person cannot edit the page of an old share, and deleting their account does not erase its text. Do this at step 12, before step 15 lets people edit pages, and again at steps 18, 19 and 24 for the shares made since.
+
+1. The website writes the owners to its prefix of the private Datasets working bucket, as an execution of the Library share check Job: `--args=dist/collect-identity-references.cjs,--share-owners,--out,gs://<bucket>/website-identity-references/<name>.json`.
+1. `admin map-components --drain --owner-export gs://<bucket>/website-identity-references/<name>.json`. Read the dry run without the export first: a dry run stores no owner.
+1. Delete the object. It links people to their shares.
+
+Take the export just before the run, since a person can delete a share or an account in between. It passes when:
+
+- `shares` on the run's `legacy_share_owners` line equals `shares` on the website's `share_owners_collected` line, and is not 0;
+- `absent` counts only shares that were taken down;
+- the same command, run again before the object is deleted, gives `named` 0 and `page_waits` 0. A page that waits is one whose share could not be mapped: read its `legacy_component_stays_on_v1` line.
+
+A share already edited on `/v2` is left as it is. The command exits 1 while any card stays on version 1, as in the next section.
 
 ### Old cards and shares
 
@@ -274,7 +293,7 @@ At least 30 days after step 20. From step 26 there is no way back to version 1's
 | --- | --- | --- | --- |
 | 24 | Prepare ([Step 24](#step-24-before-version-1-goes)) | Every line of that section passes | |
 | 25 | Let the API check API keys ([Step 25](#step-25-api-keys)). Turn the last switch on shortly before step 26, since a limit counts a keyed call twice while version 1 is served | A keyed question answers 200. The API's own `v2_request` line for it has `credential` `api_key` | An edit that turns the website's switch off, then the API's |
-| 26 | Release the second build, one service at a time: website, assistant, API. Check the previous step's proof before each. Before the API, run `admin sweep-export-claims` once more on the old image and apply [#395](https://github.com/DevelopmentFinanceObservatory/infra/pull/395), which deletes its schedule: the second build has no such command | Every route of version 1 answers 410, and a dataset or a version read without a query answers 308 to its `/v2` address. The routes that [#1386](https://github.com/DevelopmentFinanceObservatory/apis/pull/1386) and [#559](https://github.com/DevelopmentFinanceObservatory/website/pull/559) list are among them. `/v2` works on the site, in Studio and in both libraries. `admin backfill-cited-frames` and the gate exit 0 again | Undo the API first, then the assistant, then the website, each to its first-build release with its settings unchanged. Undo step 27 before any of them |
+| 26 | Release the second build, one service at a time: website, assistant, API. Check the previous step's proof before each. The website must hold [#561](https://github.com/DevelopmentFinanceObservatory/website/pull/561) before the API is released, or it shows charts that have ended as live. Before the API, run `admin sweep-export-claims` once more on the old image and apply [#395](https://github.com/DevelopmentFinanceObservatory/infra/pull/395), which deletes its schedule: the second build has no such command | Every route of version 1 answers 410, and a dataset or a version read without a query answers 308 to its `/v2` address. The routes that [#1386](https://github.com/DevelopmentFinanceObservatory/apis/pull/1386) and [#559](https://github.com/DevelopmentFinanceObservatory/website/pull/559) list are among them. `/v2` works on the site, in Studio and in both libraries. Straight after the API's old revision takes no traffic, `admin backfill-cited-frames` and then the gate exit 0 on a new export, with no pair under `live_unpinned`: until then a read can move a live share to figures that nothing keeps | Undo the API first, then the assistant, then the website, each to its first-build release with its settings unchanged. Undo step 27 before any of them |
 | 27 | Point the takedown Job at the API's image (`apis` `deploy/takedown.md`), then merge [#402](https://github.com/DevelopmentFinanceObservatory/infra/pull/402), which removes the v2 settings from every environment | `scripts/check-live-settings.sh` passes on every plan. It refuses while any running image still reads one | Revert the edit |
 
 ### Step 24: before version 1 goes
@@ -286,8 +305,9 @@ At least 30 days after step 20. From step 26 there is no way back to version 1's
 - `<env>-ai-price-key-rewrite` reads `unconverted` 0.
 - `datasets_backfill_reads_ai_frames` is `true` again. Set it to `false` after step 26's last proof.
 - New ids since step 12: a new snapshot, the rehearsal with `--ops-outcomes`, and `load-id-map`. Then `backfill-frame1` and the same command with `--verify`, which reads `versions`, `unconvertible` and `hashless` 0 ("Replace the build that serves v1 and v2" in the second build's `apis` `deploy/README.md`). Then `migrate-pins` and `write-names` a last time, as in step 12. The second build has no `backfill-frame1`, and a version pinned in between and not moved loses its old address.
-- [Old cards and shares](#old-cards-and-shares) passes, with the real run done first.
-- From a new export, `admin backfill-cited-frames` and `admin cited-frames-gate` exit 0, with the shortfalls accepted in step 12 and no pair under `live_unpinned`. They run again after the second build holds all traffic, within 30 days. Without that, a live share on version 1 can lose its last figures.
+- [Owners of old shares](#owners-of-old-shares) and then [old cards and shares](#old-cards-and-shares) pass, with the real run done first.
+- Every live share that stays on version 1 has been opened. `map-components` lists them by digest, and `apis` `deploy/README.md`, "Find a holder from its digest", gives the id. Opening one stores its figures again, so that the next line can keep them.
+- From a new export, `admin backfill-cited-frames` and then `admin cited-frames-gate` exit 0, with the shortfalls accepted in step 12 and no pair under `live_unpinned`. Such a pair is what a live share shows and only a bucket that deletes after 30 days holds. Step 26 repeats both.
 - No `v2_version` row lacks `rows_sha256`, and each `version_withdrawn` line in the logs is explained.
 - Every item passes of "What each environment needs before this build runs", in the second build's `apis` `deploy/README.md`. [#400](https://github.com/DevelopmentFinanceObservatory/infra/pull/400) sets the accounts it asks for. It was written for an API that decides by secret, so bring it up to date with step 11 first: production stays at `account`.
 
@@ -300,7 +320,7 @@ At least 30 days after step 20. From step 26 there is no way back to version 1's
 1. Apply `api_key_introspection_accounts` in the `website` root.
 1. Turn on `api_keys_upstream_enabled` in the `website` root. Sent to an API without `api_keys`, every keyed call answers 401.
 
-The second build of the website ([#558](https://github.com/DevelopmentFinanceObservatory/website/pull/558)) always sends the key on and has no switch, so from step 26 the undo is the website's first build.
+The second build of the website ([#558](https://github.com/DevelopmentFinanceObservatory/website/pull/558)) always sends the key on and has no switch, so from step 26 the undo is the website's first build. In production mode it does not start while API keys are on and the two introspection settings are missing. The v2 environment needs them, or `API_KEYS_ENABLED` `false`, before #558 merges into `v2`.
 
 ## Pull requests
 
@@ -308,15 +328,17 @@ Every pull request of the first build merges into `v2` in one batch with one dep
 
 | Repository | First build | Second build |
 | --- | --- | --- |
-| apis | [#1392](https://github.com/DevelopmentFinanceObservatory/apis/pull/1392), which joins [#1298](https://github.com/DevelopmentFinanceObservatory/apis/pull/1298), [#1343](https://github.com/DevelopmentFinanceObservatory/apis/pull/1343), [#1359](https://github.com/DevelopmentFinanceObservatory/apis/pull/1359), [#1367](https://github.com/DevelopmentFinanceObservatory/apis/pull/1367), [#1369](https://github.com/DevelopmentFinanceObservatory/apis/pull/1369), [#1375](https://github.com/DevelopmentFinanceObservatory/apis/pull/1375), [#1384](https://github.com/DevelopmentFinanceObservatory/apis/pull/1384), [#1385](https://github.com/DevelopmentFinanceObservatory/apis/pull/1385), [#1386](https://github.com/DevelopmentFinanceObservatory/apis/pull/1386). Then [#1382](https://github.com/DevelopmentFinanceObservatory/apis/pull/1382), [#1387](https://github.com/DevelopmentFinanceObservatory/apis/pull/1387), [#1388](https://github.com/DevelopmentFinanceObservatory/apis/pull/1388), [#1389](https://github.com/DevelopmentFinanceObservatory/apis/pull/1389), [#1390](https://github.com/DevelopmentFinanceObservatory/apis/pull/1390), [#1394](https://github.com/DevelopmentFinanceObservatory/apis/pull/1394) | [#1344](https://github.com/DevelopmentFinanceObservatory/apis/pull/1344) and what is stacked on it |
-| ai | [#635](https://github.com/DevelopmentFinanceObservatory/ai/pull/635), [#636](https://github.com/DevelopmentFinanceObservatory/ai/pull/636). Into `dev`, the change that sends the service token | [#595](https://github.com/DevelopmentFinanceObservatory/ai/pull/595) and its stack, up to [#634](https://github.com/DevelopmentFinanceObservatory/ai/pull/634) |
-| website | [#559](https://github.com/DevelopmentFinanceObservatory/website/pull/559) | [#542](https://github.com/DevelopmentFinanceObservatory/website/pull/542), [#556](https://github.com/DevelopmentFinanceObservatory/website/pull/556), [#558](https://github.com/DevelopmentFinanceObservatory/website/pull/558), [#550](https://github.com/DevelopmentFinanceObservatory/website/pull/550), and [#492](https://github.com/DevelopmentFinanceObservatory/website/pull/492) or its successor with the client of the final contract. [#548](https://github.com/DevelopmentFinanceObservatory/website/pull/548), [#549](https://github.com/DevelopmentFinanceObservatory/website/pull/549) for step 25. [#557](https://github.com/DevelopmentFinanceObservatory/website/pull/557) into `prototypes`, after step 15 |
+| apis | [#1392](https://github.com/DevelopmentFinanceObservatory/apis/pull/1392), which joins [#1298](https://github.com/DevelopmentFinanceObservatory/apis/pull/1298), [#1343](https://github.com/DevelopmentFinanceObservatory/apis/pull/1343), [#1359](https://github.com/DevelopmentFinanceObservatory/apis/pull/1359), [#1367](https://github.com/DevelopmentFinanceObservatory/apis/pull/1367), [#1369](https://github.com/DevelopmentFinanceObservatory/apis/pull/1369), [#1375](https://github.com/DevelopmentFinanceObservatory/apis/pull/1375), [#1384](https://github.com/DevelopmentFinanceObservatory/apis/pull/1384), [#1385](https://github.com/DevelopmentFinanceObservatory/apis/pull/1385), [#1386](https://github.com/DevelopmentFinanceObservatory/apis/pull/1386). Then [#1382](https://github.com/DevelopmentFinanceObservatory/apis/pull/1382), [#1387](https://github.com/DevelopmentFinanceObservatory/apis/pull/1387), [#1388](https://github.com/DevelopmentFinanceObservatory/apis/pull/1388), [#1389](https://github.com/DevelopmentFinanceObservatory/apis/pull/1389), [#1390](https://github.com/DevelopmentFinanceObservatory/apis/pull/1390), [#1394](https://github.com/DevelopmentFinanceObservatory/apis/pull/1394), [#1395](https://github.com/DevelopmentFinanceObservatory/apis/pull/1395), [#1397](https://github.com/DevelopmentFinanceObservatory/apis/pull/1397) | [#1344](https://github.com/DevelopmentFinanceObservatory/apis/pull/1344) and what is stacked on it |
+| ai | [#635](https://github.com/DevelopmentFinanceObservatory/ai/pull/635), [#636](https://github.com/DevelopmentFinanceObservatory/ai/pull/636). Into `dev`, [#641](https://github.com/DevelopmentFinanceObservatory/ai/pull/641), before step 9 | [#595](https://github.com/DevelopmentFinanceObservatory/ai/pull/595) and its stack, up to [#634](https://github.com/DevelopmentFinanceObservatory/ai/pull/634) |
+| website | [#559](https://github.com/DevelopmentFinanceObservatory/website/pull/559), [#561](https://github.com/DevelopmentFinanceObservatory/website/pull/561), [#563](https://github.com/DevelopmentFinanceObservatory/website/pull/563) | [#542](https://github.com/DevelopmentFinanceObservatory/website/pull/542), [#556](https://github.com/DevelopmentFinanceObservatory/website/pull/556), [#558](https://github.com/DevelopmentFinanceObservatory/website/pull/558), [#550](https://github.com/DevelopmentFinanceObservatory/website/pull/550), and [#492](https://github.com/DevelopmentFinanceObservatory/website/pull/492) or its successor with the client of the final contract. [#548](https://github.com/DevelopmentFinanceObservatory/website/pull/548), [#549](https://github.com/DevelopmentFinanceObservatory/website/pull/549) for step 25. [#557](https://github.com/DevelopmentFinanceObservatory/website/pull/557) into `prototypes`, after step 15 |
 | docs | [#79](https://github.com/DevelopmentFinanceObservatory/docs/pull/79), [#80](https://github.com/DevelopmentFinanceObservatory/docs/pull/80), [#81](https://github.com/DevelopmentFinanceObservatory/docs/pull/81) | |
-| analytics | [#93](https://github.com/DevelopmentFinanceObservatory/analytics/pull/93), [#94](https://github.com/DevelopmentFinanceObservatory/analytics/pull/94). Into `main`, #93 and the change that sends the probe's service token, before step 9 | The replay probe on `/v2`, before step 24 |
+| analytics | [#93](https://github.com/DevelopmentFinanceObservatory/analytics/pull/93), [#94](https://github.com/DevelopmentFinanceObservatory/analytics/pull/94). Into `main`, #93 and [#95](https://github.com/DevelopmentFinanceObservatory/analytics/pull/95), before step 9 | The replay probe on `/v2`, before step 24 |
 | sdk | [#139](https://github.com/DevelopmentFinanceObservatory/sdk/pull/139), generated again after the last change of the contract, published at step 20 | [#140](https://github.com/DevelopmentFinanceObservatory/sdk/pull/140) |
 | infra | [#404](https://github.com/DevelopmentFinanceObservatory/infra/pull/404), and this plan and its checks, released at step 6. [#401](https://github.com/DevelopmentFinanceObservatory/infra/pull/401) stays a draft: its file is added by hand for the load test | [#393](https://github.com/DevelopmentFinanceObservatory/infra/pull/393) for step 25. For step 26, [#395](https://github.com/DevelopmentFinanceObservatory/infra/pull/395) and then [#400](https://github.com/DevelopmentFinanceObservatory/infra/pull/400). [#394](https://github.com/DevelopmentFinanceObservatory/infra/pull/394) after step 26, when no version 1 operation can run. [#402](https://github.com/DevelopmentFinanceObservatory/infra/pull/402) for step 27 |
 
 The release pull requests from `v2` conflict with `main` in `apis`, `website` and this repository, so each is prepared and tested ahead of its step.
+
+Close [#400](https://github.com/DevelopmentFinanceObservatory/infra/pull/400) and [#319](https://github.com/DevelopmentFinanceObservatory/infra/pull/319) without merging them. [#405](https://github.com/DevelopmentFinanceObservatory/infra/pull/405) replaces the first, and creates the same nightly evaluation account as the second, which targets `main`. The second also adds the setting `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS`, which only [apis #776](https://github.com/DevelopmentFinanceObservatory/apis/pull/776) reads, an open change into `dev`: it needs another way past the cache.
 
 ## Open decisions
 
@@ -327,6 +349,7 @@ Each belongs to the owner and holds the step beside it:
 - How many charts a day an address may make without signing in: `guest_issue_daily_max` is 50 in production, 5 by default in dev and 500 in the v2 environment (step 15).
 - The warm instance of the question parser, about $39 a month (step 8), and a second API server that is always on.
 - The daily ceiling of model spending on `/v2`. `model_spend_ceiling_usd` is $10, of which $4 is for people who are not signed in, at most $0.67 in an hour. About two heavy addresses can use up an hour, and then new questions fail for all of them. The cap for each caller, [#1377](https://github.com/DevelopmentFinanceObservatory/apis/pull/1377), is in the second build alone (step 15).
+- Erasing the text of version 1 shares that were already taken down, for good (step 8).
 - Old cards and shares that cannot move: whether they may stay, and which live ones may stop updating. Step 2 counts them (steps 2 and 24).
 - Shares made from a library, which their maker controls with a write token alone. From step 26 no public route takes that token, so the page stays public and its maker can neither change nor remove it (step 26).
 - File links that public documents tell people to cite: `dfo.file_url`, the file links of computed results, and `share.data_urls`. From step 26 they answer 410, and those of computed results have no successor (step 26).
