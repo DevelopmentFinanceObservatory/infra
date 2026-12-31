@@ -17,10 +17,10 @@ This is the one plan for moving dev and production from version 1 of the API to 
 
 Production starts when dev has served v2 for seven days after step 19 with no reading that means "go back" ([Watch](#watch)). Steps 9 to 19 freeze merges for four to nine days.
 
-Two releases to production come before their turn in dev's run, because dev's branch moves on:
+Dev's branches move on before production follows, so two releases need care:
 
-- `ai`: release the `dev` commit that holds `authored` and the service token before dev's step 17. From that step `dev` is the v2 assistant, which fails against an API with `/v2` off. Write the commit in the release pull request, and use that commit at production's step 9.
-- `analytics`: release the changes that step 9 names. The replay probe runs in production only, so dev has no proof of it.
+- `ai`: production's step 9 releases a fixed commit of `dev`, the last one before dev's step 17, with `authored` and the service token. From that step `dev` is the v2 assistant, which fails against an API with `/v2` off. Before dev's step 17, write that commit in the release pull request of dev's step 17, and make the release branch from it. It ships after production's step 8 and not earlier: it sends fields, such as `leave_out` in a sum, that version 1's API in production does not take. Dev proves the pair, since the same commit serves there with the API's first build from step 8 to step 17.
+- `analytics`: release the changes that step 9 names before production's step 9. The replay probe runs in production only, so dev has no proof of it.
 
 Merge nothing of the second build into any `v2` branch until production has finished step 20. Production's step 17 runs the v2 environment's assistant image, which must match the release commit.
 
@@ -79,7 +79,7 @@ Step 1 passes when each line below does, on the commits that will be released an
 | 6 | Release this repository from `v2` to the environment's branch, with every v2 map off ([Step 6](#step-6-release-this-repository)) | Every root plans and applies, also after the edit of the principals secret. `Checks passed` is a required check on `dev` and `main` | Yes |
 | 7 | Publish the values of the secrets that step 6 created: the public JWKS to `<env>-token-verify-keys` and the private key to `<env>-token-signing-key`, a pair of its own for each environment. In production also the Cache Purge token to `dfo-prod-cloudflare-datasets-purge` | Each version reads `ENABLED`, and the `kid` is the same in both keys | Yes |
 
-Have these on their release branches, green, before step 8: the client libraries' release, merged and tested but not published; the notice and its date; the docs corpus for v2; the owner's values for `infra/<env>/apis/v2-on.tfvars`.
+Have these on their release branches, green, before step 8: the client libraries' release, merged and tested but not published; the notice and its date; the docs corpus for v2; the owner's values for `infra/<env>/apis/v2-on.tfvars`. `datasets_takedown_image` alone waits for step 11: it is the digest that serves since step 8.
 
 ### Step 6: release this repository
 
@@ -99,8 +99,8 @@ Freeze merges to the released branch of `ai`, `website` and this repository from
 
 | # | Step | Proof | Undo |
 | --- | --- | --- | --- |
-| 8 | Release the API's first build with every v2 setting off ([Step 8](#step-8-release-the-api)) | `x-dfo-commit` names the release, `/api` answers as before, `/v2` answers 404. In production the logs show a question read by `parser:` | Roll back the release (`apis` `deploy/README.md`, "Roll back", and in production "Roll back a target without dfo_data_tools", which is done by hand). Open until step 11, and never open if step 4 found a row |
-| 9 | Release the website's first build with every switch off. First have the serving assistant and the replay probe on builds that send the service token ([Step 9](#step-9-service-tokens)) | The site and Studio work as before, and `/v2` on the site answers 404. The assistant and the probe hold the names that the section gives | Redeploy the previous image. Open until step 11, which must be undone first |
+| 8 | Release the API's first build with every v2 setting off ([Step 8](#step-8-release-the-api)) | `x-dfo-commit` names the release, `/api` answers as before, `/v2` answers 404. In production the assistant that serves makes a chart, and the logs show a question read by `parser:` | Roll back the release (`apis` `deploy/README.md`, "Roll back", and in production "Roll back a target without dfo_data_tools", which is done by hand). After step 9, undo that first, the assistant included. Open until step 11, and never open if step 4 found a row |
+| 9 | Release the website's first build with every switch off. First have the serving assistant and the replay probe on builds that send the service token ([Step 9](#step-9-service-tokens)) | The site and Studio work as before, and `/v2` on the site answers 404. The assistant and the probe hold the names that the section gives | Redeploy the website's previous image, then the assistant's. Open until step 11, which must be undone first |
 | 10 | API setting, on its own: `datasets_service_token_audience` in `infra/<env>/apis/env.auto.tfvars`. The API goes on deciding by the shared secrets and logs what each account would be allowed (`infra/dfo-prod/apis/README.md`, "Workload grants"). Read a day of requests, with a refreshed chart, a new chart and a new share among them. In production, read also one run of the replay probe (Mondays at 06:00 UTC, or started by hand) | On each log line where `principal_grants` is not empty, `principal_account_grants` holds every grant in it, for the website, the assistant and the probe (`verify`) | An edit that removes it |
 | 11 | API settings, first edit: copy `infra/<env>/apis/v2-on.tfvars` into `env.auto.tfvars`, with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY` and `DFO_V2_LIVE_SLOT_PASS` `"false"`. Set `datasets_backfill_reads_ai_frames` to `true` | `GET /v2` answers 200, and `POST /v2/components` without a visitor answers 401 | An edit that sets the map off, until step 12. From then `recover` moves live shares to `/v2` versions, which `/api` refuses to show with the map off. It does not reopen step 8's way back once the website has pinned a version |
 | 12 | Bring version 1's data across ([Step 12](#step-12-bring-the-data-across)) | The counts in that section | None. From the first stored definition the API cannot go below `/v2`, and a fault in it is mended by a new release |
@@ -170,7 +170,7 @@ Step 11 lets the API decide by service account, so a client without its token wo
 
 | Client | Build it needs | How to see it |
 | --- | --- | --- |
-| Assistant | Takes `authored`, which this website sends when a reader signs in and goes on with a conversation, and sends the token. In production, the commit released before dev's step 17 | `authored: Authored` in `services/harness/src/harness/wire/requests.py`, `service_token_headers` in `packages/common/src/common/apis/client.py` |
+| Assistant | Takes `authored`, which this website sends when a reader signs in and goes on with a conversation, and sends the token. In production, release the commit that "Environments and time" names, after step 8 and before the website | `authored: Authored` in `services/harness/src/harness/wire/requests.py`, `service_token_headers` in `packages/common/src/common/apis/client.py` |
 | Replay probe | Sends the token | `IdTokenAuth` in `analytics`, `src/dfo_analytics/replay/apis.py` |
 | Weekly counts | Count the address that searches move to at this step ([#93](https://github.com/DevelopmentFinanceObservatory/analytics/pull/93)) | The week's search count is not zero |
 
@@ -289,7 +289,7 @@ At least 30 days after step 20. From step 26 there is no way back to version 1's
 - [Old cards and shares](#old-cards-and-shares) passes, with the real run done first.
 - From a new export, `admin backfill-cited-frames` and `admin cited-frames-gate` exit 0, with the shortfalls accepted in step 12 and no pair under `live_unpinned`. They run again after the second build holds all traffic, within 30 days. Without that, a live share on version 1 can lose its last figures.
 - No `v2_version` row lacks `rows_sha256`, and each `version_withdrawn` line in the logs is explained.
-- Every item passes of "What each environment needs before this build runs", in the second build's `apis` `deploy/README.md`. [#400](https://github.com/DevelopmentFinanceObservatory/infra/pull/400) sets the accounts it asks for.
+- Every item passes of "What each environment needs before this build runs", in the second build's `apis` `deploy/README.md`. [#400](https://github.com/DevelopmentFinanceObservatory/infra/pull/400) sets the accounts it asks for. It was written for an API that decides by secret, so bring it up to date with step 11 first: production stays at `account`.
 
 ### Step 25: API keys
 
