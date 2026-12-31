@@ -326,9 +326,11 @@ gcloud run jobs execute dfo-dev-website-staging-library-share-check \
 
 `conversation_erase.tf` builds the Job `dfo-dev-website-staging-conversation-erase`, which runs dfo-website's `node dist/erase-conversations.cjs` every day at 06:30 UTC. It has the harness erase its copy of each deleted Studio conversation (dfo-website `docs/development.md`, "Conversation erasure"). It runs as the service's runtime account with the service's `WEBSITE_DB_*` settings, `STUDIO_API_BASE` and `STUDIO_TOKEN`.
 
-`conversation_erase_apply` is false by default, and the run then only counts what is due. Setting it to true is permanent, and the first two runs erase every conversation deleted so far. Read the counts first, in the `conversation_erase_summary` line of the last run. The harness must serve `POST /api/studio/erase`.
+`conversation_erase_enabled` is false by default, which pauses the daily trigger and disables the alert. Set it to true once the website image with the job and the harness with `POST /api/studio/erase` are live, and start the Job once by hand, since the alert is open until the first successful run.
 
-After the apply, run `scripts/handoff.sh dfo-dev website`, which writes `CONVERSATION_ERASE_JOB_WEBSITE`. The website's deploy fails its configuration check without it. The alert "Conversation erasure not succeeding" opens after 26 hours with no successful run, and stays open until the first one.
+`conversation_erase_apply` is false by default, and the run then only counts what is due. Setting it to true is permanent, and the first two runs erase every conversation deleted so far. Read the counts first, in the `conversation_erase_summary` line of the last run.
+
+After the apply, run `scripts/handoff.sh dfo-dev website`, which writes `CONVERSATION_ERASE_JOB_WEBSITE`. The website's deploy fails its configuration check without it. The alert "Conversation erasure not succeeding" opens after 26 hours with no successful run.
 
 ## Docs corpus bucket
 

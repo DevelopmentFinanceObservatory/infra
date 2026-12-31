@@ -1,11 +1,18 @@
 # The conversation erasure: a Cloud Run Job running dfo-website's
-# `node dist/erase-conversations.cjs` once a day. It has the harness erase its
-# copy of each Studio conversation that was deleted, or whose account was
-# (dfo-website docs/development.md, "Conversation erasure"). It counts what is
-# due until var.conversation_erase_apply is true.
+# `node dist/erase-conversations.cjs` once a day, while
+# var.conversation_erase_enabled is true. It has the harness erase its copy of
+# each Studio conversation that was deleted, or whose account was (dfo-website
+# docs/development.md, "Conversation erasure"). It counts what is due until
+# var.conversation_erase_apply is true.
 
 locals {
   conversation_erase_name = "${local.website_name}-conversation-erase"
+}
+
+variable "conversation_erase_enabled" {
+  description = "Whether the daily conversation erasure runs. False (the default) creates the Scheduler trigger paused and the alert disabled, so the stack applies before the website image with the job and the harness with the erase route are deployed. Set true once both are live."
+  type        = bool
+  default     = false
 }
 
 variable "conversation_erase_apply" {
@@ -147,6 +154,7 @@ resource "google_cloud_scheduler_job" "website_conversation_erase" {
   region    = var.region
   schedule  = "30 6 * * *"
   time_zone = "Etc/UTC"
+  paused    = !var.conversation_erase_enabled
 
   http_target {
     http_method = "POST"
@@ -172,6 +180,7 @@ resource "google_monitoring_alert_policy" "conversation_erase_not_succeeding" {
   project      = var.project_id
   display_name = "Conversation erasure not succeeding on ${local.website_name}"
   combiner     = "OR"
+  enabled      = var.conversation_erase_enabled
 
   conditions {
     display_name = "no successful conversation erasure in 26 hours"

@@ -114,7 +114,7 @@ On exit 1, read the `share <id>:` lines in the execution's logs, fix the cause, 
 
 ## Conversation erasure
 
-The Job `dfo-prod-website-conversation-erase` has the harness erase its copy of each deleted Studio conversation daily at 06:30 UTC ("Conversation erasure" in `infra/dfo-dev/website/README.md`). `conversation_erase_apply` is false, so it counts and erases nothing. After the apply, run `scripts/handoff.sh dfo-prod website`, which writes `CONVERSATION_ERASE_JOB_WEBSITE`, before the website deploys. The alert notifies `one-data-platform-alerts`.
+The Job `dfo-prod-website-conversation-erase` has the harness erase its copy of each deleted Studio conversation daily at 06:30 UTC ("Conversation erasure" in `infra/dfo-dev/website/README.md`). `conversation_erase_enabled` is false, so the trigger is paused and the alert disabled. `conversation_erase_apply` is false, so a run counts and erases nothing. After the apply, run `scripts/handoff.sh dfo-prod website`, which writes `CONVERSATION_ERASE_JOB_WEBSITE`, before the website deploys. The alert notifies `one-data-platform-alerts`.
 
 ## Library share check
 
