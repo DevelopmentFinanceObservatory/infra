@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Five checks on the apis v2 settings.
+# Six checks on the apis v2 settings.
 #
 # Overlay keys, with no terraform needed: every tfvars file under
 # infra/dfo-*/apis that sets v2_settings names exactly the keys of
@@ -8,8 +8,9 @@
 #
 # Off values, with no terraform needed: each environment's env.auto.tfvars
 # sets every key to its value in OFF below, the value the application reads
-# when the variable is unset, or, in a root with a v2-on.tfvars, to one of the
-# states a turn-on passes through on the way to that file's map. The state must
+# when the variable is unset, with DATASETS_PRINCIPAL_SOURCE on "account" or
+# not, or, in dfo-prod and dfo-dev, to one of the states a turn-on passes
+# through on the way to the map of dfo-prod/apis/v2-on.tfvars. The state must
 # follow from the one at the revision before the edit, so no edit skips a step.
 # OFF is this repository's record of those defaults, and the container check
 # below makes each tfvars value the one every container renders.
@@ -17,6 +18,11 @@
 # Production's map, with no terraform needed: dfo-v2/apis/consumers.tfvars sets
 # every key to its value in dfo-prod/apis/v2-on.tfvars, apart from the keys
 # V2_DIFFERS below names with a reason, so v2 tests what production runs.
+#
+# Token audience, with no terraform needed: each environment's apis tfvars set
+# datasets_service_token_audience, and every value is the URL its ai and website
+# roots call the API at, which is the audience those services mint their token
+# for.
 #
 # Website origin, with no terraform needed: a tfvars file that mounts /v2
 # search or datasets lists its environment's website origin in
@@ -49,7 +55,7 @@
 # provider, so set TF_PLUGIN_CACHE_DIR to reuse one.
 #
 # checks.yml runs it whole on every pull request through scripts/run-tests.sh,
-# with terraform installed. Without terraform on PATH only the first four
+# with terraform installed. Without terraform on PATH only the first five
 # checks run. To run it by hand:
 #   scripts/apis-settings-parity.test.sh
 set -euo pipefail
@@ -110,10 +116,11 @@ off_values() {
     awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 }
         inside { gsub(/"/, "", $3); print $1 "=" $3 }' "$1" | sort
 }
-# A root with a v2-on.tfvars turns v2 on in steps, so its map is in one of four
-# states, each made from OFF or from v2-on.tfvars here, so no copy can fall
-# behind:
+# Any root may hold one of two states with v2 off, and dfo-prod and dfo-dev turn
+# v2 on in steps through three more, to the one map in dfo-prod's v2-on.tfvars.
+# Each is made from OFF or from that file here, so no copy can fall behind:
 #   off      every setting off
+#   accounts every setting off but DATASETS_PRINCIPAL_SOURCE, which is "account"
 #   mounted  v2-on.tfvars with the settings in LAST off
 #   on       v2-on.tfvars whole
 #   closed   v2-on.tfvars with DFO_V2_IDENTITY off, which stops new version 2
@@ -132,12 +139,15 @@ with_off() {
     done
     echo "$values"
 }
-# The state of a map: $1 holds its KEY=value lines, $2 those of the root's
-# v2-on.tfvars or nothing. A key the map lacks is off, as the application reads
+# The state of a map: $1 holds its KEY=value lines, $2 those of v2-on.tfvars, or
+# nothing for a root that never turns v2 on in env.auto.tfvars. A key the map lacks is off, as the application reads
 # it, so a map from before a setting existed is still off.
 state_of() {
     local mounted closed
-    [ -z "$(comm -23 <(sort <<<"$1") <(echo "$OFF" | sort) | sed '/^$/d')" ] && { echo off; return; }
+    case "$(comm -23 <(sort <<<"$1") <(echo "$OFF" | sort) | sed '/^$/d')" in
+        '') echo off; return ;;
+        DATASETS_PRINCIPAL_SOURCE=account) echo accounts; return ;;
+    esac
     [ -n "$2" ] || { echo none; return; }
     # shellcheck disable=SC2086 # LAST is a list of names
     mounted="$(with_off $LAST <<<"$2")" && closed="$(with_off DFO_V2_IDENTITY <<<"$2")" || return 1
@@ -148,13 +158,14 @@ state_of() {
         *) echo none ;;
     esac
 }
-# The states an edit may move to from the one before it. Any state may go off.
+# The states an edit may move to from the one before it. Any state may go to off
+# or accounts.
 next_states() {
     case "$1" in
-        off) echo off mounted ;;
-        mounted) echo mounted on off ;;
-        on) echo on closed off ;;
-        closed) echo closed on off ;;
+        off | accounts) echo off accounts mounted ;;
+        mounted) echo mounted on off accounts ;;
+        on) echo on closed off accounts ;;
+        closed) echo closed on off accounts ;;
     esac
 }
 # One file at the revision the edit starts from, or nothing where that revision
@@ -163,17 +174,18 @@ at_base() {
     [ -z "$(git -C "$ROOT" ls-tree --name-only "$BASE" -- "$1")" ] || git -C "$ROOT" show "$BASE:$1"
 }
 # checks.yml sets V2_SETTINGS_BASE to the commit a pull request merges into. By
-# hand it is where the branch left main, the branch production applies from.
+# hand it is where the branch left main, the branch production applies from, so
+# set it to origin/dev to check an edit to dev's map.
 BASE="${V2_SETTINGS_BASE:-$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null || true)}"
+ON=infra/dfo-prod/apis/v2-on.tfvars
 roots=0
 states=
 off_failed=0
 for f in "$ROOT"/infra/dfo-*/apis/env.auto.tfvars; do
     roots=$((roots + 1))
     name="${f#"$ROOT"/}"
-    on="$(dirname "$f")/v2-on.tfvars"
     on_values=
-    [ ! -f "$on" ] || on_values="$(off_values "$on")"
+    case "$name" in infra/dfo-prod/* | infra/dfo-dev/*) on_values="$(off_values "$ROOT/$ON")" ;; esac
     values="$(off_values "$f")"
     state="$(state_of "$values" "$on_values")" || exit 1
     states="$states ${name%/apis/*}=$state"
@@ -184,15 +196,15 @@ for f in "$ROOT"/infra/dfo-*/apis/env.auto.tfvars; do
         off_failed=1
         continue
     fi
-    # Off is open to every state, so only the others need the state before.
-    [ "$state" != off ] || continue
+    # Every state may go to these two, so only the others need the state before.
+    case "$state" in off | accounts) continue ;; esac
     if [ -z "$BASE" ] || ! git -C "$ROOT" cat-file -e "$BASE^{commit}" 2>/dev/null; then
         echo "FAIL: $name is $state, and the revision before the edit [$BASE] cannot be read. Set V2_SETTINGS_BASE to the commit it starts from"
         off_failed=1
         continue
     fi
     before_values="$(at_base "$name" | off_values /dev/stdin)"
-    before_on="$(at_base "${on#"$ROOT"/}" | off_values /dev/stdin)"
+    before_on="$(at_base "$ON" | off_values /dev/stdin)"
     before="$(state_of "$before_values" "$before_on")" || exit 1
     case " $(next_states "$before") " in
         *" $state "*) ;;
@@ -220,6 +232,32 @@ if [ "$differing" != "$(cut -d' ' -f1 <<<"$V2_DIFFERS" | sort)" ] || grep -qvE '
     exit 1
 fi
 echo "production's map: v2 differs in $(grep -c . <<<"$V2_DIFFERS") listed settings"
+
+# The token audience, with no terraform needed. A caller mints its token for the
+# URL it calls, and the API refuses a token for any other audience, another URL
+# of the same service included.
+setting() { sed -n "s/^$1 *= *\"\([^\"]*\)\".*$/\1/p" "$2" 2>/dev/null | head -n1; }
+audience_failed=0
+audiences=0
+for dir in "$ROOT"/infra/dfo-*/apis; do
+    name="${dir#"$ROOT"/}"
+    found=0
+    for f in "$dir"/*.tfvars; do
+        audience="$(setting datasets_service_token_audience "$f")"
+        [ -n "$audience" ] || continue
+        found=1
+        audiences=$((audiences + 1))
+        for caller in "ai dfo_apis_url" "website search_api_base"; do
+            url="$(setting "${caller#* }" "$(dirname "$dir")/${caller% *}/env.auto.tfvars")"
+            [ "$url" = "$audience" ] && continue
+            echo "FAIL: ${f#"$ROOT"/} sets the audience $audience, and ../${caller% *} ${caller#* } is $url"
+            audience_failed=1
+        done
+    done
+    [ "$found" -eq 1 ] || { echo "FAIL: no tfvars file of $name sets datasets_service_token_audience"; audience_failed=1; }
+done
+echo "token audience: checked $audiences values against the ai and website roots"
+[ "$audience_failed" -eq 0 ] || exit 1
 
 # The website's origin, with no terraform needed: a tfvars file under
 # infra/dfo-*/apis whose v2_settings turns DFO_V2_MOUNT_SEARCH or
@@ -344,7 +382,7 @@ echo "== infra/dfo-prod/apis v2-on.tfvars placeholders"
         exit 1
     }
     missing=0
-    for v in token_verify_keys_version datasets_service_token_audience datasets_takedown_image \
+    for v in token_verify_keys_version datasets_takedown_image \
         datasets_takedown_operators datasets_edge_purge_token_version datasets_edge_purge_zone_id; do
         line="$(grep -n "^$v " v2-on.tfvars | cut -d: -f1)"
         if [ -z "$line" ] || ! grep -q "on v2-on.tfvars line $line:" <<<"$out"; then
@@ -352,7 +390,7 @@ echo "== infra/dfo-prod/apis v2-on.tfvars placeholders"
             missing=1
         fi
     done
-    [ "$missing" -eq 0 ] && echo "refused all 6 placeholders"
+    [ "$missing" -eq 0 ] && echo "refused all 5 placeholders"
     exit "$missing"
 ) || failed=1
 

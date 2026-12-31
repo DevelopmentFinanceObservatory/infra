@@ -43,8 +43,9 @@ dfo_cors_origins = "https://developmentfinance.org"
 token_verify_keys_version = "OWNER: numeric version"
 
 # The API service's bare Cloud Run origin, the audience callers mint their
-# Google ID token for. DATASETS_PRINCIPAL_SOURCE = "account" needs it.
-datasets_service_token_audience = "OWNER: bare https Cloud Run origin of the API"
+# Google ID token for, which env.auto.tfvars already sets.
+# DATASETS_PRINCIPAL_SOURCE = "account" needs it.
+datasets_service_token_audience = "https://dfo-prod-apis-533754688761.europe-west1.run.app"
 
 # DFO_TAKEDOWN_COMPONENTS needs these four: the digest-pinned dfo-apis image
 # with the takedown commands, the people or groups who run takedowns, the

@@ -90,7 +90,28 @@ parser_service = {
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }
 
-# Every v2 setting this stack renders for the API, all off.
+# The API's own Cloud Run origin (../ai dfo_apis_url, ../website
+# search_api_base), the audience each caller mints its Google ID token for.
+# While DATASETS_PRINCIPAL_SOURCE below is "secret" the API only logs the
+# account a token names.
+datasets_service_token_audience = "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app"
+
+# The maintenance Job's five-minute recover and daily reconcile-slot-holds
+# runs. An apis image without the tasks fails each run on the task name, so
+# these wait for the first image that has them (README.md, "Order of the
+# account switch").
+datasets_recover_schedule_enabled              = false
+datasets_reconcile_slot_holds_schedule_enabled = false
+
+# The website's origin (../website website_url). The API refuses a /v2 POST from
+# an Origin this list lacks, and answers every mounted surface's CORS requests
+# from it.
+dfo_cors_origins = "https://dfo-dev-website-staging-zms5lj4zhq-nn.a.run.app"
+
+# Every v2 setting this stack renders for the API, all off. A merge to dev
+# applies this file, so DATASETS_PRINCIPAL_SOURCE goes to "account" in an edit
+# of its own, once no caller sends only a shared secret (README.md, "Callers
+# that `account` refuses" and "Order of the account switch").
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "false"
   DFO_V2_MOUNT_DATASETS     = "false"
