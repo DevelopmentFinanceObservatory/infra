@@ -160,6 +160,7 @@ Remove the tags after step 27.
 1. In production, save the database flags, then set `log_min_messages=fatal` and `log_min_error_statement=panic`, so that the server's log quotes no row (`apis` `deploy/README.md`, "Database errors in the logs"). Put the saved flags back after the last conversion of step 18. Apply no change to the `platform` stack between.
 1. Pause the maintenance schedules by hand before the first deploy that applies migrations 1016 and 1017, and resume them after.
 1. Deploy. If it fails before traffic moves, reset the graph release Job: `--args=-m,graph_release.job` (`apis` `deploy/README.md`, "Roll back").
+1. A migration of this release erases the titles and payloads of version 1 shares that were already taken down. That cannot be undone, so the owner approves it before the deploy. The backup before this step still holds them until step 27.
 1. In production, bring up the question parser in an edit of its own (`infra/dfo-prod/apis/README.md`, "Search query parser").
 
 This build also counts version 1's calls per minute for each account.
@@ -344,6 +345,7 @@ Each belongs to the owner and holds the step beside it:
 - How many charts a day an address may make without signing in: `guest_issue_daily_max` is 50 in production, 5 by default in dev and 500 in the v2 environment (step 15).
 - The warm instance of the question parser, about $39 a month (step 8), and a second API server that is always on.
 - The daily ceiling of model spending on `/v2`. `model_spend_ceiling_usd` is $10, of which $4 is for people who are not signed in, at most $0.67 in an hour. About two heavy addresses can use up an hour, and then new questions fail for all of them. The cap for each caller, [#1377](https://github.com/DevelopmentFinanceObservatory/apis/pull/1377), is in the second build alone (step 15).
+- Erasing the text of version 1 shares that were already taken down, for good (step 8).
 - Old cards and shares that cannot move: whether they may stay, and which live ones may stop updating. Step 2 counts them (steps 2 and 24).
 - Shares made from a library, which their maker controls with a write token alone. From step 26 no public route takes that token, so the page stays public and its maker can neither change nor remove it (step 26).
 - File links that public documents tell people to cite: `dfo.file_url`, the file links of computed results, and `share.data_urls`. From step 26 they answer 410, and those of computed results have no successor (step 26).
