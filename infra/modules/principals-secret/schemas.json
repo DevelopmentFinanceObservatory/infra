@@ -19,7 +19,8 @@
     },
     "apis": {
       "eval_runs_viewers": {"form": "person", "min": 0, "optional": true},
-      "invokers": {"form": "person", "min": 0}
+      "invokers": {"form": "person", "min": 0},
+      "takedown_operators": {"form": "person", "min": 0, "optional": true}
     },
     "foundation": {
       "applier_impersonators": {"form": "person", "min": 0},

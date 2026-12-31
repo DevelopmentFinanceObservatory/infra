@@ -45,10 +45,11 @@ token_verify_keys_version = "OWNER: numeric version"
 # Google ID token for. DATASETS_PRINCIPAL_SOURCE = "account" needs it.
 datasets_service_token_audience = "OWNER: bare https Cloud Run origin of the API"
 
-# DFO_TAKEDOWN_COMPONENTS needs these four: the digest-pinned dfo-apis image
-# with the takedown commands, the people or groups who run takedowns, the
-# published version of dfo-prod-cloudflare-datasets-purge and the zone ID.
+# DFO_TAKEDOWN_COMPONENTS needs these three: the digest-pinned dfo-apis image
+# with the takedown commands, the published version of
+# dfo-prod-cloudflare-datasets-purge and the zone ID. The people or groups who
+# run takedowns go in the takedown_operators object of the
+# dfo-prod-apis-principals secret, since this repository is public.
 datasets_takedown_image           = "OWNER: image@sha256 digest"
-datasets_takedown_operators       = ["OWNER: group:<address>"]
 datasets_edge_purge_token_version = "OWNER: numeric version"
 datasets_edge_purge_zone_id       = "OWNER: 32-character zone ID"

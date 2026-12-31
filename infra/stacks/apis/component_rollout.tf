@@ -112,10 +112,9 @@ variable "v2_settings" {
   validation {
     condition = lookup(var.v2_settings, "DFO_TAKEDOWN_COMPONENTS", "false") != "true" || (
       var.datasets_takedown_image != null &&
-      length(var.datasets_takedown_operators) > 0 &&
       (var.namespace != "dfo-prod" || (var.datasets_edge_purge_token_version != null && var.datasets_edge_purge_zone_id != null))
     )
-    error_message = "Takedown requires datasets_takedown_image and datasets_takedown_operators, and in production a Cloudflare token version and zone."
+    error_message = "Takedown requires datasets_takedown_image, and in production a Cloudflare token version and zone."
   }
 
   validation {

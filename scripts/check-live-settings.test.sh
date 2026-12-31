@@ -45,8 +45,12 @@ commit() {
 }
 api_reads="$(commit apis src/app.py 'v2_mount_service: bool = False')"
 api_reads_source="$(commit apis src/config.py 'principal_source: str')"
+api_reads_rest="$(commit apis src/limits.py 'takedown_components: bool
+cache_layers: Literal["all"]
+admission: Literal["modules"]')"
 commit apis tests/test_app.py 'DFO_V2_MOUNT_SERVICE' >/dev/null
-api_done="$(git -C "$WORK/repos/apis" rm -q src/app.py src/config.py && commit apis src/latest.py 'serves()')"
+api_done="$(git -C "$WORK/repos/apis" rm -q src/app.py src/config.py src/limits.py && commit apis src/latest.py 'admission: Admission')"
+api_tooling="$(commit apis deploy/release_check.py 'V2_MOUNT_SERVICE = 1')"
 site_reads="$(commit website src/lib/latest.ts 'process.env.V2_SEARCH_ENABLED')"
 
 env_of() { printf '%s\n' "$@" | jq -R '{name: ., value: "true"}' | jq -s .; }
@@ -92,6 +96,20 @@ expect "a Job is read one template deeper" 3 "loses DFO_V2_MOUNT_SERVICE"
 plan $service "$registry/dfo-apis:$api_reads_source" "DATASETS_PRINCIPAL_SOURCE" "TIER"
 run
 expect "the principal source counts" 3 "DATASETS_PRINCIPAL_SOURCE"
+
+for setting in DFO_TAKEDOWN_COMPONENTS DFO_SEARCH_CACHE_LAYERS DFO_ADMISSION; do
+    plan $service "$registry/dfo-apis:$api_reads_rest" "$setting" "TIER"
+    run
+    expect "$setting counts" 3 "loses $setting"
+    plan $service "$registry/dfo-apis:$api_done" "$setting" "TIER"
+    run
+    expect "$setting passes once no settings class has it" 0 "does not read"
+done
+
+plan $service "$registry/dfo-apis:$api_tooling" "DFO_V2_MOUNT_SERVICE" "TIER"
+run
+expect "release tooling runs outside the image" 0 "does not read"
+[ -z "$(find "$WORK" -maxdepth 1 -name '*live*')" ] || { echo "FAIL: the plan's JSON was left behind"; failures=$((failures + 1)); }
 
 plan $service "$registry/dfo-apis:$api_done" "DFO_V2_MOUNT_SERVICE DATASETS_PRINCIPAL_SOURCE" "TIER"
 run

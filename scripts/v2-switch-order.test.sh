@@ -144,4 +144,17 @@ for env in dfo-dev dfo-prod; do
         echo "$env: [$now]${before:+ from [$before]}"
     fi
 done
+
+# The branch a pull request merges into decides whether its edits have an order.
+while read -r env branch expected; do
+    got="$(V2_SETTINGS_BRANCH="$branch" V2_SETTINGS_BASE=HEAD start_of "$env")"
+    [ "$got" = "$expected" ] || { echo "FAIL: $env into $branch starts from [$got], not [$expected]"; failed=1; }
+done <<'TABLE'
+dfo-dev dev HEAD
+dfo-dev main applied
+dfo-dev v2 applied
+dfo-prod dev HEAD
+dfo-prod main HEAD
+dfo-prod v2 applied
+TABLE
 exit "$failed"

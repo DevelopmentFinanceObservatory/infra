@@ -3,7 +3,7 @@ mock_provider "google" {
     defaults = { number = "533754688761" }
   }
   mock_data "google_secret_manager_secret_version" {
-    defaults = { secret_data = "{\"invokers\":{}}" }
+    defaults = { secret_data = "{\"invokers\":{},\"takedown_operators\":{\"operators\":\"group:operators@example.invalid\"}}" }
   }
 }
 mock_provider "time" {}
@@ -22,7 +22,6 @@ variables {
   token_verify_keys_version         = "1"
   datasets_service_token_audience   = "https://dfo-prod-apis-533754688761.europe-west1.run.app"
   datasets_takedown_image           = "example.invalid/dfo-apis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-  datasets_takedown_operators       = ["group:operators@example.invalid"]
   datasets_edge_purge_token_version = "1"
   datasets_edge_purge_zone_id       = "0123456789abcdef0123456789abcdef"
 }
@@ -33,6 +32,7 @@ run "v2_on" {
   assert {
     condition = (
       length(google_cloud_run_v2_job.datasets_takedown) == 1 &&
+      keys(google_cloud_run_v2_job_iam_member.datasets_takedown_operator) == ["operators"] &&
       contains(keys(google_cloud_scheduler_job.datasets_maintenance), "recover") &&
       contains(keys(google_cloud_scheduler_job.datasets_maintenance), "reconcile-slot-holds")
     )

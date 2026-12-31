@@ -3,9 +3,11 @@
 # each environment's settings at the revision an edit starts from.
 #
 # An environment applies from one branch, dfo-dev from `dev` and dfo-prod from
-# `main`, so the order of its edits is their order on that branch. A release
-# pull request carries dev's edits into `main` all at once, after dev applied
-# them one by one, so there dfo-dev has no order to check.
+# `main`, so the order of its edits is their order on that branch. A pull
+# request into another branch carries edits that were applied one by one
+# already, as a release does dev's into `main` and a sync does both into `v2`,
+# so there is no order to check. The one exception is `dev`, where each
+# dfo-prod edit is written before its release.
 #
 # checks.yml sets V2_SETTINGS_BASE to the commit a pull request merges into and
 # V2_SETTINGS_BRANCH to the branch. By hand the base is where the branch left
@@ -17,10 +19,13 @@
 start_of() {
     local branch=main base
     [ "$1" != dfo-dev ] || branch=dev
-    if [ "$1" = dfo-dev ] && [ "${V2_SETTINGS_BRANCH:-}" = main ]; then
-        echo applied
-        return
-    fi
+    case "$1 ${V2_SETTINGS_BRANCH:-}" in
+        "$1 " | "dfo-dev dev" | "dfo-prod main" | "dfo-prod dev") ;;
+        *)
+            echo applied
+            return
+            ;;
+    esac
     base="${V2_SETTINGS_BASE:-$(git -C "$ROOT" merge-base HEAD "origin/$branch" 2>/dev/null || true)}"
     [ -n "$base" ] && git -C "$ROOT" cat-file -e "$base^{commit}" 2>/dev/null || return 1
     echo "$base"

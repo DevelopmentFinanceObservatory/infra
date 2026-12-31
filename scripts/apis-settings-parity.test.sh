@@ -360,9 +360,8 @@ placeholders() {
         exit "$missing"
     ) || failed=1
 }
-placeholders dfo-dev token_verify_keys_version datasets_service_token_audience datasets_takedown_image \
-    datasets_takedown_operators
+placeholders dfo-dev token_verify_keys_version datasets_service_token_audience datasets_takedown_image
 placeholders dfo-prod token_verify_keys_version datasets_service_token_audience datasets_takedown_image \
-    datasets_takedown_operators datasets_edge_purge_token_version datasets_edge_purge_zone_id
+    datasets_edge_purge_token_version datasets_edge_purge_zone_id
 
 exit "$failed"

@@ -10,12 +10,13 @@
 # it opens as converted for good. Terraform sees only an environment change, so
 # the plan itself shows nothing wrong.
 #
-# A v2 setting is an environment variable whose name holds `V2_`, or
-# DATASETS_PRINCIPAL_SOURCE, which chooses the credential the /v2 callers use.
+# A v2 setting is an environment variable whose name holds `V2_`, or one of the
+# four other names in the API's v2_settings map.
 # For each one a plan removes, the script finds the commit the running image
 # was built from, fetches that commit from the public service repository, and
 # searches its source for the name in any case. The API's settings classes add
-# the DFO_ or DATASETS_ prefix themselves, so its names count without it too.
+# the DFO_, DFO_SEARCH_ or DATASETS_ prefix themselves, so its names count
+# without it too.
 #
 # The commit is the image's tag. The website deploys by digest, so for a
 # digest the script asks Artifact Registry for the tag, which needs
@@ -34,8 +35,12 @@ set -euo pipefail
 plan="${1:?usage: check-live-settings.sh <planfile>}"
 github="https://github.com/DevelopmentFinanceObservatory"
 
-# The JSON goes to a file first, as in check-destroys.sh.
-terraform show -json "$plan" >"$plan.live.json"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# The JSON goes to a file first, as in check-destroys.sh. It holds every value
+# of the plan in plain text, so it goes where the trap removes it.
+terraform show -json "$plan" >"$work/plan.json"
 
 # One line per removed setting: image, setting, resource address. A Job holds
 # its containers one template deeper than a service.
@@ -49,19 +54,17 @@ removed="$(jq -r '
   | .change.before | containers[]
   | .image as $image
   | .env[]?.name
-  | select(test("(^|_)V2_") or . == "DATASETS_PRINCIPAL_SOURCE")
+  | select(test("(^|_)V2_") or IN("DATASETS_PRINCIPAL_SOURCE", "DFO_TAKEDOWN_COMPONENTS",
+      "DFO_SEARCH_CACHE_LAYERS", "DFO_ADMISSION"))
   | select(. as $name | $kept | index($name) | not)
   | [$image, ., $address]
   | @tsv
-' "$plan.live.json" | sort -u)"
+' "$work/plan.json" | sort -u)"
 
 if [ -z "$removed" ]; then
   echo "This plan removes no v2 setting."
   exit 0
 fi
-
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
 
 # The commit an image was built from: its tag, or for a digest the tag the
 # registry gives that digest.
@@ -104,11 +107,17 @@ while IFS=$'\t' read -r image setting address; do
     exit 1
   }
   field="${setting#DFO_}"
-  # The application's own code: no tests, no prose, no generated documents.
-  if found="$(git -C "$dir" grep -liwE "$setting|${field#DATASETS_}" FETCH_HEAD -- \
+  field="${field#SEARCH_}"
+  field="${field#DATASETS_}"
+  # `admission` alone is a common word in the API's source, so only a settings
+  # field of that name counts.
+  [ "$setting" != DFO_ADMISSION ] || field='admission: Literal'
+  # The application's own code: no tests, no prose, no generated documents, and
+  # no release tooling, which runs outside the image.
+  if found="$(git -C "$dir" grep -liwE "$setting|$field" FETCH_HEAD -- \
     '*.py' '*.ts' '*.tsx' '*.js' '*.mjs' \
     ':(glob,exclude)**/test/**' ':(glob,exclude)**/tests/**' ':(exclude)*.test.*' \
-    ':(exclude)scripts/' ':(exclude)contract/' ':(exclude)evals/' ':(exclude)prototypes/')"; then
+    ':(exclude)scripts/' ':(exclude)deploy/' ':(exclude).github/' ':(exclude)contract/' ':(exclude)evals/' ':(exclude)prototypes/')"; then
     echo "::error::$address loses $setting, which its running image still reads (${image##*/}, $(head -n1 <<<"${found//FETCH_HEAD:/}")). Deploy the release that stops reading it first."
     reads=1
   else
