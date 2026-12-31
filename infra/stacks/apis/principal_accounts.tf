@@ -50,6 +50,9 @@ locals {
     var.namespace == "dfo-prod" ? "${var.namespace}-analytics-replay${local.workload_domain}" : null
   )
 
+  # Without `publish` the nightly's questions count against a guest's limits.
+  datasets_eval_account = var.namespace == "dfo-dev" ? "dfo-dev-apis-eval-nightly${local.workload_domain}" : null
+
   # The legacy extra readers can include individual people and groups.
   # Only service account members in this environment can carry grants.
   datasets_workload_readers = {
@@ -63,7 +66,7 @@ locals {
     ]
   }
   datasets_grant_accounts = merge({
-    publish = sort(distinct(compact(concat([local.datasets_ai_account], local.datasets_workload_readers.publish))))
+    publish = sort(distinct(compact(concat([local.datasets_ai_account, local.datasets_eval_account], local.datasets_workload_readers.publish))))
     pin     = sort(distinct(compact(concat([local.datasets_website_account], local.datasets_workload_readers.pin))))
     refresh = sort(distinct(compact(concat([local.datasets_ai_account, local.datasets_website_account], local.datasets_workload_readers.refresh))))
     verify  = compact([local.datasets_replay_account])
@@ -71,9 +74,14 @@ locals {
     # the Job and its bearer-only route before switching workload authority.
     share_import       = []
     component_accounts = compact([local.datasets_website_account])
-    }, var.namespace == "dfo-prod" ? {
-    records = ["${var.namespace}-analytics-topic-specs${local.workload_domain}"]
-  } : {})
+    }, {
+    # The records readers return every member of a dataset, so an environment
+    # gives them to one account at most.
+    for namespace, account in {
+      dfo-prod = "dfo-prod-analytics-topic-specs${local.workload_domain}"
+      dfo-dev  = local.datasets_eval_account
+    } : "records" => [account] if namespace == var.namespace
+  })
   # The principal source and what account mode needs travel as one group, so a
   # container never holds the source without the audience and accounts.
   datasets_principal_env = merge(

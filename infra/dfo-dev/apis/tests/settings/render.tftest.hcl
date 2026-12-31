@@ -25,11 +25,23 @@ run "render" {
 
   assert {
     condition = (
-      !contains(keys(local.datasets_grant_accounts), "records") &&
       length(google_secret_manager_secret.records_principal) == 0 &&
       length(local.records_principal_secret_env) == 0
     )
-    error_message = "Dev must have no Topics records grant or credential."
+    error_message = "Dev must have no Topics records credential."
+  }
+
+  # Any pull request job can mint the eval reader, so only the account of the
+  # nightly workflow on dev may hold a grant.
+  assert {
+    condition = (
+      local.datasets_grant_accounts.records == [local.datasets_eval_account] &&
+      toset(local.datasets_grant_accounts.publish) == toset([local.datasets_ai_account, local.datasets_eval_account]) &&
+      local.datasets_eval_account == "${google_service_account.apis_eval_nightly.account_id}@dev-fin-observatory.iam.gserviceaccount.com" &&
+      endswith(google_service_account_iam_member.apis_eval_nightly_wif.member, "/.github/workflows/eval-nightly.yml@refs/heads/dev") &&
+      !strcontains(jsonencode(local.datasets_grant_accounts), google_service_account.eval_reader.account_id)
+    )
+    error_message = "The nightly eval must hold records and publish on dev, and the eval reader nothing."
   }
 
   # The service's environment merges this local whole (main.tf); the worker and
