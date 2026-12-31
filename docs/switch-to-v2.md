@@ -53,7 +53,17 @@ An edit counts as done when its apply has finished and its proof below has passe
 
 ## Go or no-go
 
-Step 1 passes when each line below does, on the commits that will be released and on production's server sizes. Step 2 gives the last two. Write each result with its commit and date in the release pull request of step 8.
+Step 1 passes when each line below does, on the commits that will be released and on the servers that production will run. Step 2 gives the last two. Write each result with its commit and date in the release pull request of step 8.
+
+The v2 environment differs from production in ways that change these results. Before the tests, with the owner's yes, set there:
+
+- The API servers that the owner chooses for production: `apis_cpu`, `apis_memory`, the instance limits, `apis_max_request_concurrency`, `apis_cpu_always_allocated` and `warm_before_ready`. The v2 environment and dev have 1 processor and 4 GiB, production 2 and 8. Two analysis renders at once need more than 4 GiB, so a server of 4 needs a lower memory limit for each render. Before step 8, dev and production take the values that passed, in an edit of their own. Prove it with `gcloud run services describe`, since production's 160 requests for each server stand in no file.
+- `DFO_V2_DEFINITION_ROWS` and `DFO_V2_LIVE_SLOT_PASS` on, each after its Job (`infra/dfo-v2/apis/README.md`, "Settings that need a Job run first"). Otherwise dev is the first place that runs them.
+
+Two differences stay, so write them beside the results:
+
+- The v2 environment reads dev's graph server, which has half of production's processors and memory, one instance against two, and a tenth of its Spanner units. Speed and load come out worse than in production, and a load test slows dev.
+- Its daily limits are 100 times production's (`DFO_V2_DAILY_LIMIT_SCALE`), with 500 guest charts a day against 50. No test there shows when production refuses a caller.
 
 | Test | Pass mark |
 | --- | --- |
@@ -349,7 +359,8 @@ Each belongs to the owner and holds the step beside it:
 - The date of the switch, and with it the date in the notice (step 20).
 - When `GET /v2` stops saying `stability: preview`. The 180 days' notice of a breaking change starts then (step 20).
 - How many charts a day an address may make without signing in: `guest_issue_daily_max` is 50 in production, 5 by default in dev and 500 in the v2 environment (step 15).
-- The warm instance of the question parser, about $39 a month (step 8), and a second API server that is always on.
+- The size and number of the API's servers, a second one that is always on included (step 1).
+- The warm instance of the question parser, about $39 a month (step 8).
 - The daily ceiling of model spending on `/v2`. `model_spend_ceiling_usd` is $10, of which $4 is for people who are not signed in, at most $0.67 in an hour. About two heavy addresses can use up an hour, and then new questions fail for all of them. The cap for each caller, [#1377](https://github.com/DevelopmentFinanceObservatory/apis/pull/1377), is in the second build alone (step 15).
 - Erasing the text of version 1 shares that were already taken down, for good (step 8).
 - Erasing the assistant's copy of every deleted Studio conversation, for good (step 24).
