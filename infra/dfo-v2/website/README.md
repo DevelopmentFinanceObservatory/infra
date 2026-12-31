@@ -26,6 +26,10 @@ Through `gcloud run services proxy`, `Origin` stays the local address while `Hos
 
 A visitor who owns components needs an identity, and this deployment issues none in the browser. `sign_in_providers = []` offers no account. Guest registration needs a Turnstile site key (`turnstile_site_key`) and a real key in `dfo-v2-website-turnstile-secret-key`, which holds a blank placeholder, and a request whose `Origin` is the service's own origin. Until a sign-in provider or Turnstile widget is supplied, Studio creates components with no owner, and the owner journeys (edit, withdraw, guest move and account deletion) can only be tested with tokens signed by hand.
 
+## Required website release
+
+Apply this root only once the website release that contains website pull request #558 serves here. An earlier release reads `V2_*_ENABLED`, `DFO_PRINCIPAL` and `LIVE_REFRESH_PRINCIPAL`, which the stack does not set. It then serves no `/v2` page and refuses to pin a dataset, and one that sends no `x-dfo-service-token` cannot refresh a live share. The release needs the signing key below before it starts, and the earlier form of the stack accepts it too, so apply the key first, deploy the release, and then apply this root. On a first build, deploy that release and no earlier one.
+
 ## Signing key and deployer
 
 Pass `TF_VAR_token_signing_key_version` on every plan, the numeric version of `dfo-v2-token-signing-key` that holds the private JWK. The plan fails without it. Publish the key pair and apply ../apis first, then this root, then ../ai (../apis/README.md, "Order").

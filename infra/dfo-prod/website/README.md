@@ -138,6 +138,12 @@ gcloud storage cat gs://dfo-prod-docs-corpus-prod-fin-observatory/versions/<vers
 
 `version` in `current.json` must be the promoted version, and the archive's hash must equal its `sha256`. Then approve the website's production deploy. Once it serves, `https://developmentfinance.org/api/docs/corpus` answers 200 with `live_version` equal to that version, and the service logs `docs_corpus_loaded` without `docs_corpus_refused`.
 
+## Required website release
+
+Merge this stack's settings only once the website release that contains website pull request #558 serves here. An earlier release reads `V2_*_ENABLED`, `DFO_PRINCIPAL` and `LIVE_REFRESH_PRINCIPAL`, which this stack does not set. It then serves no `/v2` page and refuses to pin a dataset, and one that sends no `x-dfo-service-token` cannot refresh a live share. A rollback to one needs those settings back first.
+
+The release needs `token_signing_key_version` before it starts, and the earlier form of this stack accepts that value too. So publish the key, set the version and apply, deploy the release, and then merge these settings.
+
 ## Visitor token signing
 
 Publish the private P-256 JWK with its `kid` out of band to `dfo-prod-token-signing-key`. Set `token_signing_key_version` to its numeric version only after the API accepts the matching public key. Only the website runtime gets the signing key. The issuer is `https://dfo-prod.tokens.developmentfinance.org` and the audience is `api.developmentfinance.org`. Keep the versions needed by revisions within the rollback window. The plan fails without a version, since the website does not start in production without the key.

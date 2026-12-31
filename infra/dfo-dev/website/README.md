@@ -327,6 +327,12 @@ Then deploy the website, check that `/docs`, a page and its `.md` twin answer 20
 uv run dfo-docs-publish mark-good --bucket gs://dfo-dev-docs-corpus-dev-fin-observatory
 ```
 
+## Required website release
+
+Merge this stack's settings only once the website release that contains website pull request #558 serves here. An earlier release reads `V2_*_ENABLED`, `DFO_PRINCIPAL` and `LIVE_REFRESH_PRINCIPAL`, which this stack does not set. It then serves no `/v2` page and refuses to pin a dataset, and one that sends no `x-dfo-service-token` cannot refresh a live share. A rollback to one needs those settings back first.
+
+The release needs `token_signing_key_version` before it starts, and the earlier form of this stack accepts that value too. So publish the key, set the version and apply, deploy the release, and then merge these settings.
+
 ## Visitor token signing
 
 Publish the private P-256 JWK with its `kid` out of band to `dfo-dev-token-signing-key`. Set `token_signing_key_version` to its numeric version only after the API accepts the matching public key. Only the website runtime gets the signing key. The issuer is `https://dfo-dev.tokens.developmentfinance.org` and the audience is `api.developmentfinance.org`. Keep the versions needed by revisions within the rollback window. The plan fails without a version, since the website does not start in production without the key.
