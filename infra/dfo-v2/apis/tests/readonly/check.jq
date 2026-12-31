@@ -25,17 +25,19 @@ def database: "dfo-dev-dc-instance/dfo-dev-dc-db";
 def connection: "northamerica-northeast1/dfo_dev_dc_spanner_connection";
 
 # Every reader invokes the mixer. The serving identities and the graph builder
-# read its revision. Only the two builders read Spanner and BigQuery.
-def grants:
+# read its revision, and so does the origin catalogue job where it publishes
+# Graph documents. Only the two builders read Spanner and BigQuery.
+def grants($documents):
   [(("apis-run", "datasets-worker-run", "search-catalogue-job", "graph-release-job",
      "origin-catalogue-job") | ["roles/run.invoker", sa(.), service]),
    (("apis-run", "datasets-worker-run", "graph-release-job") | ["roles/run.viewer", sa(.), service]),
    (("graph-release-job", "origin-catalogue-job") | ["roles/spanner.databaseReader", sa(.), database]),
    ["roles/spanner.viewer", sa("origin-catalogue-job"), "dfo-dev-dc-instance"],
    ["roles/bigquery.connectionUser", sa("origin-catalogue-job"), connection],
-   ["roles/bigquery.jobUser", sa("origin-catalogue-job"), "project"]] | sort;
+   ["roles/bigquery.jobUser", sa("origin-catalogue-job"), "project"],
+   (if $documents then ["roles/run.viewer", sa("origin-catalogue-job"), service] else empty end)] | sort;
 
-def check_plan($memo):
+def check_plan($run):
   map(select(.mode == "managed") | {type, address} + .change.after)
   | check(all(.[] | select((.type | startswith("google_spanner") or startswith("google_bigquery"))
                            or .role == "roles/bigquery.jobUser"); .project == dev);
@@ -52,7 +54,9 @@ def check_plan($memo):
            | [.http_get[0].path, .period_seconds, .timeout_seconds, .failure_threshold]]
             == [["/internal/refresh", 60, 60, 5]];
           "The API must have the refresh route as its liveness probe")
-  | check(([.[] | select(.project == dev) | [.role, .member, scope]] | sort) == grants;
+  | any(.[]; .address == "google_cloud_run_v2_service_iam_member.catalogue_documents_viewer[0]") as $documents
+  | check($documents == ($run | IN("load_test", "publish_documents_first")); "Only the load test may publish Graph documents")
+  | check(([.[] | select(.project == dev) | [.role, .member, scope]] | sort) == grants($documents);
           "Unexpected dev IAM principals, roles or scopes")
   | check(([.[] | select(.type == "google_cloud_scheduler_job" and
                          (.name | test("graph-release|origin-catalogue|search-catalogue")))
@@ -94,7 +98,7 @@ def check_plan($memo):
     | $env["dfo-v2-datasets-worker"] as $worker
     | $env["dfo-v2-graph-release"] as $builder
     | [$env["dfo-v2-origin-catalogue"], $env["dfo-v2-origin-catalogue-candidate"]] as $catalogues
-    | check($apis.DFO_V2_ANSWER_MEMO == (if $memo then "true" else "false" end); "Wrong memo mode")
+    | check($apis.DFO_V2_ANSWER_MEMO == (if $run == "readonly_memo" then "true" else "false" end); "Wrong memo mode")
     | check(all($apis, $worker; .DFO_GRAPH_GENERATION_SERVICE == generation and
                 .GOOGLE_CLOUD_PROJECT == "v2-fin-observatory" and
                 .GRAPH_RELEASE_URI == "gs://dfo-v2-graph-release-v2-fin-observatory/" and
@@ -130,7 +134,7 @@ def check_plan($memo):
 
 # $runs names the runs whose plans to check, sorted.
 [inputs | if .type == "test_plan" and (."@testrun" as $run | $runs | index($run))
-          then ."@testrun" as $run | .test_plan.resource_changes | check_plan($run == "readonly_memo") | $run
+          then ."@testrun" as $run | .test_plan.resource_changes | check_plan($run) | $run
           elif .type == "diagnostic" and (.diagnostic.summary != "Invalid value for variable" or
                                            (."@testrun" // "" | startswith("reject_") | not))
           then .diagnostic | debug | empty
