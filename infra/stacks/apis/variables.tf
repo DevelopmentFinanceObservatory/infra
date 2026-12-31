@@ -89,10 +89,8 @@ variable "search_jev_traffic_pct" {
 # are added at all, and a wildcard is never used. It is also the first-party
 # list each /v2 route that takes a browser write checks a request's Origin
 # against, refusing any other 403. The website's gateway forwards the
-# browser's Origin, so a plan that mounts /v2 search or datasets for the
-# website lists the website's origin: dfo-prod/apis/v2-on.tfvars and
-# dfo-v2/apis/consumers.tfvars do, and scripts/apis-settings-parity.test.sh
-# checks it. The default renders keep it empty.
+# browser's Origin, so each environment lists its website's origin,
+# which scripts/apis-settings-parity.test.sh checks.
 variable "dfo_cors_origins" {
   description = "Comma-separated allowlist of browser origins permitted to call the API cross-origin, applied platform-wide across every mounted surface. Empty disables CORS headers entirely; never set to a wildcard."
   type        = string
@@ -272,19 +270,19 @@ variable "dfo_presentation_surface" {
 }
 
 variable "datasets_first_party_principal_readers" {
-  description = "IAM members granted secretAccessor on the datasets first-party principal secret alone, humans who need to read the value directly rather than through a running service. Empty by default: the `apis` and `ai` services carry the value between themselves through their own secret_env_vars grants, so no human needs read access until one does."
+  description = "IAM members granted secretAccessor on the datasets first-party principal secret alone, humans who need to read the value directly rather than through a running service. Empty by default: the `ai` service carries the value through its own secret_env_vars grant. A service account of this project listed here also holds the API's publish grant (principal_accounts.tf)."
   type        = list(string)
   default     = []
 }
 
 variable "datasets_pin_principal_readers" {
-  description = "IAM members granted secretAccessor on the datasets pin principal secret alone, humans who need to read the value directly rather than through a running service. Empty by default: the `apis` service mounts it directly and the `website` stack's service carries it through its own secret_env_vars grant, so no human needs read access until one does."
+  description = "IAM members granted secretAccessor on the datasets pin principal secret alone, humans who need to read the value directly rather than through a running service. Empty by default. A service account of this project listed here also holds the API's pin grant (principal_accounts.tf)."
   type        = list(string)
   default     = []
 }
 
 variable "live_refresh_principal_readers" {
-  description = "IAM members granted secretAccessor on the live-refresh principal secret alone, for humans who need to read the value directly. Empty by default, because the `apis` service mounts it directly and the `ai` and `website` stacks' services carry it through their own secret_env_vars grants, so no human needs read access until one does."
+  description = "IAM members granted secretAccessor on the live-refresh principal secret alone, for humans who need to read the value directly. Empty by default: the `ai` service carries the value through its own secret_env_vars grant. A service account of this project listed here also holds the API's refresh grant (principal_accounts.tf)."
   type        = list(string)
   default     = []
 }
@@ -334,7 +332,7 @@ variable "datasets_worker_min_instances" {
 # through a project role or run.invoker and run.viewer through the principals
 # secret's invokers object.
 variable "allow_unauthenticated" {
-  description = "Grant roles/run.invoker on the apis service to allUsers. True lets any caller reach the run.app URL with no token. False admits the website and ai runtime service accounts (granted in their own stacks), the grants other files in this stack make on the service by resource reference (dev's eval_reader.tf and sdk_e2e.tf), the members in the principals secret's invokers object, and people who hold a project role with run.routes.invoke and reach the service through `gcloud run services proxy`."
+  description = "Grant roles/run.invoker on the apis service to allUsers. True lets any caller reach the run.app URL with no token. False admits the website and ai runtime service accounts (granted in their own stacks), the grants other files in this stack make on the service by resource reference (dev's eval_reader.tf, eval_nightly.tf and sdk_e2e.tf), the members in the principals secret's invokers object, and people who hold a project role with run.routes.invoke and reach the service through `gcloud run services proxy`."
   type        = bool
 }
 

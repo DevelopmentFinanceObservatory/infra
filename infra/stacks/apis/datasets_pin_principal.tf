@@ -1,15 +1,7 @@
-# The datasets pin principal: the shared bearer value the pin door compares
-# the `x-dfo-principal` header against (`datasets_api.doors.pin`). Unset, the
-# door reads an empty allowlist and refuses every caller regardless of
-# header -- its own fail-closed default. A separate value from
-# `datasets_first_party_principal.tf`'s: a pin has no unpin route, so
-# holding this value lets a caller commit a dataset artifact permanently, a
-# narrower but more consequential grant than the publish door's value, and
-# the two doors' allowlists have to be free to rotate independently.
-# While var.allow_unauthenticated is true, any caller reaches the apis
-# service, so a caller who learns this value reaches pin. With it false, only
-# identities holding an invoker grant reach the service and this value is a
-# second check behind Cloud Run IAM. See "Caller authentication" in the README.
+# The datasets pin principal: a bearer value no running service mounts. The API
+# admits first-party callers by their service account (principal_accounts.tf).
+# The secret stays until a change of its own removes it, since a deleted secret
+# version cannot be restored.
 
 locals {
   # Single counter for the write-only pair below. The ephemeral value
@@ -40,20 +32,12 @@ resource "google_secret_manager_secret_version" "datasets_pin_principal" {
 
   lifecycle {
     # A counter bump replaces this resource, and the replacement must exist
-    # before the old version is destroyed so this stack's own pinned
-    # reference never points at nothing.
+    # before the old version is destroyed, so `latest` always resolves.
     create_before_destroy = true
   }
 }
 
-# Humans who need to read the value directly -- to pin from a laptop against
-# deployed dev, or to configure a local `.env` that points at deployed dev
-# instead of a local dfo-apis -- read it from Secret Manager rather than
-# passing it around; each grant is scoped to this one secret. Empty by
-# default: this stack mounts it directly (below), and the `website` stack's
-# service carries it between the two through its own
-# `secret_env_vars` grant (see that stack's `main.tf`), so no human needs
-# read access until one does.
+# Each grant is scoped to this one secret.
 resource "google_secret_manager_secret_iam_member" "datasets_pin_principal_readers" {
   for_each  = toset(var.datasets_pin_principal_readers)
   secret_id = google_secret_manager_secret.datasets_pin_principal.secret_id

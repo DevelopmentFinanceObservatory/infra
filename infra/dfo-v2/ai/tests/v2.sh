@@ -8,8 +8,7 @@
 # nothing and schedules nothing. It mounts dev's Jev secret and grants the
 # runtime account that one. No other planned value names a dev or production
 # resource, and the deployer's one registry grant is writer on this root's
-# dfo-ai. Each V2_* switch that is on needs API settings, listed in NEEDS
-# below, and ../apis/consumers.tfvars must turn those on. Extra arguments go to terraform test, for a negative control.
+# dfo-ai. Extra arguments go to terraform test, for a negative control.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 plan="$(mktemp)"
@@ -49,25 +48,3 @@ jq -n -e --arg jev projects/dev-fin-observatory/secrets/dfo-dev-ai-typesafe-api-
            | map({type, repository: .change.after.repository, role: .change.after.role}))
             == [{type: "google_artifact_registry_repository_iam_member", repository: "dfo-ai", role: "roles/artifactregistry.writer"}]
         ] | all' <"$plan"
-
-# <harness switch> <the API setting it needs and its value>. The service mount
-# serves the Presentation catalogue.
-NEEDS='V2_GRAPH_ENABLED DFO_V2_MOUNT_GRAPH true
-V2_PRESENTATION_ENABLED DFO_V2_MOUNT_SERVICE true
-V2_COMPONENTS_ENABLED DFO_V2_MOUNT_COMPONENTS true
-V2_COMPONENTS_ENABLED DFO_V2_COMPONENT_WRITES true'
-on="$(jq -n -r '
-  [inputs | select(.type == "test_plan") | .test_plan.resource_changes[]
-   | select(.mode == "managed" and .type == "google_cloud_run_v2_service")] | first
-  | .change.after.template[0].containers[0].env[] | select(.name | startswith("V2_")) | select(.value == "true") | .name' <"$plan")"
-checked=0
-while read -r switch setting value; do
-    grep -qxF "$switch" <<<"$on" || continue
-    checked=$((checked + 1))
-    grep -qE "^ *$setting *= *\"$value\"" ../apis/consumers.tfvars || {
-        echo "FAIL: $switch is on and ../apis/consumers.tfvars does not set $setting to $value" >&2
-        exit 1
-    }
-done <<<"$NEEDS"
-echo "harness switches: checked $checked API settings"
-[ "$checked" -gt 0 ] || { echo "FAIL: no harness switch was checked against the API overlay" >&2; exit 1; }

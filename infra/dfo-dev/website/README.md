@@ -98,27 +98,9 @@ Rotating a client is a new version on each secret. The mounts track `latest`, bu
 
 `POSTHOG_KEY` and `POSTHOG_HOST` point the app's usage telemetry (the curated event list the telemetry plan describes; events, not pageview autocapture) at the DFO project on PostHog Cloud EU. The key is a project API key, a public write-only token that PostHog designs to ship in client-side JavaScript, so it is a plain env var set in `env.auto.tfvars`, not a Secret Manager entry; anyone holding it can send events but read nothing. The org and project are managed in the PostHog UI (org owned by ONE/Ode, EU region, free tier at setup time), not by Terraform. The free tier allows one project, so staging and production share it and every event carries an `environment` property; rotating the key (PostHog project settings) is a `posthog_key` change in each environment's `env.auto.tfvars` plus the usual new-revision roll.
 
-## Datasets pin principal
-
-`DFO_PRINCIPAL` is the bearer value the app sends as the `x-dfo-principal` header on its server-side `POST /api/datasets/{spec_id}/{content_version}/pin` call, in `createSearchShare`'s snapshot path (`src/lib/search/searchShare.ts` in `dfo-website`). Unset or refused, that call fails and the module catches the error: the snapshot share still saves, unpinned, so a stale or missing value fails silently rather than surfacing to the visitor.
-
-The secret is created and rotated in the `apis` stack, as `dfo-dev-datasets-pin-principal`, and is this door's only value: the datasets publish door reads a separate secret. This stack reads it through `var.datasets_pin_principal_secret_id`, a plain value copied from the `apis` stack's secret id, the same cross-stack pattern `var.datasets_first_party_principal_secret_id` in the `ai` stack records — not a `data "google_secret_manager_secret"` source like `STUDIO_TOKEN` above, because a data source resolves against live state at plan time, so this stack's plan would fail whenever the `apis` stack had not yet created the secret.
-
-The mount reads `latest` rather than a pinned version: this stack holds no version resource of its own to pin against, and the `apis` stack owns rotation. A `terraform apply` here is a no-op after a rotation in `apis` — this stack's own configuration hasn't changed — so the value only reaches a running instance on a new revision: a `dfo-website` deploy of the `staging` branch, or `gcloud run services update dfo-dev-website-staging --region northamerica-northeast1 --update-labels=pin-principal-rotated=<n>` to force one without a new image.
-
-Any visitor can reach this call: `allow_unauthenticated = true` above means nobody has to sign in to create a search share, and a snapshot share's capture step mints and pins on that visitor's behalf. The value is a shared bearer, the same exposure the `apis` stack's README records for the publish door: while the apis service admits anonymous callers, anyone who learns it can pin the same as this service can, and pinning has no reverse route. Once the apis service drops `allow_unauthenticated`, only identities holding `roles/run.invoker` on it reach the pin door at all, and this value becomes a second check.
-
-## Live-refresh principal
-
-`LIVE_REFRESH_PRINCIPAL` is the bearer value the app sends server-side when a live Studio share opens. It goes in the `x-dfo-principal` header on the `dfo-apis` frame refresh and Presentation render calls, and in `Authorization: Bearer` on the `dfo-ai` `POST /api/studio/refresh` call. It never reaches the browser. Unset or empty, the app offers no Live Data option when a visitor shares a canvas or card.
-
-The secret is created and rotated in the `apis` stack, as `dfo-dev-live-refresh-principal`. This stack reads it through `var.live_refresh_principal_secret_id`, a plain value copied from that stack's secret id, the same cross-stack pattern as `var.datasets_pin_principal_secret_id` above. When both stacks change in one merge, `apply.yml` applies `apis` first, since it lists `apis` as a producer stack.
-
-The mount reads `latest`, so the value reaches a running instance only on a new revision after a rotation in `apis`. A `dfo-website` deploy of the `staging` branch creates one, and `gcloud run services update dfo-dev-website-staging --region northamerica-northeast1 --update-labels=live-refresh-principal-rotated=<n>` forces one without a new image.
-
 ## Caller principal
 
-`DFO_CALLER_PRINCIPAL` is the value the app sends as `x-dfo-caller-principal` on every `dfo-apis` call, so `dfo-apis` trusts the `x-dfo-caller` digest beside it. Unset, the app sends neither header. The secret is created and rotated in the `apis` stack, as `dfo-dev-caller-principal`, and this stack reads it through `var.caller_principal_secret_id`, the same cross-stack pattern as `var.live_refresh_principal_secret_id` above. The mount reads `latest`, so a rotation reaches a running instance only on a new revision, as for the live-refresh principal.
+`DFO_CALLER_PRINCIPAL` is the value the app sends as `x-dfo-caller-principal` on every `dfo-apis` call, so `dfo-apis` trusts the `x-dfo-caller` digest beside it. Unset, the app sends neither header. The secret is created and rotated in the `apis` stack, as `dfo-dev-caller-principal`, and this stack reads it through `var.caller_principal_secret_id`, a plain value copied from that stack's secret id. A `data` lookup would fail this stack's plan whenever the `apis` stack had not yet created the secret. When both stacks change in one merge, `apply.yml` applies `apis` first, since it lists `apis` as a producer stack. The mount reads `latest`, so a rotation reaches a running instance only on a new revision. A `dfo-website` deploy of the `staging` branch creates one, and `gcloud run services update dfo-dev-website-staging --region northamerica-northeast1 --update-labels=caller-principal-rotated=<n>` forces one without a new image.
 
 ## Feedback Slack webhook
 
@@ -307,7 +289,7 @@ On exit 1, read the `share <id>:` lines in the execution's logs, fix the cause, 
 
 ## Library share check
 
-`library_share_check.tf` builds the Job `dfo-dev-website-staging-library-share-check`, which runs dfo-website's `node dist/check-library-shares.cjs` every day at 06:00 UTC from the Cloud Scheduler job `dfo-dev-website-staging-library-share-check-tick`. It lists the published rows of `library_artifact` and reads each one's share, slot cards and slot rows from dfo-apis as the Library page does. Each failed read logs one JSON line with `event` `library_share_check_failed`, and the run exits 1 when any artifact fails or the run cannot run. dfo-website's `docs/development.md` ("Library share check") lists the failure classes. It uses the website’s `V2_COMPONENTS_ENABLED` and `V2_VERSIONS_ENABLED` settings and its `LIVE_REFRESH_PRINCIPAL` mount, so its share reads switch with the service.
+`library_share_check.tf` builds the Job `dfo-dev-website-staging-library-share-check`, which runs dfo-website's `node dist/check-library-shares.cjs` every day at 06:00 UTC from the Cloud Scheduler job `dfo-dev-website-staging-library-share-check-tick`. It lists the published rows of `library_artifact` and reads each one's share, slot cards and slot rows from dfo-apis as the Library page does. Each failed read logs one JSON line with `event` `library_share_check_failed`, and the run exits 1 when any artifact fails or the run cannot run. dfo-website's `docs/development.md` ("Library share check") lists the failure classes.
 
 The Job runs as the service's runtime account with the service's `WEBSITE_DB_*` settings and `SEARCH_API_BASE`, and calls dfo-apis with an ID token minted as that account, which `website_apis_invoker` already allows. It uses the service's PSC network, 1 GiB of memory, a 3600-second timeout and no retry, since the check rereads a transient failure itself. The deployer holds `roles/run.developer` on it, and the Scheduler calls the Cloud Run Admin API as `dfo-dev-website-stg-libchk-sch`, which holds `roles/run.invoker` on this Job alone. The Job exists in both environments, since Library admins publish while `library_enabled` is false.
 
@@ -345,12 +327,18 @@ Then deploy the website, check that `/docs`, a page and its `.md` twin answer 20
 uv run dfo-docs-publish mark-good --bucket gs://dfo-dev-docs-corpus-dev-fin-observatory
 ```
 
+## Required website release
+
+Merge this stack's settings only once the website release that contains website pull request #558 serves here. An earlier release reads `V2_*_ENABLED`, `DFO_PRINCIPAL` and `LIVE_REFRESH_PRINCIPAL`, which this stack does not set. It then serves no `/v2` page and refuses to pin a dataset, and one that sends no `x-dfo-service-token` cannot refresh a live share. A rollback to one needs those settings back first.
+
+The release needs `token_signing_key_version` before it starts, and the earlier form of this stack accepts that value too. So publish the key, set the version and apply, deploy the release, and then merge these settings.
+
 ## Visitor token signing
 
-Publish the private P-256 JWK with its `kid` out of band to `dfo-dev-token-signing-key`. Set `token_signing_key_version` to its numeric version only after the API accepts the matching public key. Only the website runtime gets the signing key. The issuer is `https://dfo-dev.tokens.developmentfinance.org` and the audience is `api.developmentfinance.org`. Keep the versions needed by revisions within the rollback window. Setting a signing version supplies the signer configuration without opening visitor token routes.
+Publish the private P-256 JWK with its `kid` out of band to `dfo-dev-token-signing-key`. Set `token_signing_key_version` to its numeric version only after the API accepts the matching public key. Only the website runtime gets the signing key. The issuer is `https://dfo-dev.tokens.developmentfinance.org` and the audience is `api.developmentfinance.org`. Keep the versions needed by revisions within the rollback window. The plan fails without a version, since the website does not start in production without the key.
 
-## Step 6 website rollout
+## Guests and v1 route notices
 
-Use `website_v2` to configure the gateway and each consumer separately. All switches default to off. Pin `token_signing_key_version` before enabling visitor tokens. Guest registration uses the existing Turnstile keys and caller HMAC, with `guest_issue_daily_max` defaulting to five per address per UTC day. The API must grant the website workload `component_accounts` before enabling component account operations. Obtain release approval first. Even deletion of an account with no components records a fence that older images cannot honor. Enable Studio and Library component writes after tokens and the account operations are serving.
+The website serves `/v2` and component pages on every start. Guest registration uses the Turnstile keys and caller HMAC, with `guest_issue_daily_max` defaulting to five per address per UTC day. The API must grant the website's runtime account `component_accounts` ("Workload grants" in `infra/dfo-dev/apis/README.md`), which moves, counts and deletes an account's components. Deleting an account records a fence that an older API image cannot honour, even for an account with no components.
 
-Use `v1_route_notices` for notices by route group. Give each notice a UTC `deprecated_at` and an optional `sunset_at`. An empty map sends no headers. Keep `v1_route_retirements` empty until the matching release passes the traffic, notice and destination checks for each group. Terraform reconciles these values with the other service settings.
+Use `v1_route_notices` for notices by route group. Give each notice a UTC `deprecated_at` and an optional `sunset_at`. An empty map sends no headers. Terraform reconciles these values with the other service settings.

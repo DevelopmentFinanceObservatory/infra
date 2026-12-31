@@ -14,8 +14,6 @@ studio_api_base                     = "https://dfo-dev-ai-zms5lj4zhq-nn.a.run.ap
 search_api_base                     = "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app"
 apis_service_name                   = "dfo-dev-apis" # apis output service_name
 website_url                         = "https://dfo-dev-website-staging-zms5lj4zhq-nn.a.run.app"
-datasets_pin_principal_secret_id    = "dfo-dev-datasets-pin-principal"
-live_refresh_principal_secret_id    = "dfo-dev-live-refresh-principal"
 caller_principal_secret_id          = "dfo-dev-caller-principal"
 share_import_principal_secret_id    = "dfo-dev-share-import-principal"
 caller_hmac_key_secret_id           = "dfo-dev-caller-hmac-key"
@@ -61,3 +59,8 @@ admin_emails_version = "2"
 # for an account that does not exist, so a dfo-dev apply fails until that
 # stack has created it.
 docs_corpus_promoter_service_account = "dfo-prod-docs-publisher@prod-fin-observatory.iam.gserviceaccount.com"
+
+# The numeric version of dfo-dev-token-signing-key that holds the private JWK, which
+# the operator publishes. The plan fails while it is unset (README.md, "Visitor
+# token signing").
+token_signing_key_version = null

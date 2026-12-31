@@ -1,8 +1,3 @@
-# Read from env.auto.tfvars and any -var-file the run passes.
-variable "v2_settings" {
-  type = map(string)
-}
-
 mock_provider "google" {
   mock_data "google_project" {
     defaults = { number = "950587840944" }
@@ -28,6 +23,9 @@ override_data {
 variables {
   platform_psc_service_attachment_uri = "projects/test/regions/northamerica-northeast1/serviceAttachments/test"
   platform_dns_name                   = "test.northamerica-northeast1.sql.goog"
+  datasets_takedown_image             = "example.invalid/dfo-apis@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  datasets_takedown_operators         = ["group:operators@example.invalid"]
+  token_verify_keys_version           = "7"
 }
 
 # Make the IAM principals visible in the mocked plans.
@@ -81,18 +79,21 @@ override_resource {
   }
 }
 
-run "readonly" {
-  command = plan
-  assert {
-    condition     = var.use_dev_mixer && !local.v2_on.DFO_V2_ANSWER_MEMO && !var.allow_unauthenticated
-    error_message = "The replay must start private with the dev mixer enabled and memo disabled."
+override_resource {
+  target          = google_service_account.datasets_takedown
+  override_during = plan
+  values = {
+    name   = "projects/v2-fin-observatory/serviceAccounts/dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
+    email  = "dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
+    member = "serviceAccount:dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com"
   }
 }
 
-run "readonly_memo" {
+run "readonly" {
   command = plan
-  variables {
-    v2_settings = merge(var.v2_settings, { DFO_V2_ANSWER_MEMO = "true" })
+  assert {
+    condition     = var.use_dev_mixer && !var.allow_unauthenticated
+    error_message = "The replay must start private with the dev mixer enabled."
   }
 }
 
@@ -117,7 +118,7 @@ run "reject_allow_unauthenticated" {
   variables {
     allow_unauthenticated = true
   }
-  expect_failures = [var.use_dev_mixer]
+  expect_failures = [var.use_dev_mixer, var.isolated_service_accounts]
 }
 
 run "reject_project_id" {
@@ -125,7 +126,7 @@ run "reject_project_id" {
   variables {
     project_id = "another-project"
   }
-  expect_failures = [var.use_dev_mixer]
+  expect_failures = [var.use_dev_mixer, var.isolated_service_accounts]
 }
 
 run "reject_datasets_sdmx_base_url" {
@@ -178,14 +179,4 @@ run "reject_incompatible_declarations" {
     graph_release_withhold_datasets = ["IATI"]
   }
   expect_failures = [var.use_dev_mixer]
-}
-
-run "reject_drain_with_memo" {
-  command = plan
-  variables {
-    replay_drained                = true
-    datasets_worker_min_instances = 0
-    v2_settings                   = merge(var.v2_settings, { DFO_V2_ANSWER_MEMO = "true" })
-  }
-  expect_failures = [var.replay_drained]
 }

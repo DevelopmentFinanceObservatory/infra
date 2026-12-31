@@ -25,32 +25,28 @@ override_resource {
   }
 }
 
-run "website_defaults_are_dark" {
+# Stands in for the value the operator supplies.
+variables {
+  token_signing_key_version = "7"
+}
+
+run "website_defaults" {
   command = plan
 
   assert {
     condition = (
-      toset(keys(local.website_v2_env)) == toset([
-        "V2_VERSIONS_ENABLED", "V2_GRAPH_ENABLED", "V2_VISITOR_TOKENS_ENABLED",
-        "V2_COMPONENT_ACCOUNTS_ENABLED", "V2_DOWNLOAD_CITATIONS_ENABLED", "V2_COMPONENTS_ENABLED",
-        "V2_COMPONENT_SHARE_WRITES_ENABLED", "V2_COMPONENT_SHARE_REDIRECTS_ENABLED",
-        "V2_SEARCH_ENABLED", "V2_STUDIO_SEED_ENABLED",
-      ]) &&
-      alltrue([for setting in values(local.website_v2_env) : setting == "false"]) &&
       local.website_rollout_env.GUEST_ISSUE_DAILY_MAX == "50" &&
-      local.website_rollout_env.V1_ROUTE_NOTICES == "{}" &&
-      local.website_rollout_env.V1_ROUTE_RETIREMENTS == "[]" &&
-      !contains(keys(local.token_signing_secret), "DFO_TOKEN_SIGNING_KEY")
+      local.website_rollout_env.V1_ROUTE_NOTICES == "{}"
     )
-    error_message = "Production must default to no v2 consumers, key mount, notices or retirements."
+    error_message = "Production must default to 50 guests per address and no notices."
   }
 
   assert {
-    condition = tomap({
+    condition = length([
       for setting in google_cloud_run_v2_job.website_library_share_check.template[0].template[0].containers[0].env :
-      setting.name => setting.value if startswith(setting.name, "V2_")
-    }) == tomap({ V2_COMPONENTS_ENABLED = "false", V2_VERSIONS_ENABLED = "false" })
-    error_message = "The Library check uses the website's share read switches during rollback."
+      setting.name if length(setting.value_source) > 0
+    ]) == 0
+    error_message = "The Library check calls the API as the website account and mounts no secret."
   }
 
   assert {
@@ -64,42 +60,11 @@ run "website_defaults_are_dark" {
   }
 }
 
-run "library_check_uses_website_share_read_settings" {
+run "configure_tokens_and_notice" {
   command = plan
 
   variables {
-    website_v2 = { components_enabled = true, versions_enabled = true }
-  }
-
-  assert {
-    condition = tomap({
-      for setting in google_cloud_run_v2_job.website_library_share_check.template[0].template[0].containers[0].env :
-      setting.name => setting.value if startswith(setting.name, "V2_")
-    }) == tomap({ V2_COMPONENTS_ENABLED = "true", V2_VERSIONS_ENABLED = "true" })
-    error_message = "The Library check must use the website's protected read switches."
-  }
-
-  assert {
-    condition = one([
-      for setting in google_cloud_run_v2_job.website_library_share_check.template[0].template[0].containers[0].env :
-      "${one(one(setting.value_source).secret_key_ref).secret}:${one(one(setting.value_source).secret_key_ref).version}"
-      if setting.name == "LIVE_REFRESH_PRINCIPAL"
-    ]) == "${var.live_refresh_principal_secret_id}:latest"
-    error_message = "The Library check and website must mount the same refresh credential."
-  }
-}
-
-run "configure_tokens_and_notice_without_retiring" {
-  command = plan
-
-  variables {
-    website_v2 = {
-      versions_enabled           = true
-      visitor_tokens_enabled     = true
-      component_accounts_enabled = true
-    }
-    token_signing_key_version = "7"
-    guest_issue_daily_max     = 8
+    guest_issue_daily_max = 8
     v1_route_notices = {
       components = { deprecated_at = "2026-12-01T00:00:00Z" }
     }
@@ -107,38 +72,23 @@ run "configure_tokens_and_notice_without_retiring" {
 
   assert {
     condition = (
-      local.website_rollout_env.V2_VERSIONS_ENABLED == "true" &&
-      local.website_rollout_env.V2_VISITOR_TOKENS_ENABLED == "true" &&
-      local.website_rollout_env.V2_COMPONENT_SHARE_WRITES_ENABLED == "false" &&
       local.website_rollout_env.GUEST_ISSUE_DAILY_MAX == "8" &&
       local.website_rollout_env.V1_ROUTE_NOTICES == "{\"components\":{\"deprecated_at\":\"2026-12-01T00:00:00Z\"}}" &&
-      local.website_rollout_env.V1_ROUTE_RETIREMENTS == "[]" &&
       local.token_signing_secret.DFO_TOKEN_SIGNING_KEY.version == "7" &&
       local.token_signing_env.DFO_TOKEN_ISSUER == "https://dfo-prod.tokens.developmentfinance.org"
     )
-    error_message = "Configure signer, guest allowance and notices with consumer writes and retirement still off."
+    error_message = "The signer, guest allowance and notices must reach the website."
   }
 }
 
-run "refuse_visitor_tokens_without_signer" {
+run "refuse_missing_signing_key_version" {
   command = plan
 
   variables {
-    website_v2 = { visitor_tokens_enabled = true, component_accounts_enabled = true }
+    token_signing_key_version = null
   }
 
-  expect_failures = [var.website_v2]
-}
-
-run "refuse_visitor_tokens_without_component_accounts" {
-  command = plan
-
-  variables {
-    website_v2                = { visitor_tokens_enabled = true }
-    token_signing_key_version = "7"
-  }
-
-  expect_failures = [var.website_v2]
+  expect_failures = [var.token_signing_key_version]
 }
 
 run "refuse_notice_with_sunset_before_deprecation" {

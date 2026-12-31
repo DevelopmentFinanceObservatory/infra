@@ -40,13 +40,13 @@ Testers read the two tokens through the reader objects of `dfo-v2-ai-principals`
 
 ## Harness v2 switches
 
-`harness_v2` in env.auto.tfvars follows the mounts of ../apis/consumers.tfvars, which `tests/v2.sh` checks, and sets three variables on the service:
+`harness_v2` in env.auto.tfvars sets three variables on the service:
 
-- `V2_GRAPH_ENABLED` reads graph nodes and names through the API's `/internal/graph/` routes, which the graph mount serves.
+- `V2_GRAPH_ENABLED` reads graph nodes and names through the API's `/internal/graph/` routes.
 - `V2_PRESENTATION_ENABLED` reads the Presentation catalogue from `/internal/presentation/catalogue` at startup. The service fails to start while the API does not answer it.
-- `V2_COMPONENTS_ENABLED` stores charts as v2 components, which needs the components mount and component writes.
+- `V2_COMPONENTS_ENABLED` stores charts as v2 components.
 
-Under the API's account authority these calls need this service's runtime account in `isolated_service_accounts.ai`, which that overlay sets. Apply ../apis with the overlay and ../website before this root. While `harness_v2` is empty the service renders none of the three and the harness uses the v1 routes. dev and production leave it empty.
+These calls need this service's runtime account in ../apis' `isolated_service_accounts.ai`. Apply ../apis and ../website before this root. While `harness_v2` is empty the service renders none of the three and the harness uses the v1 routes. dev and production leave it empty.
 
 ## Harness maintenance Jobs
 

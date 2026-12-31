@@ -32,9 +32,8 @@ jev_secret = {
 external_mint_concurrency = 3
 studio_tool_transport     = "in_process"
 
-# The harness's v2 switches follow the mounts of ../apis/consumers.tfvars. Its
-# startup reads the Presentation catalogue from the API, so apply this root
-# after that overlay.
+# The harness reads the Presentation catalogue from the API at startup, so apply
+# this root after ../apis.
 harness_v2 = {
   graph_enabled        = true
   presentation_enabled = true

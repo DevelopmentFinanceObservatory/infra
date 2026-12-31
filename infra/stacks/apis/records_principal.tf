@@ -1,16 +1,10 @@
-# Topics reads the members and inputs records with a dedicated bearer in prod.
-# The API pins the secret version. The topics-specs Job reads the latest
-# version at execution, so rotate between its daily runs.
+# A bearer value the topics-specs Job mounts in prod. The API admits that Job by
+# its service account and the `records` grant (principal_accounts.tf) and does
+# not mount this secret. The Job reads the latest version at execution, so rotate
+# between its daily runs.
 locals {
   records_principal_count   = var.namespace == "dfo-prod" ? 1 : 0
   records_principal_version = 1
-
-  records_principal_secret_env = {
-    for index, version in google_secret_manager_secret_version.records_principal : "RECORDS_PRINCIPAL" => {
-      secret_id = google_secret_manager_secret.records_principal[index].secret_id
-      version   = version.version
-    }
-  }
 }
 
 ephemeral "random_password" "records_principal" {

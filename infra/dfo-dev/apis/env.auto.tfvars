@@ -90,28 +90,21 @@ parser_service = {
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }
 
-# Every v2 setting this stack renders for the API, all off.
-v2_settings = {
-  DFO_V2_MOUNT_SERVICE      = "false"
-  DFO_V2_MOUNT_DATASETS     = "false"
-  DFO_V2_MOUNT_JOBS         = "false"
-  DFO_V2_MOUNT_SEARCH       = "false"
-  DFO_V2_MOUNT_GRAPH        = "false"
-  DFO_V2_MOUNT_COMPONENTS   = "false"
-  DFO_V2_COMPONENT_WRITES   = "false"
-  DFO_V2_IDENTITY           = "false"
-  DFO_V2_KEEPING            = "false"
-  DFO_V2_DEFINITION_ROWS    = "false"
-  DFO_V2_ANSWER_MEMO        = "false"
-  DFO_V2_LIVE_SLOT_PASS     = "false"
-  DFO_V2_ANSWER_SHARES      = "false"
-  DFO_V2_DAILY_LIMIT_SCALE  = "1"
-  DFO_EMIT_V2_PATHS         = "false"
-  DFO_TAKEDOWN_COMPONENTS   = "false"
-  DFO_SEARCH_CACHE_LAYERS   = "all"
-  DFO_ADMISSION             = "modules"
-  DATASETS_PRINCIPAL_SOURCE = "secret"
-}
+# The API's own Cloud Run origin (../ai dfo_apis_url, ../website
+# search_api_base), the audience both callers mint their Google ID token for.
+datasets_service_token_audience = "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app"
+
+# The website's origin (../website website_url). Its pages post to /v2 through
+# its gateway, which forwards the browser's Origin, and the API refuses a /v2
+# POST from an Origin this list lacks. The same list is the CORS allow-list the
+# API answers every mounted surface with.
+dfo_cors_origins = "https://dfo-dev-website-staging-zms5lj4zhq-nn.a.run.app"
+
+# The operator's three values. The plan fails while one is unset (README.md,
+# "Values the operator supplies").
+token_verify_keys_version   = null
+datasets_takedown_image     = null
+datasets_takedown_operators = []
 
 # Cloud Run calls GET /internal/refresh on every API instance each minute, so
 # release and catalogue swaps run with CPU allocated. Set this to false before

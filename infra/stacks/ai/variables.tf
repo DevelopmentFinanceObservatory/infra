@@ -117,7 +117,7 @@ variable "studio_tool_transport" {
 }
 
 variable "harness_v2" {
-  description = "Which dfo-apis v2 operations the harness uses. graph_enabled reads graph nodes and names through /internal/graph, presentation_enabled reads the Presentation catalogue from /internal/presentation, and components_enabled stores charts as v2 components. Each needs the matching DFO_V2_MOUNT_* setting on the API first, and the live-refresh principal or, under account authority, the ai runtime account in the API's refresh grant."
+  description = "Which dfo-apis v2 operations the harness uses. graph_enabled reads graph nodes and names through /internal/graph, presentation_enabled reads the Presentation catalogue from /internal/presentation, and components_enabled stores charts as v2 components. Each needs the ai runtime account in the API's refresh grant."
   type = object({
     graph_enabled        = optional(bool, false)
     presentation_enabled = optional(bool, false)

@@ -80,7 +80,7 @@ resource "google_cloud_run_v2_job" "website_share_migrate" {
         }
 
         # The apis stack owns and pins the secret. This reads latest, as the
-        # service's DFO_PRINCIPAL does, since this stack holds no version
+        # service's DFO_CALLER_PRINCIPAL does, since this stack holds no version
         # resource to pin against.
         env {
           name = "PRESENTATION_SHARE_IMPORT_PRINCIPAL"

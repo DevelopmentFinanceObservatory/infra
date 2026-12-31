@@ -23,12 +23,10 @@
 #                   queue the v2 jobs whose lease lapsed or whose task was
 #                   lost, and repairs the live share slots a stopped slot
 #                   switch left with two hold rows; runs every five minutes
-#                   once datasets_recover_schedule_enabled is true
 #   reconcile-slot-holds
 #                   brings every live share slot's hold rows in line with
 #                   its share, and queues a background build of each stale
-#                   dataset that only live shares read; runs daily once
-#                   datasets_reconcile_slot_holds_schedule_enabled is true
+#                   dataset that only live shares read; runs daily
 #
 # The Job runs as the apis runtime identity: the tasks need exactly what the
 # service has (object create and view on the working and pinned buckets, the
@@ -183,7 +181,7 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
           }
         }
 
-        # Every v2 setting and the principal group, identical to the API service's.
+        # The /v2 settings and the first-party accounts, identical to the API service's.
         dynamic "env" {
           for_each = local.v2_container_env
           content {
@@ -328,43 +326,24 @@ resource "google_cloud_run_v2_job_iam_member" "datasets_maintenance_scheduler_ex
   member   = google_service_account.datasets_maintenance_scheduler.member
 }
 
-# recover's five-minute trigger. Off by default, so the Job exists with the
-# queue settings but nothing runs recover until an environment turns it on,
-# after its apis image carries the task.
-variable "datasets_recover_schedule_enabled" {
-  description = "Whether Cloud Scheduler runs the maintenance Job's `recover` task every five minutes. Requires an apis image whose datasets-maintenance has the task; an older image fails each run on the unknown task name."
-  type        = bool
-  default     = false
-}
-
-# reconcile-slot-holds's daily trigger. Off by default for the same reason
-# as recover's.
-variable "datasets_reconcile_slot_holds_schedule_enabled" {
-  description = "Whether Cloud Scheduler runs the maintenance Job's `reconcile-slot-holds` task daily. Requires an apis image whose datasets-maintenance has the task; an older image fails each run on the unknown task name."
-  type        = bool
-  default     = false
-}
-
 locals {
   # Daily, half an hour apart so the daily tasks never share the database
-  # connection budget, plus the export claim sweep every five minutes. Each
+  # connection budget, plus the export claim sweep and recover every five minutes. Each
   # name is the task passed to `datasets-maintenance`. render-ahead renders
   # the recently read renderings a dataset's head lacks, the ones the worker's
   # own render-ahead after a refresh missed, and renders nothing when none
   # is missing.
-  # recover joins every five minutes once datasets_recover_schedule_enabled
-  # is set, and reconcile-slot-holds daily once
-  # datasets_reconcile_slot_holds_schedule_enabled is.
-  datasets_maintenance_schedules = merge(
-    {
-      sweep               = "0 3 * * *"
-      age-operations      = "30 3 * * *"
-      render-ahead        = "0 4 * * *"
-      sweep-export-claims = "*/5 * * * *"
-    },
-    var.datasets_recover_schedule_enabled ? { recover = "*/5 * * * *" } : {},
-    var.datasets_reconcile_slot_holds_schedule_enabled ? { reconcile-slot-holds = "30 4 * * *" } : {},
-  )
+  # recover is the only path that recovers a lost job or a stalled keep, and
+  # reconcile-slot-holds the one that settles a share slot left without its
+  # hold, so neither has a switch.
+  datasets_maintenance_schedules = {
+    sweep                = "0 3 * * *"
+    age-operations       = "30 3 * * *"
+    render-ahead         = "0 4 * * *"
+    reconcile-slot-holds = "30 4 * * *"
+    sweep-export-claims  = "*/5 * * * *"
+    recover              = "*/5 * * * *"
+  }
 }
 
 # Cloud Run Admin API's run call with a container args override, the same

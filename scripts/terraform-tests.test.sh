@@ -4,8 +4,7 @@
 #
 # A directory is any one holding a *.tftest.hcl file. Its root is the
 # infra/<environment>/<stack> or infra/modules/<module> directory above it.
-# Most run with no arguments; VAR_FILES below names the overlay a directory
-# plans with, and the dfo-v2 apis readonly, consumers and drain directories
+# Most run with no arguments, and the dfo-v2 apis readonly, consumers and drain directories
 # run through that root's tests/readonly.sh, which also inspects their plans. A new
 # directory runs without being named here. Every root that holds a
 # tests/v2.sh runs it after its terraform test directories; it inspects the
@@ -29,8 +28,6 @@ if ! command -v terraform >/dev/null; then
     exit 0
 fi
 
-# <root>:<test directory> and the -var-file it plans with.
-VAR_FILES='dfo-prod/apis:tests/v2on v2-on.tfvars'
 # Run by tests/readonly.sh in their root.
 READONLY='dfo-v2/apis:tests/readonly
 dfo-v2/apis:tests/consumers
@@ -69,19 +66,16 @@ while IFS= read -r dir; do
         grep -qx "$root" <<<"$readonly_roots" || readonly_roots="$readonly_roots$root"$'\n'
         continue
     fi
-    args=()
-    var_file="$(awk -v k="$key" '$1 == k { print $2 }' <<<"$VAR_FILES")"
-    [ -z "$var_file" ] || args=("-var-file=$var_file")
     ran=$((ran + 1))
     (
         cd "$ROOT/infra/$root"
         init
-        out="$(terraform test -test-directory="$tests" "${args[@]+"${args[@]}"}" -no-color 2>&1)" || {
+        out="$(terraform test -test-directory="$tests" -no-color 2>&1)" || {
             echo "$out"
             echo "FAIL: $key"
             exit 1
         }
-        echo "$key ${args[*]+"${args[*]}"}: $(tail -n1 <<<"$out")"
+        echo "$key: $(tail -n1 <<<"$out")"
     ) || failed=1
 done <<<"$dirs"
 

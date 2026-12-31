@@ -47,29 +47,20 @@ datasets_analysis_refuse_unmigrated_recipes = true
 # rolling back to an image without the route.
 apis_refresh_probe = true
 
-# Every v2 setting this stack renders for the API, all off. The step overlays restate the
-# whole map with their settings on.
-v2_settings = {
-  DFO_V2_MOUNT_SERVICE      = "false"
-  DFO_V2_MOUNT_DATASETS     = "false"
-  DFO_V2_MOUNT_JOBS         = "false"
-  DFO_V2_MOUNT_SEARCH       = "false"
-  DFO_V2_MOUNT_GRAPH        = "false"
-  DFO_V2_MOUNT_COMPONENTS   = "false"
-  DFO_V2_COMPONENT_WRITES   = "false"
-  DFO_V2_IDENTITY           = "false"
-  DFO_V2_KEEPING            = "false"
-  DFO_V2_DEFINITION_ROWS    = "false"
-  DFO_V2_ANSWER_MEMO        = "false"
-  DFO_V2_LIVE_SLOT_PASS     = "false"
-  DFO_V2_ANSWER_SHARES      = "false"
-  DFO_V2_DAILY_LIMIT_SCALE  = "1"
-  DFO_EMIT_V2_PATHS         = "false"
-  DFO_TAKEDOWN_COMPONENTS   = "false"
-  DFO_SEARCH_CACHE_LAYERS   = "all"
-  DFO_ADMISSION             = "modules"
-  DATASETS_PRINCIPAL_SOURCE = "secret"
+# The API's own Cloud Run origin (../ai dfo_apis_url, ../website
+# search_api_base), the audience both callers mint their Google ID token for.
+datasets_service_token_audience = "https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app"
+
+# The runtime accounts the ../ai and ../website roots create. They alone hold
+# the publish, pin, refresh and component account grants.
+isolated_service_accounts = {
+  website = "dfo-v2-website-run@v2-fin-observatory.iam.gserviceaccount.com"
+  ai      = "dfo-v2-ai-run@v2-fin-observatory.iam.gserviceaccount.com"
 }
+
+# The operator supplies three more values as TF_VARs on every plan, and the
+# plan fails without them: token_verify_keys_version, datasets_takedown_image
+# and datasets_takedown_operators (README.md, "Values the operator supplies").
 
 # The search query parser service (parser_service.tf): dev's exp9 image, copied
 # by digest into this project's repository. README "Search query parser" gives

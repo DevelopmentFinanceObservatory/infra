@@ -1,18 +1,16 @@
 variable "datasets_service_token_audience" {
-  description = "Cloud Run API origin the callers use as their Google ID token audience. Set it before comparison in secret mode. Null disables service-account observation."
+  description = "Cloud Run API origin the callers mint their Google ID token for: the ai stack's dfo_apis_url and the website stack's search_api_base. The API does not start on Cloud Run without it."
   type        = string
-  default     = null
+  nullable    = false
 
   validation {
-    condition = var.datasets_service_token_audience == null || (
-      can(regex("^https://${var.namespace}-apis-[a-z0-9.-]+\\.run\\.app$", var.datasets_service_token_audience))
-    )
+    condition     = can(regex("^https://${var.namespace}-apis-[a-z0-9.-]+\\.run\\.app$", var.datasets_service_token_audience))
     error_message = "Use the API service's bare Cloud Run HTTPS origin as the service-token audience."
   }
 }
 
 variable "isolated_service_accounts" {
-  description = "The v2 project's workload accounts, which hold the application grants under account authority. Only the website may perform component account operations. Registering an account grants it no IAM role, except the replay account's invoker role."
+  description = "The v2 project's workload accounts, which hold the application grants. Private v2 needs the website's and ai's. Only the website may perform component account operations. Registering an account grants it no IAM role, except the replay account's invoker role."
   type = object({
     website = optional(string)
     ai      = optional(string)
@@ -33,6 +31,16 @@ variable "isolated_service_accounts" {
       )
     )
     error_message = "Set distinct workload accounts in this project only on private v2."
+  }
+
+  # Every other environment derives both accounts from its namespace. Without
+  # them the API refuses its own website and ai, and does not start without at
+  # least one.
+  validation {
+    condition = var.namespace != "dfo-v2" || (
+      var.isolated_service_accounts.website != null && var.isolated_service_accounts.ai != null
+    )
+    error_message = "Private v2 needs the website and ai workload accounts, since no shared secret admits either."
   }
 }
 
@@ -67,22 +75,22 @@ locals {
     pin     = sort(distinct(compact(concat([local.datasets_website_account], local.datasets_workload_readers.pin))))
     refresh = sort(distinct(compact(concat([local.datasets_ai_account, local.datasets_website_account], local.datasets_workload_readers.refresh))))
     verify  = compact([local.datasets_replay_account])
-    # The legacy import Job uses the same identity as the website. Retire
-    # the Job and its bearer-only route before switching workload authority.
+    # The application knows this grant and it opens nothing.
     share_import       = []
     component_accounts = compact([local.datasets_website_account])
-    }, var.namespace == "dfo-prod" ? {
-    records = ["${var.namespace}-analytics-topic-specs${local.workload_domain}"]
-  } : {})
-  # The principal source and what account mode needs travel as one group, so a
-  # container never holds the source without the audience and accounts.
-  datasets_principal_env = merge(
-    { DATASETS_PRINCIPAL_SOURCE = var.v2_settings.DATASETS_PRINCIPAL_SOURCE },
-    var.datasets_service_token_audience == null ? {} : {
-      DATASETS_PRINCIPAL_ACCOUNTS     = jsonencode(local.datasets_grant_accounts)
-      DATASETS_SERVICE_TOKEN_AUDIENCE = var.datasets_service_token_audience
     },
+    # The records readers return every member of a dataset, so each environment
+    # names one account: production's topics Job, and in dev the nightly eval
+    # (dfo-dev/apis/eval_nightly.tf), which no pull request can impersonate.
+    { for namespace, account in {
+      dfo-prod = "analytics-topic-specs"
+      dfo-dev  = "apis-eval-nightly"
+    } : "records" => ["${namespace}-${account}${local.workload_domain}"] if namespace == var.namespace },
   )
+  datasets_principal_env = {
+    DATASETS_PRINCIPAL_ACCOUNTS     = jsonencode(local.datasets_grant_accounts)
+    DATASETS_SERVICE_TOKEN_AUDIENCE = var.datasets_service_token_audience
+  }
 }
 
 # The ai and website stacks own their runtime accounts' invoker grants on this
