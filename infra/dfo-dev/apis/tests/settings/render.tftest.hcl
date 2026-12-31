@@ -37,11 +37,14 @@ run "render" {
     condition = (
       local.datasets_grant_accounts.records == [local.datasets_eval_account] &&
       toset(local.datasets_grant_accounts.publish) == toset([local.datasets_ai_account, local.datasets_eval_account]) &&
+      toset(local.datasets_grant_accounts.refresh) == toset([local.datasets_ai_account, local.datasets_website_account]) &&
+      local.datasets_grant_accounts.pin == tolist([local.datasets_website_account]) &&
+      local.datasets_grant_accounts.component_accounts == tolist([local.datasets_website_account]) &&
+      length(local.datasets_grant_accounts.verify) == 0 &&
       local.datasets_eval_account == "${google_service_account.apis_eval_nightly.account_id}@dev-fin-observatory.iam.gserviceaccount.com" &&
-      endswith(google_service_account_iam_member.apis_eval_nightly_wif.member, "/.github/workflows/eval-nightly.yml@refs/heads/dev") &&
-      !strcontains(jsonencode(local.datasets_grant_accounts), google_service_account.eval_reader.account_id)
+      endswith(google_service_account_iam_member.apis_eval_nightly_wif.member, "/attribute.repo_workflow_ref/${var.dfo_apis_repository_id}:DevelopmentFinanceObservatory/apis/.github/workflows/eval-nightly.yml@refs/heads/dev")
     )
-    error_message = "The nightly eval must hold records and publish on dev, and the eval reader nothing."
+    error_message = "Each account must hold its exact grants on dev, with records and publish for the nightly eval alone beside the assistant."
   }
 
   # The service's environment merges this local whole (main.tf); the worker and
