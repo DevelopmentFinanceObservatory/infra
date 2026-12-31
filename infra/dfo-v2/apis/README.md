@@ -29,7 +29,7 @@ The overlay also turns on:
 - identity version 2, which declares `POST /v2/datasets`;
 - keeping, which lets a snapshot share keep its versions;
 - answer shares, which need keeping and let the website's search page share a v2 answer;
-- component takedown, which creates the `dfo-v2-datasets-takedown` Job;
+- component takedown, which creates the `dfo-v2-datasets-takedown` Job, whose edge purge is off until `public_edge` is on ([../edge](../edge/README.md), "Withdrawing a dataset");
 - account authority (`DATASETS_PRINCIPAL_SOURCE` is `account`), with the ai and website runtime accounts registered;
 - the five-minute `recover` tick and the daily `reconcile-slot-holds` tick;
 - v2 links (`DFO_EMIT_V2_PATHS`): new bundles and citations link to `/v2` paths, which the website's gateway serves;
@@ -76,11 +76,11 @@ After the last run, plan without the `-var` and apply. That plan removes the one
 
 Pass these as `TF_VAR_` environment variables on every plan. The plan fails without them.
 
-| Variable                      | Value                                                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `token_verify_keys_version`   | The numeric version of `dfo-v2-token-verify-keys` that holds the public key set                        |
+| Variable                      | Value                                                                                                     |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `token_verify_keys_version`   | The numeric version of `dfo-v2-token-verify-keys` that holds the public key set                           |
 | `datasets_takedown_image`     | The dfo-apis image by digest, from this project's `datacommons` repository, to create the takedown Job on |
-| `datasets_takedown_operators` | A list of `group:` or `user:` members who may run the takedown Job, such as `["group:<address>"]`      |
+| `datasets_takedown_operators` | A list of `group:` or `user:` members who may run the takedown Job, such as `["group:<address>"]`         |
 
 ### Signing key pair
 
@@ -161,10 +161,14 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
 ```
 
 1. Rehearse the downgrade and get release approval ([Component writes and rollback](#component-writes-and-rollback)). The rehearsal runs on isolated copies and needs nothing from the apply.
+
    - Check: the section's command gives the result the section states for each copy, and the approval is recorded.
    - Undo: delete the copies.
+
 2. Publish the [signing key pair](#signing-key-pair), with the check and undo there.
+
 3. Confirm that all three services run images from their `v2` branches. The apis deploy migrates both stores before it moves traffic. This step changes nothing, so it has no undo.
+
    - Check: each line reads `success`, then the same commit twice: the one deployed and the tip of `v2`. `skipped`, or a line with no first word, means nothing was deployed. No rollback may have run since; the apis service names its image by commit.
 
      ```sh
@@ -180,6 +184,7 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
      ```
 
 4. Apply this root with both files, and `-var-file=catalogue-schedule.tfvars` last if the origin catalogue schedule is on, since a plan without it pauses the schedule. Existing v1 charts, search, datasets and shares keep serving. The website and harness do not call the component routes yet. Account authority starts here for every caller: one whose image sends only the shared secret, without its Google ID token in `x-dfo-service-token`, loses its publish, pin and refresh grants.
+
    - Check: this prints a 401 problem with the code `unauthenticated`, since a component write needs a visitor. A 404 means no component mount, and a 405 means writes are off.
 
      ```sh
@@ -188,7 +193,9 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
      ```
 
    - Undo: keep both files, set `DFO_V2_COMPONENT_WRITES` to `"false"` in `consumers.tfvars` and apply. The check then prints 405. Leave the component mount, takedown and both schedules on, so issued ids stay readable. Removing the takedown Job needs a separate apply with `stateless_deletion_protection` off.
+
 5. Apply ../website. It signs visitor tokens and serves component pages. Studio still creates v1 charts.
+
    - Check: this prints a 403 problem with the code `cross_origin`, since the request names no origin. A 404 means visitor tokens are off.
 
      ```sh
@@ -196,7 +203,9 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
      ```
 
    - Undo: apply ../website with `-var='website_v2={versions_enabled=true,search_enabled=true,studio_seed_enabled=true,component_accounts_enabled=true}'`. Keep `component_accounts_enabled` on: with it off, a guest who signs in keeps their pages apart from the account until it is on again, and the cookie that links the two lasts 30 days. Account deletion asks the API to remove the account's components either way, once a server has started with it on. The check then prints 404. Charts stored as components stay in the API, and the website does not show them until you redo this step.
+
 6. Apply ../ai. Studio and the public MCP server create charts as v2 components.
+
    - Check: ask Studio for a new chart, then run this. It prints 201.
 
      ```sh
@@ -308,6 +317,7 @@ Keep `consumers.tfvars` on every later plan, the drain included. Dropping it pla
 The service needs its image and the image needs the repository, so the first bring-up takes two applies. Pass the overlay files the environment is running with to both. `dfo-v2-apis` must already run a dfo-apis build that reads `SEARCH_PARSER_SERVICE_URL`.
 
 1. Apply with `-var='parser_service={model="exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"}'`. This creates the `search-parser` repository alone.
+
 2. Copy the image, as an operator with `roles/artifactregistry.reader` on dev's repository and `roles/artifactregistry.writer` on v2's. The last command must print the digest in `env.auto.tfvars`:
 
    ```sh
@@ -320,10 +330,11 @@ The service needs its image and the image needs the repository, so the first bri
    ```
 
 3. Apply without the override. This creates the service and the API's invoker grant, and sets the three `SEARCH_PARSER_SERVICE_*` variables on `dfo-v2-apis`, which starts a new revision.
+
 4. Send a raw_text search. The API logs show a read by `parser:exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0`. If every read is a Gemini fallback, the API is not reaching the parser.
 
 ## Component and dataset takedown Job
 
-`consumers.tfvars` turns `DFO_TAKEDOWN_COMPONENTS` on, which needs `datasets_takedown_image`, the verified dfo-apis digest, and `datasets_takedown_operators`, the authorized operator groups or users. v2 has no Cloudflare zone, so the Job runs with `DFO_EDGE_PURGE_DATASET_FILES` off and no Cloudflare setting: it withdraws the versions, components and pages, writes the tombstones, logs `dataset_file_purge_skipped` with the version tags, and exits 0 when the rest succeeded. Run `datasets-maintenance admin takedown` or `admin withdraw` with argument overrides on `dfo-v2-datasets-takedown`. The Job uses the runtime DML role in both stores and can replace revoked objects in the two Datasets buckets. Terraform reads the digest only when it creates the Job. The API service, the datasets worker and every apis Job that runs the application image carry the whole `v2_settings` map, and `scripts/apis-settings-parity.test.sh` checks that they agree. `DFO_EDGE_PURGE_DATASET_FILES` stays outside the map. Its code default is on, and only the dedicated takedown Job can read the Cloudflare zone credential, so each namespace sets it on the Jobs alone: off on the v2 maintenance Job, on for the production maintenance Job once component takedown is on, and on for the takedown Job in production only.
+`consumers.tfvars` turns `DFO_TAKEDOWN_COMPONENTS` on, which needs `datasets_takedown_image`, the verified dfo-apis digest, and `datasets_takedown_operators`, the authorized operator groups or users. Cloudflare stores v2's responses only once `api_cache_enabled` is on in `../../dfo-prod/edge`, which comes after `public_edge`. While `public_edge` is off, so the Job runs with `DFO_EDGE_PURGE_DATASET_FILES` off and no Cloudflare setting: it withdraws the versions, components and pages, writes the tombstones, logs `dataset_file_purge_skipped` with the version tags, and exits 0 when the rest succeeded. With `public_edge` on it purges, and refuses a dataset takedown until its token is set ([../edge](../edge/README.md), "Withdrawing a dataset"). Run `datasets-maintenance admin takedown` or `admin withdraw` with argument overrides on `dfo-v2-datasets-takedown`. The Job uses the runtime DML role in both stores and can replace revoked objects in the two Datasets buckets. Terraform reads the digest only when it creates the Job. The API service, the datasets worker and every apis Job that runs the application image carry the whole `v2_settings` map, and `scripts/apis-settings-parity.test.sh` checks that they agree. `DFO_EDGE_PURGE_DATASET_FILES` stays outside the map. Its code default is on, and only the dedicated takedown Job can read the Cloudflare zone credential, so each namespace sets it on the Jobs alone: on for the production maintenance Job once component takedown is on, on for the production takedown Job, and in v2 on for both Jobs only while `public_edge` is on.
 
 No deploy moves the Job's image, and an apply leaves it as it is. A takedown starts by pointing the Job at the image the API serves, as dfo-apis's `deploy/takedown.md` describes. The update needs `roles/run.developer` on the Job and `roles/iam.serviceAccountUser` on its account, `dfo-v2-datasets-takedown`. A project owner has both. `datasets_takedown_operators` gives only the right to run the Job. The apis deployer holds neither role, because whoever can act as that account can delete and overwrite every object in both Datasets buckets.

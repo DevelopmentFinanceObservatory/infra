@@ -32,7 +32,7 @@ variable "isolated_service_accounts" {
         length(distinct(compact(values(var.isolated_service_accounts)))) == length(compact(values(var.isolated_service_accounts)))
       )
     )
-    error_message = "Set distinct workload accounts in this project only on private v2."
+    error_message = "Set distinct workload accounts in this project only on v2, private (allow_unauthenticated false) or behind its own address (public_edge)."
   }
 }
 

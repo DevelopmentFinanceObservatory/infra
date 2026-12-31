@@ -46,6 +46,15 @@ run "website_defaults_are_dark" {
   }
 
   assert {
+    condition = (
+      length(local.public_apis_env) == 0 && length(local.public_apis_secret_env) == 0 &&
+      length(google_cloud_run_v2_service_iam_member.api_key_introspection_invoker) == 0 &&
+      length([for env in google_cloud_run_v2_job.website_share_migrate.template[0].template[0].containers[0].env : env.name if startswith(env.name, "APIS_")]) == 0
+    )
+    error_message = "Production takes nothing of the API's own address, in the service or the share migration Job."
+  }
+
+  assert {
     condition = tomap({
       for setting in google_cloud_run_v2_job.website_library_share_check.template[0].template[0].containers[0].env :
       setting.name => setting.value if startswith(setting.name, "V2_")

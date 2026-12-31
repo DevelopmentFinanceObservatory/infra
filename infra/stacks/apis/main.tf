@@ -219,7 +219,7 @@ module "apis_service" {
     # environment needs no TypeSafe secret.
     for name, secret_id in { TYPESAFE_API_KEY = one(data.google_secret_manager_secret.typesafe[*].secret_id) } :
     name => { secret_id = secret_id } if var.search_binder != "gemini"
-  }, local.records_principal_secret_env)
+  }, local.records_principal_secret_env, local.api_key_secret_env)
 
   env_vars = merge({
     # The project Cloud Logging's trace field names. dfo-apis writes JSON log
@@ -375,7 +375,9 @@ module "apis_service" {
     # The search query parser's URL, model id and call timeout, once
     # var.parser_service is set (parser_service.tf). Unset, dfo-apis reads
     # every raw_text query with the Gemini fallback.
-    local.parser_service_env
+    local.parser_service_env,
+    # DFO_PUBLIC_EDGE and DFO_API_KEY_ISSUER_URL (public_address.tf).
+    local.public_address_env,
   )
 
   deployer_members = ["serviceAccount:${data.google_service_account.apis_deployer.email}"]
@@ -421,7 +423,11 @@ module "apis_service" {
     failure_threshold = 3
   } : null
 
-  allow_unauthenticated = var.allow_unauthenticated
+  # Behind its own load balancer the service takes requests from there and
+  # from inside the project, with no Google identity to check
+  # (public_address.tf).
+  ingress               = local.apis_ingress
+  allow_unauthenticated = var.allow_unauthenticated || var.public_edge
 
   # Direct VPC egress onto this stack's own PSC subnet (network.tf) — the path
   # to the shared Cloud SQL instance the Datasets API's grants in

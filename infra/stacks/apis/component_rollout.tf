@@ -132,7 +132,7 @@ variable "v2_settings" {
       var.project_id == "v2-fin-observatory" && !var.allow_unauthenticated &&
       var.search_measurement && (var.graph_release_enabled || var.use_dev_mixer) && var.graph_release_coverage && var.graph_release_origin
     )
-    error_message = "The Step 1 memo requires a private v2 API with request metrics, published serving views and either an active release builder or the read-only dev mixer."
+    error_message = "The Step 1 memo requires a v2 API that is private (allow_unauthenticated false) or behind its own address (public_edge), with request metrics, published serving views and either an active release builder or the read-only dev mixer."
   }
 }
 
@@ -143,10 +143,11 @@ locals {
 
   v2_on = { for name in local.v2_flag_settings : name => var.v2_settings[name] == "true" }
 
-  # The general maintenance Job in production must fail purge preflight. Only
-  # the dedicated takedown Job can read the zone credential.
+  # Where Cloudflare stores dataset files, the general maintenance Job must fail
+  # purge preflight. Only the dedicated takedown Job can read the zone
+  # credential.
   maintenance_edge_purge_env = merge(
-    var.namespace == "dfo-v2" ? { DFO_EDGE_PURGE_DATASET_FILES = "false" } : {},
+    var.namespace == "dfo-v2" ? { DFO_EDGE_PURGE_DATASET_FILES = tostring(local.datasets_edge_purge) } : {},
     var.namespace == "dfo-prod" && local.v2_on.DFO_TAKEDOWN_COMPONENTS ? { DFO_EDGE_PURGE_DATASET_FILES = "true" } : {},
   )
 }

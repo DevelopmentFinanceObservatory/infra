@@ -123,3 +123,49 @@ run "export_needs_tracing" {
 
   expect_failures = [var.langfuse_tracing_enabled]
 }
+
+run "calls_the_api_at_its_own_address" {
+  command = plan
+
+  variables {
+    dfo_apis_url           = "https://api-trial-services.developmentfinance.org"
+    apis_public_address    = true
+    apis_id_token_audience = "https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app"
+    apis_access_secret_ids = { client_id = "access-id", client_secret = "access-secret" }
+  }
+
+  assert {
+    condition = (
+      tomap(local.public_apis_env) == tomap({
+        APIS_PUBLIC_ADDRESS    = "true"
+        APIS_ID_TOKEN_AUDIENCE = "https://dfo-v2-apis-950587840944.northamerica-northeast1.run.app"
+      }) &&
+      local.public_apis_secret_env.APIS_ACCESS_CLIENT_ID.secret_id == "access-id" &&
+      local.public_apis_secret_env.APIS_ACCESS_CLIENT_SECRET.secret_id == "access-secret"
+    )
+    error_message = "The AI service proves itself to the API and passes Access."
+  }
+
+  assert {
+    condition = { for tool, job in google_cloud_run_v2_job.harness_maintenance : tool => length([
+      for env in job.template[0].template[0].containers[0].env : env if startswith(env.name, "APIS_")
+      ]) } == {
+      "plan-rewrite"        = 0
+      "price-key-rewrite"   = 4
+      "conversion-restore"  = 0
+      "cited-frames-export" = 0
+    }
+    error_message = "The one Job that calls the API reaches it as the service does."
+  }
+}
+
+run "refuses_a_public_address_with_no_audience" {
+  command = plan
+
+  variables {
+    dfo_apis_url        = "https://api-trial-services.developmentfinance.org"
+    apis_public_address = true
+  }
+
+  expect_failures = [var.apis_id_token_audience]
+}
