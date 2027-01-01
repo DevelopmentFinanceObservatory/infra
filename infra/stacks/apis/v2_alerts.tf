@@ -26,18 +26,20 @@ locals {
         `model_spend_ceiling_usd` in this stack sets the day's ceiling. Raising it costs money, so ask the owner first.
       EOT
     }
-    # One line each time the spend of a shared amount passes 80% of it.
+    # One line each time the spend of a shared amount passes 80% of it. An hour's line
+    # is left out: the hour passes by itself, and its incident would hide the day's.
     v2_model_spend_nearly_spent = {
       title     = "Model spend on /v2 near its limit"
-      condition = "A shared amount of model spend is 80% used"
+      condition = "A shared amount of the day's model spend is 80% used"
       threshold = 0
       filter    = <<-EOT
         jsonPayload.event="spend_share_nearly_spent"
+        jsonPayload.window="day"
       EOT
       doc       = <<-EOT
-        ${module.apis_service.service_name} has used 80% of an amount of model spend that `/v2` callers share. Questions are still answered. Once the amount is used up, new questions of its callers are refused until the hour or the UTC day ends.
+        ${module.apis_service.service_name} has used 80% of a day's amount of model spend that `/v2` callers share. Questions are still answered. Once the amount is used up, new questions of its callers are refused until the UTC day ends.
 
-        In Logs Explorer, filter on `jsonPayload.event="spend_share_nearly_spent"` and read `share` (`anonymous` for callers who are not signed in, `other` for everyone else, `total` for the day's ceiling), `window` (`hour` or `day`), `spent_micros` and `limit_micros`, in millionths of a dollar. An `hour` passes by itself. Then add up `model_cost_micros` by `caller_key` on the `v2_request` lines of that window. A few callers with most of it are heavy use by those callers. Many callers with a little each are more visitors than the ceiling allows for.
+        In Logs Explorer, filter on `jsonPayload.event="spend_share_nearly_spent" jsonPayload.window="day"` and read `share` (`anonymous` for callers who are not signed in, `other` for everyone else, `total` for the day's ceiling), `spent_micros` and `limit_micros`, in millionths of a dollar. Then add up `model_cost_micros` by `caller_key` on the `v2_request` lines of that day. A few callers with most of it are heavy use by those callers. Many callers with a little each are more visitors than the ceiling allows for.
 
         `model_spend_ceiling_usd` in this stack sets the day's ceiling. Raising it costs money, so ask the owner first.
       EOT

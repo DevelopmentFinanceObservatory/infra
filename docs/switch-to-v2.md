@@ -278,7 +278,7 @@ Before step 8 write down who reads these, and who stands in. For the first day a
 | Failed questions | `resolve` log lines of `<env>-apis` with an `error_code`. A streamed failure answers 200 | Three in an hour, or one that fails again when asked again. At about 20 questions an hour a percentage says little |
 | Other failed answers of `/v2` | The alert "/v2 failing outside search", and the request log | It opens |
 | Answer times | The request log | A tenth of the answers take over twice the time measured in step 1 |
-| Model spending near its limit | The alert "Model spend on /v2 near its limit" | It opens for a day: read which callers spend most. For an hour it passes by itself |
+| Model spending near its limit | The alert "Model spend on /v2 near its limit" | Read which callers spend most |
 | Model spending refused | The alert "Questions on /v2 refused for model spend" | It opens: visitors are refused until the next hour or the next day. One caller at its own part does not open it |
 | Account deletion | 5xx of `POST /internal/components/delete-account`. The alert "/v2 failing outside search" counts it | Any that fails again when tried again |
 | Studio charts refused | The alert "Charts refused on /v2", and any 4xx of `POST /v2/components` | Any run of 400 or 401 from the assistant: a token or a setting is missing |

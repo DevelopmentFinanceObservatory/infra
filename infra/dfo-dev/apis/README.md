@@ -324,7 +324,7 @@ In `search_alert.tf`, two log metrics on `dfo-dev-apis` feed one alert policy, `
 
 `v2_alerts.tf` has five policies: `Model spend on /v2 near its limit`, `Questions on /v2 refused for model spend`, `/v2 failing outside search`, `Charts refused on /v2` and `Datasets maintenance failed`. The documentation on each says what to read. The thresholds are guesses, since no environment has served `/v2` to the public yet: set them again after its first week.
 
-`model_spend_ceiling_usd` is the most `/v2` may spend on search models in a UTC day, $10 unless `env.auto.tfvars` sets another value. The first alert opens when 80% of an amount that callers share is used, and the second when questions are refused because such an amount is used up. A caller refused for its own part opens neither.
+`model_spend_ceiling_usd` is the most `/v2` may spend on search models in a UTC day, $10 unless `env.auto.tfvars` sets another value. The first alert opens when 80% of a day's amount that callers share is used, and the second when questions are refused because such an amount is used up. A caller refused for its own part opens neither.
 
 ## Withheld figures alerts
 
