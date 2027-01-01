@@ -6,7 +6,7 @@ This root uses the shared API stack in `v2-fin-observatory`. The API requires au
 
 ## Read-only replay
 
-Run `terraform validate`, `terraform test`, and `bash tests/readonly.sh` after initialising the modules. The last check inspects the rendered mock plans with the actual replay file. It exercises both memo settings and `consumers.tfvars`, and checks every dev grant, the builders' dev database and connection, and the generation references.
+Run `terraform validate`, `terraform test`, and `bash tests/readonly.sh` after initialising the modules. The last check inspects the rendered mock plans with the actual replay file. It exercises both memo settings, `consumers.tfvars` and `load-test.tfvars`, and checks every dev grant, the builders' dev database and connection, and the generation references.
 
 1. Use the v2 platform and the application stores from the DCP replay plan. Confirm the v2 SQL attachment and DNS name. Supply the approved provider versions through the two v2 Secret Manager references below before the workloads start. Keep access temporary and account for usage in dev. Keep the v2 invoker list empty unless a specific caller has approval.
 2. Plan with `-var-file=readonly.tfvars` and the real v2 platform outputs. Confirm all application data, jobs, and buckets remain in v2. On the private dev mixer, grant invocation to the API, worker, search catalogue job, and both builders, and revision reads to the API, worker, and graph release job. Grant the graph release job `roles/spanner.databaseReader` on `dfo-dev-dc-db`. Grant the origin catalogue job the same role, `roles/spanner.viewer` on `dfo-dev-dc-instance`, `roles/bigquery.connectionUser` on `dfo_dev_dc_spanner_connection`, and `roles/bigquery.jobUser` on `dev-fin-observatory`, where its queries run. Confirm there is no other dev grant. Apply only the reviewed plan.
@@ -207,6 +207,65 @@ ID_TOKEN="$(gcloud auth print-identity-token)"
    - Undo: apply ../ai with `-var='harness_v2={}'`. New charts are v1 again.
 
 Undo in reverse, from step 6 to step 4. Otherwise the harness stores components that the website cannot show, or calls writes that the API refuses. Pass an undo's `-var` on every later plan until you redo the step. To merge the step 4 undo, list `DFO_V2_COMPONENT_WRITES` with its reason in `V2_DIFFERS` (Settings that need a Job run first, above), change its value in `tests/consumers/components.tftest.hcl`, and merge the switch values of the step 5 and 6 undos with it, since their tests require writes. Those tests, `tests/v2.sh` in ../website and ../ai and ../website/tests/v2.tftest.hcl, require every switch on, so change them with the values.
+
+## Load test
+
+`load-test.tfvars` holds the API settings the load test measures: an instance takes requests only once it is warm, its CPU stays allocated between requests, and one instance takes 250 requests at once. Apply it by hand for the test, in this environment alone. Layer it last, and pass every other file and operator input the environment runs with.
+
+Warm start loads published Graph documents, so the overlay also turns `graph_publish_documents` on. The graph release and origin catalogue jobs then write the documents to this project's release bucket and read the pages from the dev mixer. The overlay adds one read-only grant on dev, `roles/run.viewer` on the mixer for `dfo-v2-origin-catalogue-job`. Get approval for it as for the others.
+
+Freeze deployments and other applies of this root for the length of the test.
+
+```sh
+SCOPE=(--region=northamerica-northeast1 --project=v2-fin-observatory)
+FILES=(-var-file=readonly.tfvars -var-file=consumers.tfvars -var-file=load-test.tfvars)
+```
+
+1. Record the settings to go back to. The first command's second value is the concurrency. The second command prints `ENABLED` while the origin catalogue schedule runs, which here means the environment was applied with `catalogue-schedule.tfvars`, and `PAUSED` otherwise. "Go back" needs both:
+
+   ```sh
+   gcloud run services describe dfo-v2-apis "${SCOPE[@]}" \
+     --format='value(status.latestReadyRevisionName,spec.template.spec.containerConcurrency)'
+   gcloud scheduler jobs describe dfo-v2-origin-catalogue-tick --location=northamerica-northeast1 \
+     --project=v2-fin-observatory --format='value(state)'
+   ```
+
+2. Publish the documents before any instance waits for them. Plan and apply with warm start off. Always-allocated CPU and the 250 requests go on with this apply:
+
+   ```sh
+   terraform plan "${FILES[@]}" -var=warm_before_ready=false
+   ```
+
+   Then check the reader formats and publish the documents of the serving release and catalogue. Stop if either run fails:
+
+   ```sh
+   gcloud run jobs execute dfo-v2-graph-release "${SCOPE[@]}" --wait --args=-m,dfo_data_tools.release.jobs.verify
+   gcloud run jobs execute dfo-v2-graph-release "${SCOPE[@]}" --wait --args=-m,dfo_apis.graph.release_documents,--current
+   ```
+
+3. Measure a cold start as "Rehearse warm startup without moving traffic" in `infra/dfo-dev/apis/README.md` describes, on `dfo-v2-apis`, and restore the template as it says, but with `--no-cpu-throttling`, which step 2 set. Export the slowest start, in whole seconds, as `TF_VAR_warm_start_sample_seconds`. The plan refuses a start of 240 seconds or more, the limit of the startup probe.
+4. Plan and apply with `"${FILES[@]}"` alone. Check that the new revision is ready and logs no `Graph cache warmup failed`: that line means the instance started cold, and the test would measure the wrong thing.
+5. Run the load test.
+
+A new graph release, origin catalogue or dev mixer revision during the test makes the published documents out of date, and instances can then start cold. Record all three before and after, and discard a run in which one moved. Turn the origin catalogue schedule off for the test.
+
+To measure one setting without another, override it after the files, such as `-var=warm_before_ready=false` or `-var=apis_max_request_concurrency=160`.
+
+### Go back
+
+1. Turn warm start off while the documents are still published: plan and apply with `"${FILES[@]}" -var=warm_before_ready=false`.
+2. Plan and apply with the files the environment ran with before and the concurrency recorded in step 1 of the test:
+
+   ```sh
+   terraform plan -var-file=readonly.tfvars -var-file=consumers.tfvars -var=apis_max_request_concurrency=RECORDED
+   ```
+
+   If the schedule was `ENABLED`, add `-var-file=catalogue-schedule.tfvars` after `consumers.tfvars`. A plan without it leaves the schedule paused.
+
+   Without the `-var` the service keeps 250, since a plan with no value leaves the live one. Later plans need no `-var`. This plan also removes the grant on the dev mixer, stops publication and lets Cloud Run throttle the CPU between requests again. The published documents stay in the bucket, and nothing reads them.
+3. Check the result with the commands that recorded the settings.
+
+A setting that the test settles belongs in each environment's `env.auto.tfvars`, in a change of its own.
 
 ## Dedicated backend prerequisites
 

@@ -136,17 +136,6 @@ run "reject_datasets_sdmx_base_url" {
   expect_failures = [var.use_dev_mixer]
 }
 
-run "reject_document_publication" {
-  override_module {
-    target = module.graph_document_check
-  }
-  command = plan
-  variables {
-    graph_publish_documents = true
-  }
-  expect_failures = [var.use_dev_mixer]
-}
-
 run "reject_another_mixer" {
   command = plan
   variables {
