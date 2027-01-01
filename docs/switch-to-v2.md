@@ -98,7 +98,7 @@ In this order:
 1. For production's `ai` root, create the secret `dfo-prod-ai-typesafe-api-key`, or set `jev_key_enabled = false`. The plan fails without either.
 1. Check whether the plan-rewrite Job exists in the environment outside Terraform's state. If it does, import it first.
 1. Keep the DCP image pin that the environment's branch holds.
-1. Merge and apply. The four alerts of `v2_alerts.tf` start here. Google charges for alerts from September 2027 at the earliest, about $1.60 a month for these four in each environment.
+1. Merge and apply. The five alerts of `v2_alerts.tf` start here. Google charges for alerts from September 2027 at the earliest, about $2 a month for these five in each environment.
 1. Add the people who may run a takedown to `<env>-apis-principals`, under `takedown_operators` (`scripts/bootstrap-principals.sh edit`). A branch whose `infra/modules/principals-secret/schemas.json` lacks that key refuses every plan of the `apis` stack once the secret holds it.
 1. Run `scripts/handoff.sh <env> ai` and `scripts/handoff.sh <env> website`, which give both repositories the names of the new Jobs. The website's release of step 9 stops without its own.
 1. Run `scripts/setup-github-repos.sh`, read its dry run, then `--apply`. It makes `Checks passed` required, so that a refused order cannot merge. It converges the rules, environments and default branch of every repository, so read all of it.
@@ -278,7 +278,8 @@ Before step 8 write down who reads these, and who stands in. For the first day a
 | Failed questions | `resolve` log lines of `<env>-apis` with an `error_code`. A streamed failure answers 200 | Three in an hour, or one that fails again when asked again. At about 20 questions an hour a percentage says little |
 | Other failed answers of `/v2` | The alert "/v2 failing outside search", and the request log | It opens |
 | Answer times | The request log | A tenth of the answers take over twice the time measured in step 1 |
-| Model spending refused | The alert "Questions on /v2 refused for model spend" | It opens: visitors are refused until the next hour or the next day |
+| Model spending near its limit | The alert "Model spend on /v2 near its limit" | Read which callers spend most |
+| Model spending refused | The alert "Questions on /v2 refused for model spend" | It opens: visitors are refused until the next hour or the next day. One caller at its own part does not open it |
 | Account deletion | 5xx of `POST /internal/components/delete-account`. The alert "/v2 failing outside search" counts it | Any that fails again when tried again |
 | Studio charts refused | The alert "Charts refused on /v2", and any 4xx of `POST /v2/components` | Any run of 400 or 401 from the assistant: a token or a setting is missing |
 | Callers over a limit | 429 answers of `/v2`, by caller | The website, the assistant or a known key holder is among them |
@@ -395,7 +396,7 @@ Each belongs to the owner and holds the step beside it:
 - How many charts a day an address may make without signing in: `guest_issue_daily_max` is 50 in production, 5 by default in dev and 500 in the v2 environment (step 15).
 - The size and number of the API's servers, a second one that is always on included (step 1).
 - The warm instance of the question parser, about $39 a month (step 8).
-- The daily ceiling of model spending on `/v2`. `model_spend_ceiling_usd` is $10, of which $4 is for people who are not signed in, at most $0.67 in an hour. About two heavy addresses can use up an hour, and then new questions fail for all of them. The cap for each caller, [#1377](https://github.com/DevelopmentFinanceObservatory/apis/pull/1377), is in the second build alone (step 15).
+- The daily ceiling of model spending on `/v2`. `model_spend_ceiling_usd` is $10, of which $4 is for people who are not signed in, at most $0.67 in an hour. One address can use half of that hour, about $0.33, whether its questions come straight to `/v2`, through the public MCP server, or both. Its day is $0.40 for the first and $2 for the second. Two heavy addresses together can still use up an hour, and then new questions are refused for everyone who is not signed in until the next hour. The alert "Model spend on /v2 near its limit" opens at 80% of a shared amount.
 - Erasing the text of version 1 shares that were already taken down, for good (step 8), and the website's old copy of every imported share (step 26).
 - Erasing the assistant's copy of every deleted Studio conversation, for good (step 24).
 - Old cards and shares that cannot move: whether they may stay, and which live ones may stop updating. Step 2 counts them (steps 2 and 24).

@@ -101,9 +101,11 @@ variable "dfo_cors_origins" {
 
 # What /v2 may spend on search models in one UTC day, for all callers together.
 # dfo-apis keeps 40% of it for callers who are not signed in, of which a sixth
-# may go in one clock hour (SpendSettings in its v2/limits/prices.py). Once a
-# share is spent, new questions of its callers answer 503 until the window
-# ends. Version 1 search has no ceiling. The default is dfo-apis's own.
+# may go in one clock hour (SpendSettings in its v2/limits/prices.py). One
+# caller may use a tenth of its share, and an MCP service's address half. An
+# address has half of the hour, its MCP calls included. Once
+# a share or a caller's part is spent, new questions of its callers answer 429
+# until the window ends. Version 1 search has no ceiling. The default is dfo-apis's own.
 variable "model_spend_ceiling_usd" {
   description = "Most US dollars /v2 may spend on search models in one UTC day."
   type        = number
