@@ -3,21 +3,15 @@
 # `datasets-maintenance`, and each execution names one task in its args:
 #
 #   sweep           reconciles both artifact tiers against the artifact
-#                   inventory, logging counts per tier, and settles expired
-#                   export claims; the reconciliation only reads
-#   sweep-export-claims
-#                   settles expired export claims; runs every five minutes
+#                   inventory and logs counts per tier, which only reads; an
+#                   image that still pins exports also settles its
+#                   expired export claims
 #   age-operations  fails abandoned rows of datasets.operation, then
 #                   deletes done and failed rows older than the advertised
 #                   retention of 30 days
 #   backfill-frame1 converts pinned frame1 JSON to the canonical Parquet
 #                   frame; run by hand once per environment, never on a
 #                   schedule
-#   render-ahead    renders from each recently read dataset's head the
-#                   renderings its readers asked for that the head does not
-#                   yet record, as the datasets worker renders; run by hand
-#                   after a deploy or a graph release that moves the
-#                   rendering stamp
 #   recover         copies to the pinned bucket the files of v2 versions
 #                   whose keep stalled, and dispatches again to the worker
 #                   queue the v2 jobs whose lease lapsed or whose task was
@@ -51,8 +45,8 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
     template {
       service_account = module.apis_service.runtime_service_account_email
 
-      # Every task is safe to run again (the sweep settles expired export
-      # claims and otherwise only reads, age-operations fails abandoned rows
+      # Every task is safe to run again (the sweep reads, and on an older image
+      # settles expired export claims, age-operations fails abandoned rows
       # and deletes by age, and the backfill only adds objects and links), and
       # the next daily trigger covers a failed scheduled run, so a failed
       # task waits for that run or an operator.
@@ -66,9 +60,10 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
         # No default args: a missing task name fails the argument parser, so
         # an execution that names no task fails instead of exiting 0.
 
-        # render-ahead renders as the datasets worker does, and the worker
-        # runs one operation per instance in 6 GiB (datasets_worker.tf).
-        # Cloud Run needs 2 vCPU for more than 4 GiB.
+        # As much memory as the datasets worker has (datasets_worker.tf).
+        # backfill-frame1 and the other tasks that read whole frames refuse to
+        # start with less than their one-frame budget and the idle process
+        # need, about 4.4 GiB. Cloud Run needs 2 vCPU for more than 4 GiB.
         resources {
           limits = {
             cpu    = "2"
@@ -172,7 +167,7 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
         }
 
         # The graph release main.tf mounts, under the same switch:
-        # backfill-descriptions and render-ahead open it, as the service does
+        # backfill-descriptions opens it, as the service does
         # at startup. The apis runtime identity reads the bucket through
         # graph_release_apis_runtime_viewer.
         dynamic "env" {
@@ -347,20 +342,14 @@ variable "datasets_reconcile_slot_holds_schedule_enabled" {
 
 locals {
   # Daily, half an hour apart so the daily tasks never share the database
-  # connection budget, plus the export claim sweep every five minutes. Each
-  # name is the task passed to `datasets-maintenance`. render-ahead renders
-  # the recently read renderings a dataset's head lacks, the ones the worker's
-  # own render-ahead after a refresh missed, and renders nothing when none
-  # is missing.
+  # connection budget. Each name is the task passed to `datasets-maintenance`.
   # recover joins every five minutes once datasets_recover_schedule_enabled
   # is set, and reconcile-slot-holds daily once
   # datasets_reconcile_slot_holds_schedule_enabled is.
   datasets_maintenance_schedules = merge(
     {
-      sweep               = "0 3 * * *"
-      age-operations      = "30 3 * * *"
-      render-ahead        = "0 4 * * *"
-      sweep-export-claims = "*/5 * * * *"
+      sweep          = "0 3 * * *"
+      age-operations = "30 3 * * *"
     },
     var.datasets_recover_schedule_enabled ? { recover = "*/5 * * * *" } : {},
     var.datasets_reconcile_slot_holds_schedule_enabled ? { reconcile-slot-holds = "30 4 * * *" } : {},

@@ -49,9 +49,9 @@ run "bootstrap" {
   }
   assert {
     condition = toset([for task, job in google_cloud_scheduler_job.datasets_maintenance : task if !job.paused]) == toset([
-      "sweep", "age-operations", "sweep-export-claims"
+      "sweep", "age-operations"
     ])
-    error_message = "Bootstrap and post-sample cleanup must run without render-ahead."
+    error_message = "Bootstrap and post-sample cleanup must run every cleanup schedule."
   }
   assert {
     condition     = !var.allow_unauthenticated && var.search_measurement && !local.v2_on.DFO_V2_ANSWER_MEMO && var.graph_release_serving && google_cloud_run_v2_service.datasets_worker.name == "dfo-v2-datasets-worker" && module.apis_service.service_name == "dfo-v2-apis"
@@ -70,8 +70,8 @@ run "origin_catalogue_schedule" {
     error_message = "The switch must run the origin catalogue schedule."
   }
   assert {
-    condition     = google_cloud_scheduler_job.graph_release.paused && google_cloud_scheduler_job.search_catalogue[0].paused && google_cloud_scheduler_job.datasets_maintenance["render-ahead"].paused
-    error_message = "The switch must leave the graph release, search catalogue and render-ahead schedules paused."
+    condition     = google_cloud_scheduler_job.graph_release.paused && google_cloud_scheduler_job.search_catalogue[0].paused
+    error_message = "The switch must leave the graph release and search catalogue schedules paused."
   }
 }
 
