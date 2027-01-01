@@ -8,7 +8,7 @@ The environment secrets `WIF_PROVIDER` and `WIF_SA` hold the provider name and s
 
 ## Environment handoff
 
-The first push after APIs #806 resolved the image name and authenticated successfully. Before granting resource access, compare `gh variable list --repo DevelopmentFinanceObservatory/apis --env v2` with these inputs and the approved plans. Verify the names again against the actual services and jobs before rerunning deployment.
+Before granting resource access, compare `gh variable list --repo DevelopmentFinanceObservatory/apis --env v2` with these inputs and the approved plans. Verify the names again against the actual services and jobs before rerunning deployment.
 
 | GitHub variable                  | Isolated target                     |
 | -------------------------------- | ----------------------------------- |
@@ -27,7 +27,6 @@ The first push after APIs #806 resolved the image name and authenticated success
 
 ## ai and website
 
-The same pool holds a provider for each of `DevelopmentFinanceObservatory/ai` (`ai-deploy`) and `DevelopmentFinanceObservatory/website` (`website-deploy`). Each admits only its repository's numeric id, the ref `refs/heads/v2`, the GitHub Environment `v2`, a `push` or `workflow_dispatch`, a caller workflow named `deploy-v2.yml` at the `v2` tip, and that repository's reusable deploy workflow at the `v2` tip: `build-deploy.yml` for ai, `build-migrate-deploy.yml` for the website. Its tokens impersonate only that repository's deployer: `dfo-ai-deployer`, which ../foundation creates, and `dfo-website-deployer`, created here. Apply ../foundation before this root. `terraform test` compares each provider's whole condition with the string written out in tests/consumers.tftest.hcl, and checks each binding's member and role, against a mocked plan.
+The same pool holds a provider for each of `DevelopmentFinanceObservatory/ai` (`ai-deploy`) and `DevelopmentFinanceObservatory/website` (`website-deploy`). Each admits only its repository's numeric id, the ref `refs/heads/v2`, the GitHub Environment `v2`, a `push` or `workflow_dispatch`, a caller workflow named `deploy-v2.yml` at the `v2` tip, and that repository's reusable deploy workflow at the `v2` tip: `build-deploy.yml` for ai, `build-migrate-deploy.yml` for the website. Its tokens impersonate only that repository's deployer: `dfo-ai-deployer`, which ../foundation creates, and `dfo-website-deployer`, created here. Apply ../foundation before this root.
 
 Set the outputs `consumer_workload_identity_providers` and `consumer_service_accounts` as `WIF_PROVIDER` and `WIF_SA` in each repository's `v2` environment. The registry writer grants sit in ../ai and ../website, and the service and Job grants in the shared stacks.
-

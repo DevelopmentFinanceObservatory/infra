@@ -26,7 +26,6 @@ variable "serving" {
   }
 }
 
-# The shared storage and database files take their coordinates as inputs.
 # A mistaken dev or production variable file must fail at plan time.
 variable "project_id" {
   type    = string

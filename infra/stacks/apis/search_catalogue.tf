@@ -1,16 +1,11 @@
-# The search catalogue: a job that runs a set of example sentences through
-# the search engine in-process, keeps the ones that answer with data, counts
-# publishers, countries and aid, and publishes the result for
-# GET /api/search/catalogue on the apis service. It publishes each build
-# under "format-<n>/versions/<build id>/" and moves "format-<n>/current.json"
-# to point at it last, as origin_catalogue.tf describes. Its build key is the
-# origin catalogue build, the graph release id (while graph_release_coverage
-# is true), the image's commit and the examples file, so it rebuilds after a publish of either artifact or a deploy, and
-# exits in seconds otherwise. The graph release builder starts it after each
-# publish and the deploy pipeline after each deploy; a 15-minute Scheduler
-# tick also starts it while var.search_catalogue_tick is true. It shares
-# main.tf's google_project_service.cloudscheduler and has its own identities
-# and bucket.
+# A job that runs example sentences through the search engine, keeps the ones
+# that answer with data, and publishes the result for GET /api/search/catalogue.
+# It publishes as origin_catalogue.tf describes. Its build key is the origin
+# catalogue build, the graph release id (while `graph_release_coverage` is
+# true), the image's commit and the examples file, and it exits in seconds when
+# none has changed. The graph release builder starts it after each publish, the
+# deploy pipeline after each deploy, and a 15-minute tick while
+# `search_catalogue_tick` is true.
 
 variable "search_catalogue_tick" {
   description = "Whether a Cloud Scheduler tick starts the search catalogue job every 15 minutes, with its trigger identity and the heartbeat alert that fires when no run completes for an hour. False leaves the job to the graph release builder, which starts it after each publish, and the deploy pipeline. It needs a dfo-apis image whose job waits out a held lease, so a start that meets a running build is not lost, and the builder running (graph_release_enabled). Prod can turn it off once it serves from the graph release."
@@ -23,21 +18,15 @@ variable "search_catalogue_tick" {
   }
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Bucket
-# ─────────────────────────────────────────────────────────────────────────────
-
-# A dedicated bucket: the Datasets working bucket expires objects after 30
-# days, which would delete the pointer in a quiet month, and GCS has no
-# prefix-scoped IAM, so the job's write access stays to its own artifact.
+# A bucket of its own, for the reasons in origin_catalogue.tf.
 resource "google_storage_bucket" "search_catalogue" {
   name                        = "${var.namespace}-search-catalogue-${var.project_id}"
   project                     = var.project_id
   location                    = var.region
   uniform_bucket_level_access = true
 
-  # No lifecycle_rule: the job prunes its own old builds and the pointer it
-  # leaves in place names a build a bucket-level age rule could delete.
+  # No lifecycle_rule: the job prunes old builds itself, and an age rule could
+  # delete the build that the pointer names.
 }
 
 output "search_catalogue_bucket_name" {
@@ -45,39 +34,29 @@ output "search_catalogue_bucket_name" {
   value       = google_storage_bucket.search_catalogue.name
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Job identity and its storage and secret access
-# ─────────────────────────────────────────────────────────────────────────────
-
-# Its own identity, so the write grant below reaches the catalogue job alone.
 # The engine reads the graph and Gemini over public APIs with no Google
-# credential and resolves entities from the resolvekit cache baked into the
-# image, so the job needs no BigQuery, Spanner or Cloud Run grant.
+# credential, and entities from the resolvekit cache in the image, so the job
+# needs no BigQuery, Spanner or Cloud Run grant.
 resource "google_service_account" "search_catalogue_job" {
   project      = var.project_id
   account_id   = "${var.namespace}-search-catalogue-job"
   display_name = "Search catalogue build job"
 }
 
-# The job overwrites "current.json" on every publish, takes and releases a
-# create-only "lease.json", and prunes old builds, so it needs create, get,
-# list and delete: roles/storage.objectUser.
 resource "google_storage_bucket_iam_member" "search_catalogue_job_object_user" {
   bucket = google_storage_bucket.search_catalogue.name
   role   = "roles/storage.objectUser"
   member = google_service_account.search_catalogue_job.member
 }
 
-# The origin catalogue build the build key and the engine read.
 resource "google_storage_bucket_iam_member" "search_catalogue_job_origin_catalogue_viewer" {
   bucket = google_storage_bucket.origin_catalogue.name
   role   = "roles/storage.objectViewer"
   member = google_service_account.search_catalogue_job.member
 }
 
-# The job's own Gemini key, separate from the service's, so Monitoring can
-# split their spend. Created outside Terraform, like the service's key in
-# main.tf.
+# Separate from the service's key, so that Monitoring can split their spend.
+# Created outside Terraform.
 variable "search_catalogue_gemini_api_key_secret_id" {
   description = "Secret Manager id of the Gemini API key the search catalogue Job mounts as GEMINI_API_KEY, such as dfo-prod-search-catalogue-gemini-api-key. The secret must hold a version before apply."
   type        = string
@@ -87,11 +66,9 @@ data "google_secret_manager_secret" "search_catalogue_gemini" {
   secret_id = var.search_catalogue_gemini_api_key_secret_id
 }
 
-# Scoped to that one secret plus any in var.gemini_api_key_retained_secret_ids,
-# as the module scopes the service's own grants. Keyed by secret id, so a
-# secret that moves from the mount to the retained list keeps its grant. Each
-# environment root's gemini_key_moves.tf moved this grant from its unkeyed
-# address to its secret id.
+# Keyed by secret id, so a secret that moves from the mount to the retained list
+# keeps its grant. Each environment root's gemini_key_moves.tf moved this grant
+# to its keyed address.
 resource "google_secret_manager_secret_iam_member" "search_catalogue_job_gemini_accessor" {
   for_each = setunion(
     [data.google_secret_manager_secret.search_catalogue_gemini.secret_id],
@@ -104,7 +81,6 @@ resource "google_secret_manager_secret_iam_member" "search_catalogue_job_gemini_
   member    = google_service_account.search_catalogue_job.member
 }
 
-# Read-only for the serving identity, which serves the published build.
 resource "google_storage_bucket_iam_member" "search_catalogue_apis_runtime_viewer" {
   bucket = google_storage_bucket.search_catalogue.name
   role   = "roles/storage.objectViewer"
@@ -116,10 +92,6 @@ resource "google_service_account_iam_member" "search_catalogue_job_deployer_act_
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${data.google_service_account.apis_deployer.email}"
 }
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Job
-# ─────────────────────────────────────────────────────────────────────────────
 
 variable "search_catalogue_bootstrap_image" {
   description = "Overrides the image the search catalogue Job is created with. The deploy pipeline replaces it per execution; null (the default) bootstraps from local.live_apis_image, the tag the apis service is currently running."
@@ -138,17 +110,13 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
     template {
       service_account = google_service_account.search_catalogue_job.email
 
-      # No retry. A failed build waits for the next start: a publish, a
-      # deploy, or the Scheduler tick while var.search_catalogue_tick is
-      # true.
+      # No retry. A failed build waits for the next publish, deploy or tick.
       max_retries = 0
 
-      # Equal to _MAX_RUN_SECONDS in dfo-apis's search.catalogue.job, which
-      # it also uses as the grace before pruning old builds. The lease is
-      # separate: it lapses LEASE_TTL_SECONDS (600) after it is taken, and
-      # a run that meets a held lease waits up to one lease for it, so the
-      # timeout leaves a waiting run time to load, build and publish. A
-      # build takes about 90 seconds.
+      # Equal to _MAX_RUN_SECONDS in dfo-apis's search.catalogue.job, which also
+      # uses it as the grace before pruning old builds. A run that meets a held
+      # lease waits up to one lease (LEASE_TTL_SECONDS, 600), so the timeout
+      # leaves it time to build and publish after that.
       timeout = "1800s"
 
       containers {
@@ -164,10 +132,10 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
             value = env.value
           }
         }
-        # A build peaks near 1.2 GB resident. It loads the coverage index and
-        # the origin catalogue the apis service holds, so the limits match
-        # the service's and grow with the same data. One CPU suffices because
-        # the run waits on Gemini and the graph.
+        # The job loads the coverage index and the origin catalogue that the
+        # apis service has, so the memory matches the service's and grows with
+        # the same data. One CPU is enough because the run waits on Gemini and
+        # the graph.
         resources {
           limits = {
             cpu    = "1"
@@ -185,9 +153,6 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
           value = "gs://${google_storage_bucket.origin_catalogue.name}/"
         }
 
-        # The release graph_release.tf's builder publishes: the job keys its
-        # build on the release id and reads the code index and coverage from
-        # the release.
         dynamic "env" {
           for_each = var.graph_release_coverage ? [1] : []
           content {
@@ -204,8 +169,6 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
           }
         }
 
-        # The job builds from held_family and member walks, so it reads the
-        # origin catalogue from the same release the service does.
         dynamic "env" {
           for_each = var.graph_release_origin ? [1] : []
           content {
@@ -214,11 +177,11 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
           }
         }
 
-        # The engine settings main.tf gives the apis service, so a build
-        # checks each example against the engine users' requests reach.
-        # SEARCH_GRAPH_TOKEN stays unset, as README.md explains for the
-        # service. The job builds its graph client with an unknown
-        # generation, so it takes no DFO_GRAPH_GENERATION_SERVICE.
+        # The apis service's engine settings (main.tf), so that a build checks
+        # each example against the engine that users' requests reach.
+        # SEARCH_GRAPH_TOKEN stays unset, as README.md explains. The job builds
+        # its graph client with an unknown generation, so it takes no
+        # DFO_GRAPH_GENERATION_SERVICE.
         env {
           name  = "SEARCH_GRAPH_BASE"
           value = var.search_graph_base
@@ -245,9 +208,6 @@ resource "google_cloud_run_v2_job" "search_catalogue" {
         }
       }
 
-      # The same private path the service and the migrate Job use; the graph,
-      # Gemini and GCS sit on public addresses, reached over the default
-      # route.
       vpc_access {
         network_interfaces {
           network    = module.psc_network.network_id
@@ -288,11 +248,6 @@ output "search_catalogue_job_name" {
   value       = google_cloud_run_v2_job.search_catalogue.name
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Scheduler
-# ─────────────────────────────────────────────────────────────────────────────
-
-# The tick, while var.search_catalogue_tick is true.
 resource "google_service_account" "search_catalogue_scheduler" {
   count = var.search_catalogue_tick ? 1 : 0
 
@@ -336,14 +291,9 @@ resource "google_cloud_scheduler_job" "search_catalogue" {
   ]
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Alerting: a failed execution, a dropped example, or no run completing
-# ─────────────────────────────────────────────────────────────────────────────
-
-# dfo-apis's search.catalogue.job logs `search_catalogue_line_dropped` at
-# WARNING for each example that has no data at a place it should or that the
-# engine fails to answer. The run still publishes when at least five lines
-# pass, so the drop exits 0 and only this metric shows it.
+# Logged for each example that has no data at a place it should, or that the
+# engine fails to answer. The run still publishes when at least five lines pass,
+# so only this metric shows the drop.
 resource "google_logging_metric" "search_catalogue_line_dropped" {
   name    = "${var.namespace}-search-catalogue-line-dropped"
   project = var.project_id
@@ -361,11 +311,8 @@ resource "google_logging_metric" "search_catalogue_line_dropped" {
   }
 }
 
-# Every run that exits 0 logs `search_catalogue_job_heartbeat` last, naming
-# the published build and its age. A Scheduler that stops starting the job
-# produces no dropped line and no failed execution. Only the heartbeat's
-# absence shows it. Without the tick the job runs only after a publish or a
-# deploy, so a quiet hour is normal and the metric and its alert go with
+# A Scheduler that stops starting the job shows only as this line's absence.
+# Without the tick a quiet hour is normal, so the metric and its alert go with
 # the tick.
 resource "google_logging_metric" "search_catalogue_heartbeat" {
   count = var.search_catalogue_tick ? 1 : 0
@@ -386,8 +333,7 @@ resource "google_logging_metric" "search_catalogue_heartbeat" {
   }
 }
 
-# Waits out the log-based metrics' propagation to Cloud Monitoring before
-# the alert policies name them; graph_release.tf explains the failure this avoids.
+# graph_release.tf explains the failure this avoids.
 resource "time_sleep" "search_catalogue_metric_propagation" {
   depends_on = [
     google_logging_metric.search_catalogue_line_dropped,
@@ -396,11 +342,9 @@ resource "time_sleep" "search_catalogue_metric_propagation" {
   create_duration = "120s"
 }
 
-# The job logs `search_catalogue_job_failed` or `search_catalogue_job_refused`
-# at ERROR and exits 1, so Cloud Run's failed-execution count catches both,
-# along with the failures that never reach the log line: an import error,
-# an uncaught exception, an OOM kill or a timeout. The logged event names
-# which one it was.
+# Covers the failures the job logs (`search_catalogue_job_failed` and
+# `search_catalogue_job_refused`) and those that reach no log line, such as an
+# import error, an out-of-memory kill or a timeout.
 resource "google_monitoring_alert_policy" "search_catalogue_failed" {
   project      = var.project_id
   display_name = "Search catalogue build failed or refused"
@@ -436,8 +380,7 @@ resource "google_monitoring_alert_policy" "search_catalogue_line_dropped" {
 
   depends_on = [time_sleep.search_catalogue_metric_propagation]
 
-  # ALIGN_SUM, since Cloud Logging writes a zero sample in the interval
-  # beside each non-zero one, which ALIGN_COUNT would count as a dropped line.
+  # ALIGN_SUM, for the reason in graph_release.tf.
   conditions {
     display_name = "search_catalogue_line_dropped logged"
 
@@ -461,12 +404,9 @@ resource "google_monitoring_alert_policy" "search_catalogue_line_dropped" {
   }
 }
 
-# Its own policy, so its incident closes on its own timer, as
-# origin_catalogue.tf explains. A run that finds the build lease held
-# returns and heartbeats, so only a stopped Scheduler or every run failing
-# leaves the heartbeat missing. 3600 seconds exceeds the 1800-second task
-# timeout plus one cycle, so one hung or timed-out build cannot open the
-# alert on its own.
+# A policy of its own, as origin_catalogue.tf explains. 3600 s exceeds the 1800
+# s task timeout plus one cycle, so one hung or timed-out build cannot open the
+# alert.
 resource "google_monitoring_alert_policy" "search_catalogue_heartbeat" {
   count = var.search_catalogue_tick ? 1 : 0
 

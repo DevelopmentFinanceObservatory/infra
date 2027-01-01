@@ -1,9 +1,7 @@
-# The conversation erasure: a Cloud Run Job running dfo-website's
-# `node dist/erase-conversations.cjs` once a day, while
-# var.conversation_erase_enabled is true. It has the harness erase its copy of
-# each Studio conversation that was deleted, or whose account was (dfo-website
-# docs/development.md, "Conversation erasure"). It counts what is due until
-# var.conversation_erase_apply is true.
+# The Job has the harness erase its copy of each Studio conversation that was
+# deleted, or whose account was (dfo-website docs/development.md, "Conversation
+# erasure"). It only counts what is due until var.conversation_erase_apply is
+# true.
 
 locals {
   conversation_erase_name = "${local.website_name}-conversation-erase"
@@ -37,8 +35,8 @@ resource "google_cloud_run_v2_job" "website_conversation_erase" {
       timeout     = "1800s"
 
       containers {
-        # The deploy pipeline replaces the image. This one has no node, so a
-        # Job the pipeline has not moved fails on the command.
+        # This image has no node, so a Job the deploy pipeline has not moved
+        # fails.
         image   = "gcr.io/cloudrun/hello"
         command = ["node"]
         args    = concat(["dist/erase-conversations.cjs"], var.conversation_erase_apply ? ["--apply"] : [])
@@ -50,7 +48,6 @@ resource "google_cloud_run_v2_job" "website_conversation_erase" {
           }
         }
 
-        # The service's connection settings (main.tf), as its runtime user.
         env {
           name  = "WEBSITE_DB_HOST"
           value = var.platform_dns_name
@@ -76,8 +73,6 @@ resource "google_cloud_run_v2_job" "website_conversation_erase" {
           value = var.studio_api_base
         }
 
-        # The service's own token, on which the runtime account holds accessor
-        # through module.website_service.
         env {
           name = "STUDIO_TOKEN"
           value_source {
@@ -89,8 +84,6 @@ resource "google_cloud_run_v2_job" "website_conversation_erase" {
         }
       }
 
-      # The service's private path to Postgres. The harness is reached over
-      # its public run.app URL on the default route.
       vpc_access {
         network_interfaces {
           network    = module.psc_network.network_id
@@ -116,8 +109,6 @@ resource "google_cloud_run_v2_job" "website_conversation_erase" {
   ]
 }
 
-# The deploy workflow's `gcloud run jobs update --image`, and a manual
-# `gcloud run jobs execute`.
 resource "google_cloud_run_v2_job_iam_member" "website_conversation_erase_deployer_run_developer" {
   project  = google_cloud_run_v2_job.website_conversation_erase.project
   location = google_cloud_run_v2_job.website_conversation_erase.location
@@ -131,8 +122,7 @@ output "conversation_erase_job_name" {
   value       = google_cloud_run_v2_job.website_conversation_erase.name
 }
 
-# Authenticates the Scheduler's call and holds no other grant. The short form
-# keeps the id within 30 characters: dfo-dev-website-stg-erase-sch (29).
+# The short form keeps the id within 30 characters.
 resource "google_service_account" "website_conversation_erase_scheduler" {
   account_id   = "${var.namespace}-website${local.tier_suffix_short}-erase-sch"
   display_name = "Website conversation erasure Job Cloud Scheduler trigger (${var.tier})"
@@ -146,8 +136,8 @@ resource "google_cloud_run_v2_job_iam_member" "website_conversation_erase_schedu
   member   = google_service_account.website_conversation_erase_scheduler.member
 }
 
-# Half an hour after the Library share check, so a failure opens at the start
-# of the European working day.
+# Half an hour after the Library share check, at the start of the European
+# working day.
 resource "google_cloud_scheduler_job" "website_conversation_erase" {
   name      = "${local.conversation_erase_name}-tick"
   project   = var.project_id
@@ -172,10 +162,8 @@ resource "google_cloud_scheduler_job" "website_conversation_erase" {
   ]
 }
 
-# Opens when a day passes with no successful execution, whether the run failed
-# or never started. absent_over_time covers a Job that has never succeeded.
-# 26 hours is the daily schedule plus two hours, as in
-# library_share_check_schedule.tf.
+# absent_over_time covers a Job that has never succeeded. 26 hours is the daily
+# schedule plus two hours.
 resource "google_monitoring_alert_policy" "conversation_erase_not_succeeding" {
   project      = var.project_id
   display_name = "Conversation erasure not succeeding on ${local.website_name}"

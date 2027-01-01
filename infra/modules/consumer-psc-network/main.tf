@@ -14,26 +14,18 @@ locals {
   dns_zone_name         = "${var.network_name}-sql"
 }
 
-# A dedicated VPC per consumer, not the project's default network. Its only
-# job is to hold the subnet the PSC endpoint attaches to. Nothing else runs
-# in it, which is also why there are no firewall rules here. An allow-internal
-# set would be guarding traffic that never happens.
+# A dedicated VPC per consumer. Nothing but the PSC endpoint's subnet is in it,
+# so it needs no firewall rules.
 resource "google_compute_network" "this" {
   project                 = var.project_id
   name                    = var.network_name
   auto_create_subnetworks = false
 }
 
-# private_ip_google_access is set here, but it's inert for the only
-# wired-up caller: the cloud-run-service module hardcodes PRIVATE_RANGES_ONLY
-# egress, which routes only RFC 1918 destinations onto this VPC. Google's API
-# ranges (Secret Manager, IAM, ...) are public, so those calls never traverse
-# this VPC at all — they take the service's normal public path, same as if
-# this were unset. Left set anyway: it's a subnet-level property of a module
-# whose callers aren't all fixed, and it would matter to a consumer that
-# routed all traffic through here instead. Regional, matching the instance's
-# region, since a forwarding rule can only target a service attachment in the
-# same region.
+# private_ip_google_access has no effect while callers use PRIVATE_RANGES_ONLY
+# egress, since Google's API ranges are public. It matters to a consumer that
+# routes all traffic through here. The region is the instance's, since a
+# forwarding rule can only target a service attachment in the same region.
 resource "google_compute_subnetwork" "this" {
   project                  = var.project_id
   name                     = local.subnet_name
@@ -43,10 +35,8 @@ resource "google_compute_subnetwork" "this" {
   private_ip_google_access = true
 }
 
-# The address the consumer's own services connect to, as if it were the
-# instance's private IP. Reserved as its own resource, ahead of the
-# forwarding rule, so its value is stable and independent of the rule's
-# lifecycle.
+# Reserved apart from the forwarding rule, so the address outlives a replaced
+# rule.
 resource "google_compute_address" "psc_endpoint" {
   project      = var.project_id
   name         = local.endpoint_address_name
@@ -55,12 +45,9 @@ resource "google_compute_address" "psc_endpoint" {
   address_type = "INTERNAL"
 }
 
-# The PSC endpoint itself is a forwarding rule with no backend service,
-# targeting the instance's service attachment directly. load_balancing_scheme
-# left empty (not "INTERNAL" or "EXTERNAL") is what marks this as a PSC
-# consumer endpoint rather than a load balancer frontend. The attachment
-# alone authorises nothing. The instance's allowed_consumer_projects has to
-# name this project too, or the endpoint sits there unable to connect.
+# An empty load_balancing_scheme marks a PSC consumer endpoint. The instance's
+# allowed_consumer_projects must name this project too, or the endpoint cannot
+# connect.
 resource "google_compute_forwarding_rule" "psc_endpoint" {
   project               = var.project_id
   name                  = local.forwarding_rule_name
@@ -71,15 +58,13 @@ resource "google_compute_forwarding_rule" "psc_endpoint" {
   target                = var.service_attachment_uri
 }
 
-# Hand-built zone, standing in for Cloud SQL's own PSC DNS automation, which
-# is Preview-only and unsupported by the Terraform provider
-# (hashicorp/terraform-provider-google#27774). Retire this zone and its
-# record once that lands. The zone is per-consumer because a private zone
-# answers identically on every network it's attached to, and each consumer
-# has its own endpoint address. A zone attached to every consumer's VPC
-# could publish only one answer for all of them. Zone origin equals the
-# record name (an apex record), the narrowest possible answer, resolving
-# exactly the instance's name.
+# Stands in for Cloud SQL's own PSC DNS automation, which is in Preview and
+# unsupported by the Terraform provider
+# (hashicorp/terraform-provider-google#27774). Retire this zone and its record
+# once that lands. A private zone answers the same on every network it is
+# attached to, and each consumer has its own endpoint address, so each needs its
+# own zone. The zone is the record name alone, so it answers for nothing but the
+# instance.
 resource "google_dns_managed_zone" "psc" {
   project     = var.project_id
   name        = local.dns_zone_name

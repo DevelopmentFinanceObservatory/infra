@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Checks the deployed path expressions in an isolated Terraform directory with
-# no provider, backend, or infrastructure resources.
+# Checks the deployed path expressions with no provider, backend or resources.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,7 +32,7 @@ export CHECKPOINT_DISABLE=1
 expression="$(awk '/ref += "api_per_ip"/{active=1} active && /expression += / {sub(/^[ ]*expression += /, ""); print; exit}' "$EDGE")"
 [ -n "$expression" ]
 {
-    # Read the first locals block, which defines the rate-limit expressions.
+    # The first locals block defines the rate-limit expressions.
     awk '/^locals \{/{active=1} active {print; if (/^}/) exit}' "$EDGE"
     sed -n '/^locals {$/,/^}/p' "$LOGS"
     cat <<'HCL'

@@ -1,8 +1,6 @@
-# The BigQuery dataset that Cloud Billing exports to. Terraform owns the
-# dataset only: Google offers no API for the export setting itself, so a
-# billing account admin turns the export on in the console once the dataset
-# exists (README "Billing export"). Created only when billing_export_dataset_id
-# is set. One export covers every project on the billing account, so a single
+# Google offers no API for the export setting itself, so a billing account admin
+# turns the export on in the console once the dataset exists (README "Billing
+# export"). One export covers every project on the billing account, so a single
 # environment hosts it.
 locals {
   billing_export_enabled = var.billing_export_dataset_id != ""
@@ -26,10 +24,9 @@ resource "google_bigquery_dataset" "billing_export" {
   # cannot change after creation.
   location = "EU"
 
-  # No access blocks and no default table or partition expiration. Turning
-  # the export on adds the export service account to the dataset as an owner,
-  # and access blocks here would remove it on the next apply. An expiration
-  # would delete billing history.
+  # No access blocks: turning the export on adds the export service account to
+  # the dataset as an owner, and access blocks here would remove it on the next
+  # apply. No expiration: it would delete billing history.
 
   depends_on = [google_project_service.billing_export_bigquery]
 }

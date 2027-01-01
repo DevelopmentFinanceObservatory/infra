@@ -1,25 +1,19 @@
 # shellcheck shell=bash
-# GitHub Environment helpers shared by the scripts that read or write
-# environments. Other scripts source it. It targets bash 3.2.
+# GitHub Environment helpers, sourced by other scripts. They target bash 3.2.
 #
 # scripts/setup-github-repos.sh is the one writer of an environment's
-# protection: it calls converge_environment. scripts/handoff.sh and
-# scripts/setup-github-apps.sh only write values, after check_environment
-# has confirmed the environment exists with the branch policy
-# scripts/deploy-targets.sh gives it. scripts/check-deploy-branch-policy.sh
-# audits with check_environment too.
+# protection, with converge_environment. Other scripts write values only after
+# check_environment has confirmed the environment and its branch policy.
 #
-# Every write goes through gh_write. With GH_DRY_RUN=true it prints the call
-# and makes none; reads still run, so a dry run reports the writes a real
-# run would make against the current state.
+# Under GH_DRY_RUN=true, gh_write prints the call and makes none. Reads still
+# run.
 #
-# The functions return 1 on failure and never exit. Bash ignores errexit
-# inside a function called from an `||` list, so every write here checks
-# its own status.
+# The functions return 1 on failure and never exit. Bash ignores errexit inside
+# a function called from an `||` list, so every write here checks its own
+# status.
 
-# gh_write <gh args...>: runs gh, or prints the call under GH_DRY_RUN=true.
-# A caller that feeds a secret on stdin passes its path as GH_STDIN_FROM so
-# the dry-run line names the file, never its contents.
+# A caller that feeds a secret on stdin passes its path as GH_STDIN_FROM, so the
+# dry-run line names the file, never its contents.
 gh_write() {
     if [ "${GH_DRY_RUN:-false}" = true ]; then
         printf 'DRY-RUN: gh'
@@ -35,9 +29,7 @@ gh_write() {
     fi
 }
 
-# The environment's protection as one comparable line, from the JSON of an
-# environment GET:
-#   reviewers=<type:id,...> self=<bool> wait=<n> branches=<none|protected|custom>
+# The environment's protection as one comparable line.
 ENVIRONMENT_STATE_JQ='
 "reviewers=" + ([.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]? | "\(.type):\(.reviewer.id)"] | sort | join(","))
 + " self=" + ([.protection_rules[]? | select(.type == "required_reviewers") | .prevent_self_review // false] | any | tostring)
@@ -46,14 +38,12 @@ ENVIRONMENT_STATE_JQ='
     elif .deployment_branch_policy.custom_branch_policies then "custom"
     else "protected" end)'
 
-# check_environment <owner/repo> <environment> <branch|->: prints one PASS or
-# FAIL line saying what it found, and returns 1 on FAIL or on any error
-# reaching the API. With a branch, the environment must admit exactly
-# {name=<branch>, type=branch}; with `-`, it must have no branch policy.
+# check_environment <owner/repo> <environment> <branch|->. With `-`, the
+# environment must have no branch policy.
 #
-# The branch-policies listing 404s both when the environment does not exist
-# and when it exists without custom policies, so the environment itself is
-# read first.
+# The branch-policies listing answers 404 both when the environment does not
+# exist and when it has no custom policies, so the environment itself is read
+# first.
 check_environment() {
     local repo="$1" env="$2" branch="$3" err env_json dbp policies expected
     err="$(mktemp)"
@@ -114,13 +104,8 @@ check_environment() {
     return 1
 }
 
-# converge_environment <owner/repo> <environment> <branch|-> <team-id|->
-# leaves the environment existing with exactly this protection: required
-# reviewers the one team (self-review allowed) or none, no wait timer, and
-# a deployment branch policy of exactly {name=<branch>, type=branch}, or
-# none for `-`. The PUT sends every protection setting, so nothing it omits
-# survives. It skips the PUT when the environment already matches, and
-# reads the result back after a real run.
+# converge_environment <owner/repo> <environment> <branch|-> <team-id|->. The
+# PUT sends every protection setting, so no earlier setting survives.
 converge_environment() {
     local repo="$1" env="$2" branch="$3" team="$4"
     local env_path="repos/$repo/environments/$env"
@@ -155,13 +140,12 @@ converge_environment() {
     fi
 
     if [ "$branch" != - ]; then
-        # Create before delete, so the set is never empty: with custom
-        # policies on, an empty set rejects every branch. A tag policy can
-        # share the branch's name, so type is checked with name. The type
-        # field is absent on policies older than tag policies.
+        # Create before delete: with custom policies on, an empty set rejects
+        # every branch. A tag policy can share the branch's name, so type is
+        # checked with name. Policies older than tag policies have no type.
         #
-        # A dry run against an environment that does not exist yet, or has
-        # no custom policies yet, lists nothing, since the PUT was printed.
+        # A dry run only prints the PUT, so an environment that is new or has no
+        # custom policies lists nothing.
         if ! policies="$(gh api --paginate "$policies_path" --jq '.branch_policies[] | [.id, .name, (.type // "branch")] | @tsv' 2>"$err")"; then
             if grep -q "HTTP 404" "$err" && { [ "${GH_DRY_RUN:-false}" = true ] || [ "$current" = absent ]; }; then
                 policies=""

@@ -144,10 +144,8 @@ variable "ingestion_spanner_database_id" {
   default     = null
 }
 
-# The two budget variables below have no default and are set in
-# budget.auto.tfvars. An empty billing_account_id or gemini_key_projects there
-# switches the Gemini budgets off, so every other stack and CI's validate and
-# plan keep working before anyone fills them in.
+# Set in budget.auto.tfvars. An empty value in either switches the Gemini
+# budgets off.
 variable "billing_account_id" {
   description = "Billing account that pays for the projects holding the Gemini keys, as the bare id (`XXXXXX-XXXXXX-XXXXXX`). Look it up with `gcloud billing projects describe <project_number>`. Empty disables the Gemini budgets."
   type        = string

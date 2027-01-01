@@ -1,15 +1,11 @@
-# Plans the root with mocked providers and this environment's env.auto.tfvars,
-# and checks the harness maintenance Jobs (harness_maintenance_jobs.tf): each
-# renders, takes its image from var.harness_maintenance_job_image, defaults to
-# a non-committing mode, and nothing executes or schedules it.
-#   cd infra/dfo-dev/ai && terraform init -backend=false && terraform test -test-directory=tests/maintenance_jobs
+# Run with -test-directory=tests/maintenance_jobs.
 mock_provider "google" {
   mock_data "google_secret_manager_secret_version" {
     defaults = { secret_data = "{\"mcp_token_readers\":{},\"studio_token_readers\":{}}" }
   }
 }
-# The random provider runs as itself: mocks cannot stand in for the
-# ephemeral random_password in studio_token.tf and mcp_token.tf.
+# The random provider runs as itself: mocks cannot stand in for the ephemeral
+# random_password in studio_token.tf and mcp_token.tf.
 
 override_data {
   target = data.google_service_account.ai_deployer
@@ -19,8 +15,7 @@ override_data {
   }
 }
 
-# The runtime account's email, known at plan time so the Jobs' account
-# compares.
+# Known at plan time, so the Jobs' account compares.
 override_resource {
   target          = module.ai_service.google_service_account.runtime
   override_during = plan
@@ -78,8 +73,7 @@ run "default_image" {
   }
 }
 
-# dfo-ai's deploy workflow moves every Job named in the list, so each needs
-# the deployer's grant and a place in the list.
+# dfo-ai's deploy workflow moves every Job named in the list.
 run "deployer_moves_each_job" {
   command = plan
 
@@ -144,9 +138,8 @@ run "non_committing_defaults" {
   }
 }
 
-# A failed task must not rerun on its own: an exit 3 means "busy, run again"
-# and the operator decides, and a retry would repeat an --apply or
-# --drop-backup the operator passed once.
+# A retry would repeat an --apply or --drop-backup the operator passed once.
+# Exit 3 means "busy, run again", and the operator decides.
 run "never_retried" {
   command = plan
 
@@ -156,10 +149,8 @@ run "never_retried" {
   }
 }
 
-# The GA google_cloud_run_v2_job has no execution trigger, so a schedule is
-# the one way Terraform could run a Job.
-# The stack's one Cloud Scheduler job is the Langfuse export's, so the run
-# turns it on and checks that there is something to iterate.
+# A schedule is the one way Terraform could run a Job. The Langfuse export is on
+# so that there is a Cloud Scheduler job to iterate.
 run "never_scheduled" {
   command = plan
 
@@ -179,8 +170,8 @@ run "never_scheduled" {
   }
 }
 
-# A mocked provider cannot import, so this checks the id the import block
-# reads against the hand-made Job's, and that the Job it lands in has its name.
+# A mocked provider cannot import, so this checks the import block's id and the
+# name of the Job it lands in.
 run "adopts_hand_made_plan_rewrite" {
   command = plan
 

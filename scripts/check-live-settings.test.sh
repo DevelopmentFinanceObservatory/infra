@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Scenario tests for check-live-settings.sh against stub `terraform` and
-# `gcloud`, and against local repositories in place of GitHub, so nothing
-# reaches the network. checks.yml runs it on every pull request through
-# scripts/run-tests.sh. To run it by hand:
-#   scripts/check-live-settings.test.sh
+# Tests for check-live-settings.sh against stub `terraform` and `gcloud`, and
+# local repositories in place of GitHub.
 set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-live-settings.sh"
@@ -20,8 +17,7 @@ cat >"$WORK/bin/terraform" <<'STUB'
 [ "$1 $2" = "show -json" ] || { echo "stub: unexpected terraform $*" >&2; exit 2; }
 cat "$STUB_PLAN"
 STUB
-# The registry gives $STUB_TAG to the digest the tests ask for and another tag
-# to another digest. An empty $STUB_TAG is a refused call.
+# An empty $STUB_TAG is a refused call.
 cat >"$WORK/bin/gcloud" <<'STUB'
 #!/usr/bin/env bash
 echo "gcloud $*" >>"$STUB_LOG"
@@ -33,7 +29,6 @@ STUB
 chmod +x "$WORK/bin/terraform" "$WORK/bin/gcloud"
 export PATH="$WORK/bin:$PATH"
 
-# commit <repo> <path> <text>: commits one file and prints the commit.
 commit() {
     local dir="$WORK/repos/$1"
     [ -d "$dir" ] || git init -q "$dir"
@@ -71,7 +66,6 @@ run() {
     set -e
 }
 failures=0
-# expect <what> <status> [text the output holds]
 expect() {
     if [ "$status" = "$2" ] && [[ "$out" == *"${3:-}"* ]]; then
         echo "ok: $1"

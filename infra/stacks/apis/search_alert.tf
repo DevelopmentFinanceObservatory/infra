@@ -1,16 +1,8 @@
-# Alerting on search failures in the apis service: engine infrastructure
-# errors in the service log, and 5xx answers on search and edited links in
-# Cloud Run's request log. A revision can pass its startup probe and take
-# traffic while every search fails, and these log metrics are then the only
-# alert. A Gemini key that Gemini rejects is one such case: every resolve logs
-# an engine infrastructure error and answers 503.
+# A revision can pass its startup probe while every search fails, for example on
+# a key that Gemini rejects. These log metrics are then the only alert.
 
-# The apis service logs one line at ERROR for every EngineInfraError a search
-# route raises, such as Gemini rejecting the key or the graph answering 500,
-# with the field `event` set to `search_engine_infra_error`. The streaming
-# resolve and the JSON routes write it on different loggers with different
-# message text, and both carry the field. Cloud Run parses the service's JSON
-# log lines, so the field lands in jsonPayload.
+# The streaming resolve and the JSON routes log on different loggers with
+# different text. Both set the field `event`.
 resource "google_logging_metric" "search_engine_infra_error" {
   name    = "${var.namespace}-search-engine-infra-error"
   project = var.project_id
@@ -29,10 +21,10 @@ resource "google_logging_metric" "search_engine_infra_error" {
   }
 }
 
-# The request log also counts the 5xx answers that never reach the engine's
-# error handler: a crash, a timeout at the Cloud Run front end, an instance
-# that failed to start. The website's /api/legacy-search/search/resolve proxy
-# sends /api/search/resolve to this service, and edited links use /internal/search/restore.
+# Also counts the 5xx answers that never reach the engine's error handler: a
+# crash, a timeout at the Cloud Run front end, an instance that failed to start.
+# The website's /api/legacy-search/search/resolve proxy calls
+# /api/search/resolve, and edited links call /internal/search/restore.
 resource "google_logging_metric" "search_resolve_5xx" {
   name    = "${var.namespace}-search-resolve-5xx"
   project = var.project_id
@@ -53,8 +45,8 @@ resource "google_logging_metric" "search_resolve_5xx" {
   }
 }
 
-# Waits out the log-based metrics' propagation to Cloud Monitoring before
-# the alert policy names them; graph_release.tf explains the failure this avoids.
+# A new log metric takes minutes to reach Cloud Monitoring, and an alert policy
+# created before that fails with a 404 (graph_release.tf).
 resource "time_sleep" "search_metric_propagation" {
   depends_on = [
     google_logging_metric.search_engine_infra_error,
@@ -63,16 +55,10 @@ resource "time_sleep" "search_metric_propagation" {
   create_duration = "120s"
 }
 
-# Each condition sums its metric across the service's revisions over a rolling
-# 5 minutes and opens at three or more, so a rollout that splits the failures
-# between two revisions still counts them together. Search traffic is light
-# and bursty: over the 14 days to 2026-10-24, prod served about 540 resolves
-# a day. One or two failures in 5 minutes happened there 17 times outside
-# outages and are left alone. Three or more happened only in outages: the
-# graph answering 500 on /v2/resolve three times, and the rejected Gemini key,
-# whose first 5 minutes held nine failed resolves. An outage therefore opens the incident with the
-# first three searches that fail, inside 5 minutes while anyone is searching.
-# An outage with no traffic fails no one and opens nothing until the next
+# Each condition sums its metric across revisions, so a rollout does not split
+# the failures. Search traffic is light: in two weeks of prod, one or two
+# failures in 5 minutes happened 17 times outside outages, and three or more
+# only in outages. An outage with no traffic opens nothing until the next
 # searches arrive.
 resource "google_monitoring_alert_policy" "search_failing" {
   project      = var.project_id
@@ -135,13 +121,10 @@ resource "google_monitoring_alert_policy" "search_failing" {
   }
 }
 
-# Alerting on the rule that a search answer shows no figure from a withdrawn
-# dataset. The service logs both lines at ERROR with the field `event` set to
-# the name given below.
-#
-# `withholding_failed` is one part, answer or stream event that could not be
-# rebuilt without its figures and went out bare, or not at all. No withdrawn
-# figure is shown, but the code has a fault.
+# A search answer must show no figure from a withdrawn dataset.
+# One part, answer or stream event that could not be rebuilt without its figures
+# and went out bare, or not at all. No withdrawn figure is shown, but the code
+# has a fault.
 resource "google_logging_metric" "search_withholding_failed" {
   name    = "${var.namespace}-search-withholding-failed"
   project = var.project_id
@@ -160,10 +143,9 @@ resource "google_logging_metric" "search_withholding_failed" {
   }
 }
 
-# `withdrawn_datasets_stale` is a failed read of the set of withdrawn datasets
-# once an instance's reads have failed for 2 minutes. The last set serves until
-# it is 10 minutes old, so a takedown made meanwhile is not followed. After
-# that the instance shows no figure at all.
+# An instance's reads of the withdrawn datasets have failed for 2 minutes. It
+# uses the last set until that is 10 minutes old, so it misses a takedown made
+# meanwhile. After that it shows no figure at all.
 resource "google_logging_metric" "search_withdrawn_datasets_stale" {
   name    = "${var.namespace}-search-withdrawn-datasets-stale"
   project = var.project_id
@@ -182,8 +164,8 @@ resource "google_logging_metric" "search_withdrawn_datasets_stale" {
   }
 }
 
-# These metrics have a wait of their own, so adding them leaves the search
-# failure policy's wait in place.
+# A separate wait, so that adding these metrics leaves the search failure
+# policy's wait in place.
 resource "time_sleep" "search_withheld_metric_propagation" {
   depends_on = [
     google_logging_metric.search_withholding_failed,
@@ -198,8 +180,8 @@ resource "time_sleep" "search_withheld_metric_propagation" {
   create_duration = "120s"
 }
 
-# Any one line opens the incident, since no answer should fail to rebuild. The
-# hour's window keeps one incident open over failures less than an hour apart.
+# No answer should fail to rebuild, so one line opens the incident. The hour's
+# window keeps one incident open over failures less than an hour apart.
 resource "google_monitoring_alert_policy" "search_withholding_failed" {
   project      = var.project_id
   display_name = "Search could not rebuild an answer without withdrawn figures"
@@ -241,14 +223,12 @@ resource "google_monitoring_alert_policy" "search_withholding_failed" {
   }
 }
 
-# Any one line opens the incident, and it closes after 10 minutes without one.
-# Once the lines stop, the metric has a gap and no zeros, and auto_close cannot
-# be shorter than 30 minutes, so the condition itself reads missing data as
-# false. Cloud Monitoring allows that only with a duration of at least 60 s. The
-# 600 s window keeps a single line true for longer than that, so the incident
-# opens about a minute after the first line. Reads run only while searches
-# arrive, so 10 minutes without a search also closes the incident, and the next
-# failed read past the 2 minutes opens another.
+# One line opens the incident, and 10 minutes without one closes it. The metric
+# then has a gap and no zeros, and auto_close cannot be under 30 minutes, so the
+# condition reads missing data as false. Cloud Monitoring allows that only with
+# a duration of at least 60 s, and the 600 s window keeps a single line true for
+# longer than that. Reads run only while searches arrive, so 10 minutes without
+# a search also closes it.
 resource "google_monitoring_alert_policy" "search_withdrawn_datasets_stale" {
   project      = var.project_id
   display_name = "Search cannot read which datasets are withdrawn"

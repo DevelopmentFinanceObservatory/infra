@@ -1,11 +1,8 @@
-# Code owners for security-sensitive paths.
-
-# Catch-all first, so the specific rules below win under last-match-wins.
+# The last match wins, so the catch-all comes first.
 *           @jm-rivera
 
-# infra/ is applied to GCP by dfo-infra-applier on merge to dev or main, and
-# .github/ defines that workflow. Listed explicitly so a later edit to the
-# catch-all can't loosen review on them by accident.
+# Merges to dev or main apply infra/ to GCP, by the workflow in .github/. Both
+# are listed so an edit to the catch-all cannot loosen their review.
 /infra/     @jm-rivera
 /.github/   @jm-rivera
 

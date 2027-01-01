@@ -17,9 +17,8 @@ resource "google_secret_manager_secret" "token_verify_keys" {
   }
 }
 
-# In v2 this root creates the website's signing key container beside the
-# verifier's. The value is published by hand, and the v2 website root reads the
-# secret and grants its own runtime account access.
+# The value is published by hand. The v2 website root reads the secret and
+# grants its runtime account access.
 resource "google_secret_manager_secret" "isolated_token_signing_key" {
   count     = var.namespace == "dfo-v2" ? 1 : 0
   secret_id = "${var.namespace}-token-signing-key"

@@ -2,30 +2,22 @@
 # Fails when a saved Terraform plan takes a v2 setting away from a Cloud Run
 # service or Job whose image still reads it.
 #
-# The images are deployed by the apis, ai and website repositories, so a plan
-# can drop a setting before the release that stops reading it is serving. The
-# setting then falls to the code's default, which is off: an apis image that
-# reads the DFO_V2_MOUNT_* settings answers 404 on every /v2 route without
-# them, and an assistant without V2_COMPONENTS_ENABLED marks each conversation
-# it opens as converted for good. Terraform sees only an environment change, so
-# the plan itself shows nothing wrong.
+# The apis, ai and website repositories deploy the images, so a plan can drop a
+# setting before the release that stops reading it is serving. The setting then
+# falls to the code's default, which is off: an apis image that reads the
+# DFO_V2_MOUNT_* settings answers 404 on every /v2 route, and an assistant
+# without V2_COMPONENTS_ENABLED marks each conversation it opens as converted
+# for good.
 #
-# A v2 setting is an environment variable whose name holds `V2_`, or one of the
-# four other names in the API's v2_settings map.
-# For each one a plan removes, the script finds the commit the running image
-# was built from, fetches that commit from the public service repository, and
-# searches its source for the name in any case. The API's settings classes add
-# the DFO_, DFO_SEARCH_ or DATASETS_ prefix themselves, so its names count
-# without it too.
+# No label overrides it. Deploy the release that stops reading the setting, then
+# run the plan again.
 #
-# The commit is the image's tag. The website deploys by digest, so for a
-# digest the script asks Artifact Registry for the tag, which needs
-# artifactregistry.tags.list (roles/viewer holds it). An image or commit it
-# cannot read fails the check, since it cannot tell what that image reads. A
-# plan that removes no v2 setting needs no lookup and no network.
-#
-# There is no label to override it. Deploy the release that stops reading the
-# setting, then run the plan again.
+# A v2 setting has `V2_` in its name, or is one of the four other names in the
+# API's v2_settings map. The script searches for it in the commit the running
+# image was built from, which is the image's tag. The website deploys by digest,
+# so the tag comes from Artifact Registry, which needs
+# artifactregistry.tags.list (in roles/viewer). An image or commit it cannot
+# read fails the check.
 #
 # Usage: check-live-settings.sh <planfile>   # run from the stack's terraform dir
 # Exit:  0 = no image reads a setting the plan removes, 3 = one does,
@@ -38,12 +30,10 @@ github="https://github.com/DevelopmentFinanceObservatory"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# The JSON goes to a file first, as in check-destroys.sh. It holds every value
-# of the plan in plain text, so it goes where the trap removes it.
+# To a file the trap removes, as in check-destroys.sh.
 terraform show -json "$plan" >"$work/plan.json"
 
-# One line per removed setting: image, setting, resource address. A Job holds
-# its containers one template deeper than a service.
+# A Job has its containers one template deeper than a service.
 removed="$(jq -r '
   def containers: (.template[0]? // {}) | (.template[0]? // .) | .containers // [];
   (.resource_changes // [])[]
@@ -66,8 +56,6 @@ if [ -z "$removed" ]; then
   exit 0
 fi
 
-# The commit an image was built from: its tag, or for a digest the tag the
-# registry gives that digest.
 commit_of() {
   local image="$1" tag
   case "$image" in
@@ -81,7 +69,6 @@ commit_of() {
   grep -xE '[0-9a-f]{40}' <<<"$tag"
 }
 
-# Fetches an image's source once, into a directory it prints.
 source_of() {
   local image="$1" name dir commit
   name="${image##*/}"
@@ -106,14 +93,16 @@ while IFS=$'\t' read -r image setting address; do
     echo "::error::$address loses $setting, and the source of its image $image cannot be read, so nothing shows that the image works without it."
     exit 1
   }
+  # The API's settings classes add these prefixes themselves, so its source may
+  # have the name without them.
   field="${setting#DFO_}"
   field="${field#SEARCH_}"
   field="${field#DATASETS_}"
   # `admission` alone is a common word in the API's source, so only a settings
   # field of that name counts.
   [ "$setting" != DFO_ADMISSION ] || field='admission: Literal'
-  # The application's own code: no tests, no prose, no generated documents, and
-  # no release tooling, which runs outside the image.
+  # The application's own code: no tests, prose or generated documents, and no
+  # release tooling, which runs outside the image.
   if found="$(git -C "$dir" grep -liwE "$setting|$field" FETCH_HEAD -- \
     '*.py' '*.ts' '*.tsx' '*.js' '*.mjs' \
     ':(glob,exclude)**/test/**' ':(glob,exclude)**/tests/**' ':(exclude)*.test.*' \

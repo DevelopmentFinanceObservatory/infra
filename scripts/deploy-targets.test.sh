@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# Scenario tests for deploy-targets.sh. checks.yml runs them on every pull
-# request through scripts/run-tests.sh. To run them by hand:
-#   scripts/deploy-targets.test.sh
-#
-# load_deploy_target maps an environment (dfo-dev or dfo-prod) and a stack to
-# the service repo, GitHub Environment, and deploy branch. The cases below
-# pin every row, and that an unknown environment or stack fails closed.
-# handoff_targets adds infra's two environments on top. deploy_values is pinned in full by handoff.test.sh,
-# which checks what handoff.sh writes from it.
+# Tests for deploy-targets.sh. handoff.test.sh pins deploy_values in full.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,8 +8,6 @@ source "$SCRIPT_DIR/deploy-targets.sh"
 
 failures=0
 
-# expect_target <label> <env> <stack> <repo> <gh_env> <branch> asserts
-# load_deploy_target returns 0 and sets exactly these values.
 expect_target() {
     local label="$1" env="$2" stack="$3" repo="$4" gh_env="$5" branch="$6"
     local status
@@ -36,10 +26,8 @@ expect_target() {
     fi
 }
 
-# expect_unknown <label> <env> <stack> <message-fragment> asserts
-# load_deploy_target returns 1, leaves every variable empty (handoff.sh
-# would otherwise use a stray value as a branch name), and says why on
-# stderr.
+# The variables must be empty, since handoff.sh would otherwise use a stray
+# value as a branch name.
 expect_unknown() {
     local label="$1" env="$2" stack="$3" fragment="$4"
     local status err
@@ -62,7 +50,6 @@ expect_unknown() {
     fi
 }
 
-# check <label> <true|false>
 check() {
     if [ "$2" = true ]; then
         echo "ok: $1"
@@ -73,8 +60,6 @@ check() {
 }
 is() { [ "$1" = "$2" ] && echo true || echo false; }
 
-# 1. dfo-dev: every service repo, website included, deploys from dev
-# through environment dev.
 covered=0
 for stack in ai apis dcp website; do
     expect_target "dev $stack" dfo-dev "$stack" "DevelopmentFinanceObservatory/$stack" dev dev
@@ -83,7 +68,6 @@ for stack in ai apis dcp website; do
 done
 check "covered 4 stacks in both environments (covered $covered)" "$(is "$covered" 4)"
 
-# 2. Fail closed.
 expect_unknown "unknown environment" dfo-staging ai "unknown environment 'dfo-staging'"
 expect_unknown "short environment name" dev ai "unknown environment 'dev'"
 expect_unknown "empty environment" "" ai "unknown environment"
@@ -92,8 +76,6 @@ expect_unknown "stack without a service repo (prod)" dfo-prod platform "stack 'p
 expect_unknown "infra is no deploy target" dfo-prod infra "stack 'infra' is not a deploy target in dfo-prod"
 expect_unknown "empty stack" dfo-prod "" "is not a deploy target"
 
-# 3. handoff_targets: a service stack writes to its deploy environment;
-# infra writes to its planner and applier environments per the contract.
 check "handoff_targets dfo-dev website" "$(is "$(handoff_targets dfo-dev website)" "DevelopmentFinanceObservatory/website dev dev website")"
 check "handoff_targets dfo-prod dcp" "$(is "$(handoff_targets dfo-prod dcp)" "DevelopmentFinanceObservatory/dcp production main dcp")"
 check "handoff_targets dfo-dev infra: dev-plan with no branch, dev on dev" "$(is "$(handoff_targets dfo-dev infra)" "DevelopmentFinanceObservatory/infra dev-plan - infra-plan
@@ -107,9 +89,6 @@ check "handoff_targets refuses the retired docs stack" "$(handoff_targets dfo-de
 check "handoff_targets refuses an unknown environment for infra" "$(handoff_targets dfo-nope infra >/dev/null 2>&1 && echo false || echo true)"
 check "handoff_targets refuses an unknown stack" "$(handoff_targets dfo-dev foundation >/dev/null 2>&1 && echo false || echo true)"
 
-# 4. deploy_values for infra: the planner gets the provider and planner, the
-# applier the provider and applier, all from foundation. Then the rows that
-# differ by environment.
 check "deploy_values infra-plan" "$(is "$(deploy_values infra-plan dfo-dev)" "var WIF_PROVIDER foundation workload_identity_provider
 var WIF_PLAN_SA foundation planner_service_account")"
 check "deploy_values infra-apply" "$(is "$(deploy_values infra-apply dfo-dev)" "var WIF_PROVIDER foundation workload_identity_provider
@@ -119,7 +98,6 @@ var DOCS_CORPUS_BUCKET website docs_corpus_bucket_name
 var DOCS_PUBLISHER_SERVICE_ACCOUNT website docs_publisher_service_account")"
 check "deploy_values refuses infra and foundation" "$(deploy_values infra dfo-dev >/dev/null || deploy_values foundation dfo-dev >/dev/null || echo true)"
 check "deploy_values refuses an unknown or missing environment" "$(deploy_values ai dfo-nope >/dev/null || deploy_values ai >/dev/null || echo true)"
-# The prod-only rows.
 check "deploy_values ai: dfo-prod adds JOB_LANGFUSE_EXPORT and JOBS_HARNESS_MAINTENANCE to dfo-dev's rows" "$(is "$(deploy_values ai dfo-prod)" "$(deploy_values ai dfo-dev)
 var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name
 var JOBS_HARNESS_MAINTENANCE ai harness_maintenance_job_list")"
@@ -131,9 +109,6 @@ for stack in apis dcp infra-plan infra-apply; do
     check "deploy_values $stack is the same in both environments" "$(is "$(deploy_values "$stack" dfo-prod)" "$(deploy_values "$stack" dfo-dev)")"
 done
 
-# 5. The environment table: infra's contract, the service repos' deploy
-# environments with release reviewers on production, and docs' corpus
-# environments.
 check "infra environments" "$(is "$(repo_environments infra)" "dev-plan - -
 dev dev -
 plan main release
@@ -149,7 +124,6 @@ check "repo_environments refuses an unknown repo" "$(repo_environments nope >/de
 check "environment_branch infra dev-plan is -" "$(is "$(environment_branch infra dev-plan)" -)"
 check "environment_branch refuses an unlisted environment" "$(environment_branch infra staging >/dev/null && echo false || echo true)"
 
-# 6. Repos, names and default branches.
 check "org_repos lists the ten repos" "$(is "$(org_repos)" "infra dcp apis ai website pipelines docs ontology spec-kit skills")"
 check "org_repo maps spec-kit" "$(is "$(org_repo spec-kit)" DevelopmentFinanceObservatory/spec-kit)"
 check "org_repo refuses an unknown or empty name" "$(org_repo foundation >/dev/null || org_repo "" >/dev/null || echo true)"

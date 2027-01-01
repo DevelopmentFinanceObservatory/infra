@@ -1,25 +1,9 @@
 #!/usr/bin/env bash
-# Runs every `terraform test` directory under infra/, each with mocked
-# providers and no backend, so the stacks' own tests run on every pull request.
-#
-# A directory is any one holding a *.tftest.hcl file. Its root is the
-# infra/<environment>/<stack> or infra/modules/<module> directory above it.
-# Most run with no arguments; VAR_FILES below names the overlay a directory
-# plans with, and the dfo-v2 apis readonly, consumers and drain directories
-# run through that root's tests/readonly.sh, which also inspects their plans. A new
-# directory runs without being named here. Every root that holds a
-# tests/v2.sh runs it after its terraform test directories; it inspects the
-# mocked plan for what the tests' assertions cannot read. Each root in
-# V2_ROOTS must hold one, so a deleted tests/v2.sh fails the run.
-#
-# It prints each directory with terraform's summary line and fails when any
-# run fails or no directory is found. Init downloads providers, so set
-# TF_PLUGIN_CACHE_DIR to reuse them.
-#
-# checks.yml runs it on every pull request through scripts/run-tests.sh, with
-# terraform installed. Without terraform on PATH it is skipped. To run it by
-# hand:
-#   scripts/terraform-tests.test.sh
+# Runs every directory under infra/ that has a *.tftest.hcl file, with mocked
+# providers and no backend, and every tests/v2.sh, which inspects the mocked
+# plan for what the tests' assertions cannot read. A new directory runs without
+# being named here. Init downloads providers, so set TF_PLUGIN_CACHE_DIR to
+# reuse them.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,16 +16,14 @@ fi
 # <root>:<test directory> and the -var-file it plans with.
 VAR_FILES='dfo-dev/apis:tests/v2on v2-on.tfvars
 dfo-prod/apis:tests/v2on v2-on.tfvars'
-# Run by tests/readonly.sh in their root.
+# Run by tests/readonly.sh in their root, which also inspects their plans.
 READONLY='dfo-v2/apis:tests/readonly
 dfo-v2/apis:tests/consumers
 dfo-v2/apis:tests/drain'
 
-# Each run initialises into a data directory of this script's own, so a
-# parallel script initialising the same root cannot leave it a half-written
-# .terraform. The directories go when the script exits. An environment root
-# initialises against its committed lock file. A module commits none, so its
-# init writes one, which is removed again after the run.
+# A data directory of this script's own, so a parallel script initialising the
+# same root cannot leave it a half-written .terraform. A module commits no lock
+# file, so the one its init writes is removed after the run.
 DATA="$(mktemp -d)"
 trap 'rm -rf "$DATA"' EXIT
 init() {

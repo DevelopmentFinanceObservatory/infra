@@ -1,15 +1,10 @@
-# The /v2 route groups that consumers.tfvars mounts serve the consumers on the
-# read-only replay alone. Planned without readonly.tfvars, the same overlay
-# would reverse the replay's read-only graph settings while mounting those
-# route groups, so the plan refuses it. use_dev_mixer is the one setting
-# readonly.tfvars turns on that the stack's own use_dev_mixer validations tie
-# to the rest of that file: the dev mixer, Spanner, connection and graph bases,
-# and the release builder off.
+# Without readonly.tfvars, consumers.tfvars would reverse the replay's read-only
+# graph settings while mounting the /v2 route groups, so the plan refuses it.
+# use_dev_mixer is the one setting of readonly.tfvars that the stack's
+# validations tie to the rest of that file.
 #
 # The precondition sits on a root output because override files cannot add a
-# precondition or validation to the stack's blocks. An output creates no
-# resource, reads nothing, and stores only its value, the consumer mounts the
-# plan turns on.
+# precondition or validation to the stack's blocks.
 locals {
   consumer_mounts = [for name in local.v2_flag_settings : name if startswith(name, "DFO_V2_MOUNT_")]
 }

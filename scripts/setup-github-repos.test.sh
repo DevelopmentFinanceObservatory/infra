@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# End-to-end tests for setup-github-repos.sh against a stub `gh` that keeps
-# GitHub's state in files, so --apply's writes land and its read-back reads
-# them. Nothing reaches GitHub. It takes about 30 seconds: each case runs
-# the script over ten repos, and every stub call starts jq. checks.yml runs it on
-# every pull request through scripts/run-tests.sh. To run it by hand:
-#   scripts/setup-github-repos.test.sh
+# Tests for setup-github-repos.sh against a stub `gh` that keeps GitHub's state
+# in files, so --apply's read-back reads its writes. It takes about 30 seconds.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,11 +14,9 @@ cp "$SCRIPT_DIR"/deploy-targets.sh "$SCRIPT_DIR"/github-environment.sh "$SCRIPT_
 export STUB_LOG="$WORK/calls.log" STATE="$WORK/state"
 OWNER=DevelopmentFinanceObservatory
 
-# gh: logs its arguments. A GET serves $STATE/<path with / as _>.json, or
-# 404s when there is none; --jq runs on it through jq. The writes the
-# script makes update that state the way GitHub does: rulesets gain an id
-# and source_type, an environment PUT becomes the protection_rules a GET
-# returns, and the environments and branch-policy listings follow.
+# gh: a GET serves $STATE/<path with / as _>.json, or 404s when there is none.
+# Writes update that state the way GitHub does, except a write to $STUB_DROP,
+# which is lost.
 cat >"$WORK/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "gh $*" >>"$STUB_LOG"
@@ -128,14 +122,10 @@ export PATH="$WORK/bin:$PATH"
 
 all="infra dcp apis ai website pipelines docs ontology spec-kit skills"
 
-# put <path> <json>: writes one stub state file.
 put() { printf '%s\n' "$2" >"$STATE/$(printf '%s' "$1" | tr '/' '_').json"; }
 
-# seed: the starting state the script converges from. Every repo defaults to
-# main and has a `dev` branch, release holds write, and a `main` ruleset
-# targets ~DEFAULT_BRANCH. Every repo has sync-guard, infra also has sync,
-# plan and production, and the service repos have production, all admitting
-# main without reviewers. infra holds its WIF values at repo level.
+# The state the script converges from: the environments admit main without
+# reviewers, and infra has its WIF values at repo level.
 seed() {
     local name slug id=100 env envs
     rm -rf "$STATE"
@@ -167,8 +157,6 @@ seed() {
 
 failures=0
 
-# run <args...>: runs the script on the current state with a fresh log,
-# leaving $status, $out and $calls.
 run() {
     : >"$STUB_LOG"
     set +e
@@ -192,9 +180,7 @@ is() { [ "$1" = "$2" ] && echo true || echo false; }
 says() { [[ "$out" == *"$1"* ]] && echo true || echo false; }
 lacks() { [[ "$calls" != *"$1"* ]] && echo true || echo false; }
 count() { grep -cE -e "$1" "$STUB_LOG" || true; }
-# state <path> <jq>: a jq query on one stub state file, compact.
 state() { jq -c "$2" "$STATE/$(printf '%s' "$1" | tr '/' '_').json" 2>/dev/null || echo absent; }
-# ruleset <repo> <name>: that ruleset's state file content.
 ruleset() {
     local id
     id="$(state "repos/$OWNER/$1/rulesets" ".[] | select(.name == \"$2\") | .id")"
@@ -202,8 +188,6 @@ ruleset() {
 }
 rule() { printf '%s' "$(ruleset "$1" "$2")" | jq -c "$3"; }
 
-# 1. A dry run (the default) reads, writes nothing, and reports what is
-# missing: here skills.
 seed
 rm "$STATE/repos_${OWNER}_skills.json"
 run
@@ -214,7 +198,6 @@ check "dry run prints the main retarget" "$(says "DRY-RUN: gh api --method PUT r
 check "dry run prints the default branch move" "$(says "DRY-RUN: gh api --method PATCH repos/$OWNER/apis -f default_branch=dev")"
 check "dry run prints infra's auto-merge" "$(says "DRY-RUN: gh api --method PATCH repos/$OWNER/infra -F allow_auto_merge=true")"
 
-# 2. --apply writes nothing while a precondition is unmet.
 run --apply
 check "apply with a missing repo exits 1" "$(is "$status" 1)"
 check "apply with a missing repo writes nothing" "$(is "$(count '[-]-method')" 0)"
@@ -225,7 +208,6 @@ check "apply without a dev branch exits 1" "$(is "$status" 1)"
 check "apply without a dev branch names it" "$(says "$OWNER/pipelines has no 'dev' branch")"
 check "apply without a dev branch writes nothing" "$(is "$(count '[-]-method')" 0)"
 
-# 3. --apply converges every repo and reads it back.
 seed
 run --apply
 check "apply exits 0" "$(is "$status" 0)"
@@ -272,12 +254,10 @@ check "every main ruleset is retargeted before any default branch moves" "$([ -n
 check "infra's repo-level WIF values stay while its environments lack them" "$(is "$(state "repos/$OWNER/infra/actions/variables" '[.variables[].name]')" '["WIF_PROVIDER","WIF_PLAN_SA","WIF_APPLY_SA"]')"
 check "the run names the missing environment values" "$(says 'missing: dev-plan:WIF_PROVIDER dev-plan:WIF_PLAN_SA dev:WIF_PROVIDER dev:WIF_APPLY_SA plan:WIF_PROVIDER plan:WIF_PLAN_SA production:WIF_PROVIDER production:WIF_APPLY_SA')"
 
-# 4. A rerun finds nothing to change.
 run --apply
 check "rerun exits 0" "$(is "$status" 0)"
 check "rerun writes nothing" "$(is "$(count '[-]-method')" 0)"
 
-# 5. Once every infra environment holds its values, the repo-level ones go.
 for env in dev-plan plan; do put "repos/$OWNER/infra/environments/$env/variables" '{"variables":[{"name":"WIF_PROVIDER"},{"name":"WIF_PLAN_SA"}]}'; done
 for env in dev production; do put "repos/$OWNER/infra/environments/$env/variables" '{"variables":[{"name":"WIF_PROVIDER"},{"name":"WIF_APPLY_SA"}]}'; done
 run --apply
@@ -286,8 +266,6 @@ check "repo-level WIF values are deleted" "$(is "$(state "repos/$OWNER/infra/act
 check "and read back as gone" "$(says "PASS  $OWNER/infra: no repo-level WIF value.")"
 check "the run says every setting read back" "$(says 'every setting read back as set')"
 
-# 6. A ruleset that drifted is replaced on the next run, and a write
-# GitHub does not keep ($STUB_DROP) fails the read-back.
 sed -i.bak 's/"refs\/heads\/main"/"~DEFAULT_BRANCH"/' "$STATE/repos_${OWNER}_ontology_rulesets_108.json"
 run --apply
 check "a drifted ruleset is replaced" "$(says "Replacing the 'main' ruleset (108) on $OWNER/ontology")"

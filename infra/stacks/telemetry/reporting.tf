@@ -1,7 +1,5 @@
-# The one dataset the team dashboard reads. It holds aggregates only, with no
-# user ids, IPs or free text, and its readers get no access to the datasets
-# they are built from. The analytics repository's scheduled dbt build writes
-# its tables, and its tests hold every column to that rule.
+# Aggregates only, with no user ids, IPs or free text. Its readers get no access
+# to the datasets it is built from.
 resource "google_bigquery_dataset" "reporting" {
   dataset_id  = "dfo_reporting"
   location    = local.bigquery_location
@@ -10,9 +8,6 @@ resource "google_bigquery_dataset" "reporting" {
   depends_on = [google_project_service.apis]
 }
 
-# The scheduled dbt build is the one writer of dfo_reporting. The CI account
-# and the analytics developers build into their own datasets and get no
-# access here.
 resource "google_bigquery_dataset_access" "analytics_runner_reporting" {
   dataset_id    = google_bigquery_dataset.reporting.dataset_id
   role          = "WRITER"
@@ -20,9 +15,7 @@ resource "google_bigquery_dataset_access" "analytics_runner_reporting" {
 }
 
 # A dataset access entry names its principal by kind, so each member string
-# splits into the field its prefix selects, group: or user:, the two forms the
-# readers object accepts. Each grant is keyed by the member's label in the
-# principals secret (main.tf), and the member and its parts stay sensitive.
+# splits into the field its prefix selects, group: or user:.
 locals {
   reporting_reader_principals = {
     for label in nonsensitive(keys(local.principals.readers)) : label => {
@@ -42,9 +35,8 @@ resource "google_bigquery_dataset_access" "reporting_readers" {
   user_by_email  = each.value.kind == "user" ? each.value.address : null
 }
 
-# The dashboard reads through Google's managed BigQuery MCP server at
-# https://bigquery.googleapis.com/mcp. A tool call there needs this role on
-# the project, and the query it runs needs READER above and
+# A tool call to Google's managed BigQuery MCP server, which the dashboard reads
+# through, needs this role on the project. Its query needs READER above and
 # roles/bigquery.jobUser (people_job_user in main.tf).
 resource "google_project_iam_member" "reporting_readers_mcp_tool_user" {
   for_each = local.reporting_reader_principals

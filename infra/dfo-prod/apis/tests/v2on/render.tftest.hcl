@@ -16,8 +16,7 @@ override_data {
   }
 }
 
-# Run with -var-file=v2-on.tfvars. These stand in for the values the owner
-# supplies, so the plan shows production with v2 on.
+# Run with -var-file=v2-on.tfvars. These stand in for the owner's values.
 variables {
   token_verify_keys_version         = "1"
   datasets_service_token_audience   = "https://dfo-prod-apis-533754688761.europe-west1.run.app"

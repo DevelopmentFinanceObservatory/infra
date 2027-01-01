@@ -1,6 +1,3 @@
-# Plans the overlay the v2 deployment runs with, consumers.tfvars after
-# readonly.tfvars, with stand-ins for the operator's three values.
-# tests/readonly.sh also holds this plan to the read-only replay's dev grants.
 # Read from env.auto.tfvars and any -var-file the run passes.
 variable "v2_settings" {
   type = map(string)
@@ -35,7 +32,7 @@ variables {
   token_verify_keys_version           = "7"
 }
 
-# Make the IAM principals visible in the mocked plans.
+# Known at plan time, so the mocked plans show the IAM principals.
 override_resource {
   target          = module.apis_service.google_service_account.runtime
   override_during = plan

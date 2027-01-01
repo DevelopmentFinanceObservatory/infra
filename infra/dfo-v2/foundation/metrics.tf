@@ -1,5 +1,5 @@
-# The gate reads only these structured API events. Keep other request logs,
-# worker activity and the fixture job outside this linked dataset.
+# The gate reads only these events. Keep other request logs, worker activity and
+# the fixture job out of this linked dataset.
 resource "google_logging_project_bucket_config" "memo" {
   project          = local.project
   location         = local.region

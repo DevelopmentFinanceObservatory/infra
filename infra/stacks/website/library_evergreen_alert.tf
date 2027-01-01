@@ -1,12 +1,5 @@
-# Alerting on the Library's evergreen check. A Library publish or text edit
-# holds the text to the evergreen rule with TypeSafe's Jev model, through
-# TYPESAFE_API_KEY (main.tf). When the check cannot run, the route answers
-# 503 `evergreen_check_unavailable` and logs one line at ERROR whose `message`
-# is `library_evergreen_unavailable`, with a `cause` (such as missing_key,
-# timeout, http or model) and TypeSafe's `status`. The rest of the site keeps
-# serving, so this metric is the only alert that the Library cannot publish.
-# Cloud Run parses the service's JSON log lines, so the fields land in
-# jsonPayload.
+# The site keeps serving when the evergreen check cannot run, so this metric is
+# the only alert that the Library cannot publish.
 
 resource "google_logging_metric" "library_evergreen_unavailable" {
   name    = "${local.website_name}-library-evergreen-unavailable"
@@ -25,9 +18,8 @@ resource "google_logging_metric" "library_evergreen_unavailable" {
   }
 }
 
-# Waits out the log-based metric's propagation to Cloud Monitoring before the
-# alert policy names it. The apis stack's graph_release.tf explains the 404
-# a plain depends_on leaves open.
+# Waits out the metric's propagation to Cloud Monitoring. The apis stack's
+# graph_release.tf explains the 404 a plain depends_on leaves open.
 resource "time_sleep" "library_evergreen_metric_propagation" {
   depends_on = [google_logging_metric.library_evergreen_unavailable]
   triggers = {
@@ -36,10 +28,8 @@ resource "time_sleep" "library_evergreen_metric_propagation" {
   create_duration = "120s"
 }
 
-# Any one line opens the incident. Publishes come from a few Library admins,
-# so each line is an admin who could not publish, and a key that is missing
-# or rejected fails every publish until someone fixes it. A single timeout
-# that a retry mends closes on its own after an hour.
+# Any one line opens the incident: each is an admin who could not publish, and a
+# key that is missing or rejected fails every publish until someone fixes it.
 resource "google_monitoring_alert_policy" "library_evergreen_unavailable" {
   project      = var.project_id
   display_name = "Library publishing closed on ${local.website_name}"
@@ -47,8 +37,8 @@ resource "google_monitoring_alert_policy" "library_evergreen_unavailable" {
 
   depends_on = [time_sleep.library_evergreen_metric_propagation]
 
-  # ALIGN_SUM, since Cloud Logging writes a zero sample in the interval
-  # beside each non-zero one, which ALIGN_COUNT would count as a failure.
+  # ALIGN_COUNT would count the zero sample Cloud Logging writes beside each
+  # non-zero one.
   conditions {
     display_name = "library_evergreen_unavailable logged"
 

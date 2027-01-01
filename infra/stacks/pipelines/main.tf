@@ -3,8 +3,7 @@ terraform {
 
   required_providers {
     google = {
-      # 5.22.0 introduced soft_delete_policy on google_storage_bucket, which
-      # the buckets below set.
+      # 5.22.0 introduced soft_delete_policy on google_storage_bucket.
       source  = "hashicorp/google"
       version = ">= 5.22.0"
     }
@@ -46,8 +45,8 @@ resource "google_storage_bucket" "exports" {
   }
 }
 
-# One BigQuery dataset per pipeline in the format `<source>_<dataset>`
-# Terraform owns the datasets but the pipelines own the tables inside them.
+# One dataset per pipeline, named `<source>_<dataset>`. The pipelines own the
+# tables inside them.
 locals {
   bigquery_datasets = toset([
     "dfo_ontology",
@@ -72,18 +71,16 @@ resource "google_bigquery_dataset" "pipelines" {
   dataset_id = each.key
   location   = var.region
 
-  # `terraform destroy` on a dataset that still holds tables fails.
   delete_contents_on_destroy = false
 
-  # Datasets can't be destroyed by Terraform.
   lifecycle {
     prevent_destroy = true
   }
 }
 
-# The identity the pipelines run as. Dagster+ authenticates as prod's with a
-# key minted by hand, so the key never reaches Terraform state, and developers
-# impersonate dev's. The README has both steps.
+# Dagster+ authenticates as prod's with a key minted by hand, so the key never
+# reaches Terraform state. Developers impersonate dev's. The README has both
+# steps.
 resource "google_service_account" "runtime" {
   account_id   = "dfo-pipelines"
   display_name = "DFO pipelines runtime"
@@ -114,9 +111,9 @@ resource "google_storage_bucket_iam_member" "runtime_bucket_viewer" {
   member = google_service_account.runtime.member
 }
 
-# Ingestion syncs each bundle under dcp's ingestion_input_path. The rest of the
-# bucket holds the dcp workflow's own staging and outputs. force_destroy lets a
-# rollback remove the folder while its objects stay in the bucket.
+# Ingestion syncs each bundle under dcp's ingestion_input_path, and the rest of
+# the bucket belongs to the dcp workflow. force_destroy lets a rollback remove
+# the folder while its objects stay in the bucket.
 resource "google_storage_managed_folder" "ingestion_input" {
   bucket        = var.ingestion_artifacts_bucket_name
   name          = "ingestion/input/"
@@ -142,9 +139,9 @@ resource "google_project_iam_member" "runtime" {
   member  = google_service_account.runtime.member
 }
 
-# dcp-tools reads the ingestion workflow's definition, then starts it. The
-# predefined Workflows roles also cancel executions and send callbacks, and the
-# provider has no per-workflow IAM resource.
+# dcp-tools reads the workflow's definition, then starts it. The predefined
+# Workflows roles also cancel executions and send callbacks, and the provider
+# has no per-workflow IAM resource.
 resource "google_project_iam_custom_role" "ingestion_workflow_starter" {
   project     = var.project_id
   role_id     = "pipelinesIngestionWorkflowStarter"
@@ -162,8 +159,8 @@ resource "google_project_iam_member" "runtime_ingestion_workflow_starter" {
   member  = google_service_account.runtime.member
 }
 
-# dataEditor carries bigquery.datasets.get, so dbt's list_schemas, which lists
-# only the datasets the caller can get, finds these.
+# dataEditor includes bigquery.datasets.get, which dbt's list_schemas needs to
+# find these datasets.
 resource "google_bigquery_dataset_iam_member" "runtime_data_editor" {
   for_each = google_bigquery_dataset.pipelines
 
@@ -172,8 +169,7 @@ resource "google_bigquery_dataset_iam_member" "runtime_data_editor" {
   member     = google_service_account.runtime.member
 }
 
-# The developers who run the pipelines against this environment as the
-# runtime account, read from the hand-made <namespace>-pipelines-principals
+# The developers who may impersonate the runtime account, read from a hand-made
 # secret.
 module "principals" {
   source = "../../modules/principals-secret"
