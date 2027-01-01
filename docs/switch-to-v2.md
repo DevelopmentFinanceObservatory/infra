@@ -11,16 +11,18 @@ This is the one plan for moving dev and production from version 1 of the API to 
 | Part | Where | Time (estimate) |
 | --- | --- | --- |
 | Steps 1 to 5 | Once, before dev starts. Step 5 in each environment | |
-| Steps 6 to 23 | Dev, with the way back and the return, then production | Three days for both, after steps 1 to 7 ([Timetable](#timetable)) |
+| Steps 6 to 20 | Dev, then production | Four working days for both, after steps 1 to 7 ([Timetable](#timetable)) |
+| Steps 21 to 23 and the return | The v2 environment before dev starts (step 3), then dev, beside production's steps 11 to 14 | 4 hours on dev |
 | Steps 24 to 26 | Dev, then production, once production has served v2 for 30 days | |
 | Steps 27 and 28 | Once, after both. They change every environment | |
 
-Production turns v2 on when every line of [Test dev](#test-dev) has passed on the commits that production will run. Merges are frozen for these three days.
+Production gets its first release when every line of [Test dev](#test-dev) has passed on the commits that production will end with. The API's first commit, which production serves from step 8 to step 14, has dev's steps 8 to 13 and the pairing check as its proof instead. Merges are frozen for these four days.
 
 Every pull request of the first build is in `v2`, and [Go or no-go](#go-or-no-go) has passed, before anything goes to `dev`.
 
-Dev's branches move on before production follows, so two releases need care:
+Dev's branches move on before production follows, so three releases need care:
 
+- `apis`: production's step 8 releases the commit that dev served from its step 8 to its step 14, and production's step 14 the later one. Write both down on day 1, and make each release branch from its commit.
 - `ai`: production's step 9 releases a fixed commit of `dev`, the last one before dev's step 17, with `authored` and the service token. From that step `dev` is the v2 assistant, which fails against an API with `/v2` off. Write that commit in the release pull request of dev's step 17, and make the release branch from it. It ships after production's step 8 and not earlier: it sends fields, such as `leave_out` in a sum, that version 1's API in production does not take. Dev proves the pair, since the same commit serves there with the API's first build from step 8 to step 17.
 - `analytics`: release the changes that step 9 names before production's step 9. The replay probe runs in production only, so dev has no proof of it.
 
@@ -30,34 +32,77 @@ Merge nothing of the second build into any `v2` branch until production has fini
 
 Times are estimates, from the deployments and applies of November and December 2026, the trial on a copy of the v2 environment, and the last copy of production. An edit in production takes about 45 minutes: two pull requests, a plan, and an approved apply. On dev it takes about 15.
 
-| Day | Dev | Production |
+| Day | Where | Steps |
 | --- | --- | --- |
-| Before | Steps 6 and 7 | Steps 6 and 7, after dev's |
-| 1 | Steps 8 to 20, about 10 hours. Dev waits before step 11 until production's pairing check of step 8 has passed, since step 14 replaces the commit that the check needs. At the end, open the two pages of line 7 | Steps 8 to 10, about 5 hours, each after dev's has passed. Readers see no change, and the undo is open. The log of step 10 runs overnight |
-| 2 | [Test dev](#test-dev), about 6 hours. Then the way back and the return, about 4 hours | After the tests and the owner's yes: steps 11 to 14, about 5 hours. `/v2` is closed to the public until step 15 |
-| 3 | | Once dev's return has passed: steps 15 to 20, about 7 hours, with step 17 in a quiet hour |
+| Before | Dev, then production | 6 and 7, and the changes to `analytics` that step 9 names |
+| 1, a Friday | Dev | 8 to 20, about 8 hours. After step 10 and before step 11, run production's pairing check of step 8, since step 14 replaces the commit that it needs. At the end, open the two pages of line 7 |
+| 2, Monday | Dev | [Test dev](#test-dev), about 6 hours |
+| | Production | After the tests and the owner's yes: 8 to 10, about 3 hours. The catalogue is built and the log of step 10 runs overnight |
+| 3, Tuesday | Production | 11 to 14, about 5 hours. The public sees no change |
+| | Dev | The way back and the return, about 4 hours, then lines 1, 5 and 6 of [Test dev](#test-dev) again. Production's step 15 waits for that |
+| 4, Wednesday | Production | 15 to 20, about 7 hours, with step 17 in a quiet hour |
 
-Production is done about a day after dev's tests. Three things set that time:
+Production is done about two days after dev's tests. Dev serves v2 over a weekend before them, and two working days follow step 20.
 
-- Steps 11 to 20 in production are about 12 hours of work, so they take two days. Stop between steps 14 and 15, where the public sees no change. Do not stop between steps 16 and 19.
-- Step 10 reads production's callers overnight. That finds a caller that nobody listed, and costs no time, since production waits for dev's tests anyway.
-- The origin catalogue of step 8 can take two hours, and nothing shortens it. In production it runs on the evening of day 1.
+**One day shorter.** Production's steps 8 to 10 can run on day 1, each after dev's has passed, and steps 11 to 20 on days 2 and 3. Start on a Monday then. The cost is that production's readers get the new API, with v2 off, before dev's tests have passed: version 1 answers through the changed engine. It can be undone until step 11. Take it only with the owner's yes.
 
-Start on a Monday, so that two working days follow step 20. A failed test moves production: see the rule in [Test dev](#test-dev).
+Nothing else shortens the days safely:
+
+- Steps 11 to 20 in production are about 12 hours of work, most of it data commands and their proofs.
+- The origin catalogue of step 8 can take two hours. It runs beside steps 9 and 10, and must end before step 11.
+
+### Where to stop
+
+A stop is a point where the next step waits for a proof. Joining edits removes none of these:
+
+| Stop | Why it stays |
+| --- | --- |
+| Before production's step 8 | Dev's tests decide whether production starts |
+| After step 10, one night | It finds a caller without its token. From step 11 such a caller is refused |
+| Before step 12 | It ends the way back to an API without `/v2` |
+| After step 14 | The last point where the public has seen nothing. A night fits here |
+| After step 16 | Studio works as before. A night fits here too |
+| In step 17, at the gate | After the deploy, going back needs the restore of conversations |
+| In the edit of step 19, between the API and the website | The website's apply moves the readers |
+| Before step 20 | The notice and the libraries reach people outside and cannot be taken back |
+
+Do not stop for a night between steps 17 and 19.
+
+### What the owner approves
+
+Production has eleven decisions. Each settings edit then takes three approvals on GitHub, one after another: the plan, the merge, and the apply. Each release takes two: the merge and the deployment. That is about 30 in three days, apart from the docs and the libraries. The decision is made once, at the first of them. At the others the owner checks that the commit is the one decided on, that the plan names only the lines of the edit, and that checks are green.
+
+| # | Steps | What the owner looks at | Way back after it |
+| --- | --- | --- | --- |
+| 1 | 8: API | Dev's tests, all passed, the pairing check, the changes between this commit and the one of step 14, which the tests ran on, and the result of step 4. If one of them mends a fault that matters before step 14, the later commit is released here after a pairing check of its own on dev, and step 14 needs another ("A line that fails" in [Test dev](#test-dev)) | The previous image, until step 11. None if step 4 found a row |
+| 2 | 9: assistant, then website | Production's API answers `/api` as before | The previous images |
+| 3 | 10: one edit | The site, Studio, and a new chart work | An edit that takes out the audience and keeps the parser |
+| 4 | 11: one edit | The night's log, and the new catalogue | The off map, until step 12 |
+| 5 | 12: no approval on GitHub, a yes in writing | The counts beside those accepted from the copy, and the backup | None: a fault is mended by a new release |
+| 6 | 13: one edit | The counts of step 12 | The closed state |
+| 7 | 14: API | The second commit is the one that dev tested | The release of step 8 |
+| 8 | 15 and 16: one edit | The seven `ok` lines, the caller key, the takedown of step 4's rows, and dev's return | Two edits, the assistant's first, until an account is moved or deleted |
+| 9 | 17: assistant | The gate's exit 0 | "Go back" |
+| 10 | 18 and 19: one edit | No conversation is `unconverted`, and the list of live charts that stay. Between the two applies: downloads on the API work. If not, reject the website's apply and merge a revert of the edit, then `main` into `dev` with a merge commit, as in step 21. Apply nothing else to the `website` stack until then, because `main` has its switches | "Go back" |
+| 11 | 20: one edit, the docs, the libraries and the notice | A question, a chart, a download and a share on the site | None for what is published |
+
+The owner decides ahead, in writing, what does not depend on the day: the prepared edits as they were tested on dev, the values, and the highest counts.
+
+Pull requests opened under the owner's login need no second person. GitHub takes no approval from an author, and the `main` ruleset lets the owner merge such a pull request without one (`MAIN_BYPASS_USER` in `scripts/setup-github-repos.sh`). That merge passes over the required checks too, so look first that `Checks passed` and `Prod changed stacks planned` are green on the head. The deployment and apply approvals stay, and the owner can give them. Another member of the `release` team can review the pull requests and give the same approvals when the owner is away.
 
 ### Prepare before day 1
 
 On the v2 environment, with the commits that will be released:
 
-- Pass the lines of [Test dev](#test-dev) that it can run, so that dev confirms and does not discover. It has no release approval, no conversation erasure Job, no schedule for the Library share check, and other limits.
-- Practise the way back and the return (step 3) with a clock.
+- Pass the lines of [Test dev](#test-dev) that it can run, so that dev confirms and does not discover. It has no sign-in, no Library, no release approval, no conversation erasure Job, no schedule for the Library share check, and other limits.
 - Take the readings of [What a week on dev would show](#what-a-week-on-dev-would-show).
 
 Ready and green, for both environments:
 
 - The release pull requests of steps 8, 9, 14 and 17, with their conflicts resolved. Step 14 needs its own commit, chosen ahead.
-- Each settings edit of steps 8, 10, 11, 13, 15, 16, 18, 19 and 20 as a branch on top of the one before. Step 11 needs the digest that serves from step 8, so give it a stand-in until then. Run `scripts/v2-switch-order.test.sh` and `scripts/apis-settings-parity.test.sh` on each, with `V2_SETTINGS_BASE` set to the commit before it.
+- The six settings edits as branches, each on top of the one before: step 10, step 11, step 13, steps 15 and 16, steps 18 and 19, and step 20. Step 11 needs the digest that serves from step 8, so give it a stand-in until then. Run `scripts/v2-switch-order.test.sh` and `scripts/apis-settings-parity.test.sh` on each, with `V2_SETTINGS_BASE` set to the commit before it.
 - The docs corpus, the libraries' release, and the notice.
+- The edit of step 21, as a pull request straight into `main` with the website's line alone. Open and plan it after step 19, and bring it up to date with a new plan after step 20 and every later merge into `main`. Without it, going back waits about 45 minutes for an edit.
 
 In each environment, before step 8, save the addresses and figures of what version 1 made: two conversations, a card, a snapshot, a live share, a Library page, a link to a version, and a file address. Line 6 compares them. An address opens its share, so keep the list out of pull requests.
 
@@ -65,13 +110,13 @@ From the owner, in writing:
 
 - The values of `v2-on.tfvars`, the size of the servers, and the date in the notice.
 - The highest count that the owner accepts for each line of steps 12, 17 and 18 that asks for a yes, taken from the copy of step 2. A count at or under it goes on without waiting. A count above it, or a reason that is not on the list, stops the step.
-- The hours when the owner can approve. In production a settings edit needs three approvals: its plan, its pull request, and each stack's apply. A release needs two: its pull request and its deployment. That is about 15 on day 1, 8 on day 2, and 20 on day 3. GitHub takes no approval of a pull request from its author, so a second person with write access approves those, or opens them.
+- The hours when the owner can approve, for the eleven decisions above.
 
 ## The order, and what holds it
 
 Two builds go live. The **first build** serves version 1 and `/v2` side by side. The **second build** serves `/v2` alone.
 
-The settings move one service at a time. `scripts/v2-switch-order.test.sh` runs on every pull request and refuses an environment at any other combination, and an edit that moves two services at once:
+The settings move one service at a time, with the exceptions below. `scripts/v2-switch-order.test.sh` runs on every pull request and refuses an environment at any other combination, and any other edit that moves two services at once:
 
 | Stage | API (`v2_settings`) | Website (`website_v2`) | Assistant (`harness_v2`) |
 | --- | --- | --- | --- |
@@ -81,7 +126,7 @@ The settings move one service at a time. `scripts/v2-switch-order.test.sh` runs 
 | 4 | on | kept | on |
 | 5 | on | on | on |
 
-The API's `DFO_EMIT_V2_PATHS` comes on at stage 4 or 5, in an edit of its own.
+Stages 3 and 4 may come in one edit, because the assistant that serves until step 17 ignores its switches. The API's `DFO_EMIT_V2_PATHS` comes on with stage 5, in one edit, and a revert takes both back. `apply.yml` applies the `apis` stack first. In production the website's apply then waits for an approval of its own. Any other way back takes one service at a time.
 
 Website "kept" is `versions_enabled`, `components_enabled`, `component_accounts_enabled` and `visitor_tokens_enabled`, with `token_signing_key_version`. They serve component pages, their files, `/v/` links, visitor tokens and account deletion, which the v2 assistant's charts need, and they stay on for good. "On" adds the other six.
 
@@ -114,7 +159,7 @@ Two differences stay, so write them beside the results:
 | --- | --- |
 | The 509 test questions, asked of `/api` and `/v2` | `/v2` answers each one that `/api` answers. No `503` without a cause |
 | The 55 Studio questions, one with a part that fails | Each answers, and the failed part says so |
-| Component pages: create, edit, share, history, withdraw, restore, account deletion | Each works, signed in and as a guest |
+| Component pages: create, edit, share, history, withdraw, restore | Each works with tokens signed by hand, since nobody can register or sign in on the v2 environment (`infra/dfo-v2/website/README.md`). Lines 3, 4 and 11 of [Test dev](#test-dev) prove guests, accounts and the deletion of an account in a browser |
 | A takedown of one wrong row, from the guide alone | The figure is gone from `/api` and `/v2`, and the run exits 0 |
 | Load: 120 questions a minute | No refusal, and memory stays under its limit |
 | Speed | Median and 95th percentile recorded for `/api` and `/v2`. The owner accepts any that is slower on `/v2` |
@@ -128,7 +173,7 @@ Two differences stay, so write them beside the results:
 | --- | --- | --- | --- |
 | 1 | Merge every pull request under "First build" below into `v2`, deploy to the v2 environment once, and run the tests above | No open pull request into `v2` lacks a recorded decision: first build, second build, or closed. No finding marked as blocking the release is open. Every line above passes | |
 | 2 | Convert a fresh copy of production ([Old cards and shares](#old-cards-and-shares)) | The proof in that section | Yes, for the copy and for what stays |
-| 3 | Rehearse the way back in the v2 environment (`ai` `deploy/README.md`, "Rolling back from `/v2`") | Both directions end with the recorded settings and an empty Terraform plan | |
+| 3 | Rehearse the way back and the return, steps 21 to 23 and "To return", in the v2 environment on the commits that will be released, with a clock (`ai` `deploy/README.md`, "Rolling back from `/v2`"). Nobody can sign in there, so dev repeats it with accounts on day 3 | Both directions end with the recorded settings and an empty Terraform plan. A conversation made without an account opens after each. The copy of step 2 shows that all its conversations can be restored | |
 | 4 | Look for withdrawals that only version 1 knows. In production, read-only: `SELECT subject_id, content_version, reason, revoked_at FROM datasets.version_revocation ORDER BY revoked_at` | The rows are listed. Take each down on `/v2` between steps 14 and 15: `admin takedown DATASET@VERSION --reason ... --serving ...`, then `admin withhold-rows` (`apis` `deploy/takedown.md`). With any row found, step 8 has no way back | Yes |
 | 5 | Finish the website's share import: `<env>-website-share-migrate` has moved every share | Its last execution succeeded, and no execution runs. The API refuses this Job once `DATASETS_PRINCIPAL_SOURCE` is `account` (step 11) | |
 | 6 | Release this repository from `v2` to the environment's branch, with every v2 map off ([Step 6](#step-6-release-this-repository)) | Every root plans and applies, also after the edit of the principals secret. `Checks passed` is a required check on `dev` and `main` | Yes |
@@ -154,21 +199,21 @@ Freeze merges to the released branch of `ai`, `website` and this repository from
 
 | # | Step | Proof | Undo |
 | --- | --- | --- | --- |
-| 8 | Release the API's first build with every v2 setting off ([Step 8](#step-8-release-the-api)) | `x-dfo-commit` names the release, `/api` answers as before, `/v2` answers 404. In production the assistant that serves makes a chart, and the logs show a question read by `parser:` | Roll back the release (`apis` `deploy/README.md`, "Roll back", and in production "Roll back a target without dfo_data_tools", which is done by hand). After step 9, undo that first, the assistant included. Open until step 11, and never open if step 4 found a row |
+| 8 | Release the API's first build with every v2 setting off ([Step 8](#step-8-release-the-api)) | `x-dfo-commit` names the release, `/api` answers as before, `/v2` answers 404. In production the assistant that serves makes a chart | Roll back the release (`apis` `deploy/README.md`, "Roll back", and in production "Roll back a target without dfo_data_tools", which is done by hand). After step 9, undo that first, the assistant included. Open until step 11, and never open if step 4 found a row |
 | 9 | Release the website's first build with every switch off. First have the serving assistant and the replay probe on builds that send the service token ([Step 9](#step-9-service-tokens)) | The site and Studio work as before, and `/v2` on the site answers 404. The assistant and the probe hold the names that the section gives | Redeploy the website's previous image, then the assistant's. Open until step 11, which must be undone first |
-| 10 | API setting, on its own: `datasets_service_token_audience` in `infra/<env>/apis/env.auto.tfvars`. The API goes on deciding by the shared secrets and logs what each account would be allowed (`infra/dfo-prod/apis/README.md`, "Workload grants"). Then make each kind of call once: a new chart, a saved version, a refreshed chart, a new share, and the Library share check, started by hand. In production, start also the replay probe, and read the log of the whole night | On each log line where `principal_grants` is not empty, `principal_account_grants` holds every grant in it, for the website, the assistant and the probe (`verify`). Each kind of call is in the log, and one that is missing has not passed. The Library share check holds no grant, so its run has only to succeed | An edit that removes it |
-| 11 | API settings, first edit: copy `infra/<env>/apis/v2-on.tfvars` into `env.auto.tfvars`, with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY`, `DFO_V2_LIVE_SLOT_PASS` and `DFO_EMIT_V2_PATHS` `"false"`. Set `datasets_backfill_reads_ai_frames` to `true` | `GET /v2` answers 200, and `POST /v2/components` without a visitor answers 401 | An edit that sets the map off, until step 12. From then `recover` moves live shares to `/v2` versions, which `/api` refuses to show with the map off. It does not reopen step 8's way back once the website has pinned a version |
+| 10 | API settings, before any v2 setting: `datasets_service_token_audience` in `infra/<env>/apis/env.auto.tfvars`, and in production the question parser's image in `parser_service`, and `stateless_deletion_protection` `false`. Step 13 turns that protection on again: with it on, Terraform refuses the off map that undoes step 11, because the map removes the takedown Job. The API goes on deciding by the shared secrets and logs what each account would be allowed (`infra/dfo-prod/apis/README.md`, "Workload grants"). Then make each kind of call once: a new chart, a saved version, a refreshed chart, a new share, and the Library share check, started by hand. In production, start also the replay probe, and read the log of the whole night | On each log line where `principal_grants` is not empty, `principal_account_grants` holds every grant in it, for the website, the assistant and the probe (`verify`). Each kind of call is in the log, and one that is missing has not passed. The Library share check holds no grant, so its run has only to succeed. In production the log shows a question read by `parser:` | An edit that takes out the audience, and in production sets `stateless_deletion_protection` to `true`. The parser stays, and harms nothing |
+| 11 | API settings, first edit: copy `infra/<env>/apis/v2-on.tfvars` into `env.auto.tfvars`, with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY`, `DFO_V2_LIVE_SLOT_PASS` and `DFO_EMIT_V2_PATHS` `"false"`. Set `datasets_backfill_reads_ai_frames` to `true` | `GET /v2` answers 200, and `POST /v2/components` without a visitor answers 401 | An edit that sets the map off, until step 12. In production, set `stateless_deletion_protection` to `true` in the next edit, once this one has applied, and back to `false` in an edit of its own before step 11 is taken again. From step 12 `recover` moves live shares to `/v2` versions, which `/api` refuses to show with the map off. It does not reopen step 8's way back once the website has pinned a version |
 | 12 | Bring version 1's data across ([Step 12](#step-12-bring-the-data-across)) | The counts in that section | None. From the first stored definition the API cannot go below `/v2`, and a fault in it is mended by a new release |
-| 13 | API settings, second edit: the first three of those settings on. `DFO_EMIT_V2_PATHS` waits for step 18, since it writes `/v2` links into downloads, and they answer 404 until step 15. Run the six checks of "The identity version 2 setting" first, and `reconcile-slot-holds` again after (`apis` `deploy/README.md`) | `identity_setting` prints both settings `true` on the service, the worker and the Job. A question to `POST /v2/search/resolve` answers 200 | An edit to the closed state, `DFO_V2_IDENTITY` `"false"`, which stops new definitions |
+| 13 | API settings, second edit: the first three of those settings on, and in production `stateless_deletion_protection` `true`. `DFO_EMIT_V2_PATHS` waits for step 19, since it writes `/v2` links into downloads, and they answer 404 until step 15. Run the six checks of "The identity version 2 setting" first, and `reconcile-slot-holds` again after (`apis` `deploy/README.md`) | `identity_setting` prints both settings `true` on the service, the worker and the Job. A question to `POST /v2/search/resolve` answers 200. In production the deletion protection is back: see [After step 13](#after-step-13-the-deletion-protection) | An edit to the closed state, `DFO_V2_IDENTITY` `"false"`, which stops new definitions |
 | 14 | A second API release, from another commit, so that a takedown always has a release to go back to (`apis` `deploy/takedown.md`, "A way back before the first takedown"). Hold a small change back for it, such as [#1188](https://github.com/DevelopmentFinanceObservatory/apis/pull/1188). Then run `admin write-names`, for the versions step 12 kept, and take down the rows of step 4 | Two different commits have served, and the guide's check prints seven `ok` lines for each. `write-names` exits 0 | Roll back to step 8's release |
-| 15 | First check that the site and the API name a caller by one key ([Step 15](#step-15-one-caller-key)). Then website settings, kept: the four switches and `token_signing_key_version`. This opens `/v2` to the public: search, builds and files. It stays open after step 21 | `GET /v2` on the site answers 200. `POST /api/guest` without an origin answers 403 `cross_origin`. A signed-in account can still be deleted | An edit that removes the four. The first start with these switches is recorded for good and closes the undo of steps 9 and 11: without them account deletion stops. After an account has been moved or deleted, leave them on |
-| 16 | Assistant settings: all three switches of `harness_v2`. The serving assistant ignores them. They must be on before the v2 image serves: without `V2_COMPONENTS_ENABLED` it marks each conversation it opens as converted, for good | The three `V2_*_ENABLED` variables are on `<env>-ai`, and Studio works as before | An edit that removes the map, while the previous image serves |
+| 15 | First check that the site and the API name a caller by one key ([Step 15](#step-15-one-caller-key)). Then, in one edit with step 16, website settings, kept: the four switches and `token_signing_key_version`. This opens `/v2` to the public: search, builds and files. It stays open after step 21 | `GET /v2` on the site answers 200. `POST /api/guest` without an origin answers 403 `cross_origin`. A signed-in account can still be deleted | An edit that removes the four. The first start with these switches is recorded for good and closes the undo of steps 9 and 11: without them account deletion stops. After an account has been moved or deleted, leave them on |
+| 16 | In the edit of step 15, assistant settings: all three switches of `harness_v2`. The serving assistant ignores them. They must be on before the v2 image serves: without `V2_COMPONENTS_ENABLED` it marks each conversation it opens as converted, for good | The three `V2_*_ENABLED` variables are on `<env>-ai`, and Studio works as before | An edit that removes the map, while the previous image serves. Undo it before step 15 |
 | 17 | Release the assistant's first build ([Step 17](#step-17-release-the-assistant)). Studio and `/mcp` are closed for about 30 minutes | The gate exits 0. The new revision holds all traffic. A new chart of a signed-in user logs `POST /v2/components` 201 | Before the deploy: reopen, nothing is lost. After it: "Go back" below |
-| 18 | At once after the reopen: `admin write-names`, then convert the stored conversations and the old cards ([Step 18](#step-18-convert-what-is-stored)). Then, in one edit of the API, set `datasets_backfill_reads_ai_frames` to `false` and `DFO_EMIT_V2_PATHS` to `"true"` | `write-names` exits 0, no conversation is `unconverted`, and the proof of [Old cards and shares](#old-cards-and-shares) | None needed: old links keep working at each point |
-| 19 | Website settings, on: the other six switches. Then `admin migrate-pins`, `admin write-names` and the [owners of old shares](#owners-of-old-shares), for what the website stored since step 17 | A question on the site logs `POST /v2/search/resolve`. A download, a share and the graph explorer work. The commands end as in step 12 | An edit back to kept |
+| 18 | At once after the reopen: `admin write-names`, then convert the stored conversations and the old cards ([Step 18](#step-18-convert-what-is-stored)). The edit of step 19 follows | `write-names` exits 0, no conversation is `unconverted`, and the proof of [Old cards and shares](#old-cards-and-shares) | None needed: old links keep working at each point |
+| 19 | One edit. API: `datasets_backfill_reads_ai_frames` `false` and `DFO_EMIT_V2_PATHS` `"true"`. Website, on: the other six switches, and `conversation_erase_enabled` `true`. Then the count of [erased conversations](#step-19-count-the-deleted-conversations), `admin migrate-pins`, `admin write-names` and the [owners of old shares](#owners-of-old-shares), for what the website stored since step 17 | A question on the site logs `POST /v2/search/resolve`. A download, a share and the graph explorer work. The commands end as in step 12 | An edit of the website back to kept |
 | 20 | The same day: deploy the v2 docs corpus and set the same `v1_route_notices` for all six groups in `infra/<env>/website/env.auto.tfvars` and `infra/<env>/apis/env.auto.tfvars`. In production only, once: publish the libraries and the notice | A call to `/api/v1` carries `Deprecation` and `Sunset`, and `GET /v2` lists the same dates under `deprecations`. The published library answers a question | Notices: an edit. A published library version stays published |
 
-The two edits of steps 15 and 19, written out:
+The website's part of steps 15 and 19, written out:
 
 ```hcl
 token_signing_key_version = "<version of <env>-token-signing-key>"
@@ -215,7 +260,7 @@ Remove the tags after step 27.
 1. In production, save the database flags, then set `log_min_messages=fatal` and `log_min_error_statement=panic`, so that the server's log quotes no row (`apis` `deploy/README.md`, "Database errors in the logs"). Put the saved flags back after the last conversion of step 18. Apply no change to the `platform` stack between.
 1. Pause the maintenance schedules by hand before the first deploy that applies migrations 1016 and 1017, and resume them after.
 1. Deploy. If it fails before traffic moves, reset the graph release Job: `--args=-m,graph_release.job` (`apis` `deploy/README.md`, "Roll back").
-1. In production, bring up the question parser in an edit of its own (`infra/dfo-prod/apis/README.md`, "Search query parser").
+1. In production, copy the question parser's image, which step 10 brings up (`infra/dfo-prod/apis/README.md`, "Search query parser").
 1. Wait for a new origin catalogue before step 11. The scheduled Job moves to the new image after traffic does, and its next run builds one, in up to two hours. Do not start it by hand. It has passed when `format-8/current.json` in the catalogue bucket names a build made after the release, whose `source_documentation.json` has `citations` and `documents.dataTransformationDescription`, neither empty, for `dataset/InternationalAidTransparencyInitiative`. A dataset built on an older catalogue lacks its attribution and processing steps for good, since stored files are not written again. Wait again after a rollback and a second release.
 
 This build also counts version 1's calls per minute for each account.
@@ -292,9 +337,22 @@ Run these at once, in order. Files of the versions that step 17 imported answer 
 1. `admin write-names`.
 1. `<env>-ai-price-key-rewrite`, a dry run and then `--apply` until it exits 0 (`ai` `deploy/README.md`, "Price decision key rewrite"). Read the line `price_key_rewrite_refusals` after each run. Without this Job a conversation that takes over 30 seconds to convert is refused when its reader opens it. 2,121 conversations took 15 minutes with `--at-once 10` against 12 API servers, so choose a quiet hour, have one person watch the API's answer times, and lower the number if they rise.
 1. A new export of the [owners of old shares](#owners-of-old-shares), then `admin map-components --drain`, dry run first.
-1. Set `conversation_erase_enabled` ([#407](https://github.com/DevelopmentFinanceObservatory/infra/pull/407)) to `true` in `infra/<env>/website/env.auto.tfvars`, then start the Job once by hand: `dfo-prod-website-conversation-erase`, or on dev `dfo-dev-website-staging-conversation-erase`. Each day it counts the deleted Studio conversations that the assistant still stores, and erases none. It passes when the line `conversation_erase_summary` has `apply` `false` and `failed` 0. It fails against any assistant older than step 17's.
 
 The second command starts the seven days in which each conversation can be put back.
+
+### After step 13: the deletion protection
+
+Whoever runs the switch turns `stateless_deletion_protection` back on in production, in the edit of step 13, and the owner checks it when approving that edit's plan. The protection is Terraform's own and Google Cloud does not show it, so the plan is the proof:
+
+1. The plan of step 13 changes `deletion_protection` from `false` to `true` on the API, the parser, the worker, and every Job of the `apis` stack.
+1. The apply succeeds, and `infra/dfo-prod/apis/env.auto.tfvars` on `main` has `stateless_deletion_protection = true`.
+1. The next plan of the `apis` stack, at the latest the one of steps 18 and 19, changes no `deletion_protection`.
+
+Step 14 waits for the first two. The protection stays off over the planned night after step 10. If the switch is postponed between steps 10 and 13, the same person turns it on in an edit of its own the same day. Going on, or undoing step 11, then first needs an applied edit that turns it off.
+
+### Step 19: count the deleted conversations
+
+`conversation_erase_enabled` ([#407](https://github.com/DevelopmentFinanceObservatory/infra/pull/407)) is `true` from the edit of step 19. Start the Job once by hand: `dfo-prod-website-conversation-erase`, or on dev `dfo-dev-website-staging-conversation-erase`. Each day it counts the deleted Studio conversations that the assistant still stores, and erases none. It passes when the line `conversation_erase_summary` has `apply` `false` and `failed` 0. It fails against any assistant older than step 17's.
 
 ### Owners of old shares
 
@@ -345,12 +403,10 @@ Run these in order on dev after step 20. They pass on a commit of each service. 
 | 14 | 120 new questions a minute for ten minutes at the API's `/api/search/resolve`, which runs the same engine without a limit for each caller. At the same time, a key asks `/v2` 30 a minute. Servers as production will run them | No refusal and no restart. Memory and answer times are within the values of step 1 | 15 min |
 | 15 | New guests, each in a fresh browser profile, until one is refused. Run it last: the address can register no guest again before midnight UTC | The first after `guest_issue_daily_max` is refused, with a message that says why | 10 min |
 
-Then take steps 21 to 23 and the return on dev, and run lines 1, 5 and 6 again. Production's step 15 waits for that.
+A line that fails keeps production from starting. Mend the fault in `v2` first, test it on the v2 environment, then release it to dev. Run again the line that failed, lines 1, 2, 5 and 6, and each line that uses the changed part. Production takes the mended commit by service, whether it has started or not. A release that was prepared with the older commit is not used:
 
-A line that fails stops production. Mend the fault in `v2` first, test it on the v2 environment, then release it to dev. Run again the line that failed, lines 1, 2, 5 and 6, and each line that uses the changed part. Production takes the mended commit by service:
-
-- API, before step 11: release it in place of step 8's, and wait for the catalogue again. After step 11: finish step 14, then release it as step 14 does, with the seven `ok` lines, `write-names`, and the wait for the catalogue.
-- Website: release it in place of step 9's, before step 15.
+- API, before step 11: release it as step 8, and wait for the catalogue, again if step 8 was done. Step 14 then needs another commit that dev has tested. After step 11: finish step 14, then release it as step 14 does, with the seven `ok` lines, `write-names`, and the wait for the catalogue.
+- Website: release it as step 9, or again before step 15.
 - Assistant: it goes out with step 17. Production keeps the assistant of step 9 until then. The v2 environment must run the mended commit first, because step 17 uses its image.
 
 Step 15 waits until the API and the website run the same commits in both environments.
@@ -362,7 +418,7 @@ A day on dev is too short to show these. Each is looked for earlier, and watched
 | What | Before day 1, on the v2 environment | In production |
 | --- | --- | --- |
 | Memory that grows | It grows with each change to a new data release, so make ten changes between two releases under load. Then 24 hours at five questions a minute, sent as in line 14, without a deployment. The models cost about $3. The peak of the last change is at most 5% above that of the third (`peak_rss_bytes` of `graph_release_swapped`), and no server restarts | The alert "Apis service or datasets worker memory above 80%". Read the peak each day for two weeks |
-| Daily Jobs, such as an expiry that removes too much | Run each of line 13 that exists there on three days in a row, and compare the live shares and kept versions before and after | Read the first scheduled runs, 03:00 to 08:30 UTC, on the morning after steps 13, 18 and 20 |
+| Daily Jobs, such as an expiry that removes too much | Run each of line 13 that exists there on three days in a row, and compare the live shares and kept versions before and after | Read the first scheduled runs, 03:00 to 08:30 UTC, on the morning after steps 13 and 20 |
 | Datasets built again after 24 hours or 7 days | `admin mark-stale` on one dataset of each source, then on calculations over them. Figures move only where the source did | Open the live shares of line 6 each day for eight days |
 | A new data release, or a new week's catalogue | One release published under load, with live shares open | The first of each after step 20: run line 2's three known figures and open the live shares |
 | The Monday Jobs: the weekly counts and the replay probe | They run in production alone, so nothing here | Start each by hand after step 20, then read the first Monday |
@@ -396,11 +452,11 @@ Go back (step 21) when a failure of questions, charts, downloads or account dele
 
 ## Go back
 
-The way back moves the readers and leaves the API and its data where they are. It takes about 30 minutes, with Studio closed for most of it. Nothing stored on v2 is deleted.
+The way back moves the readers and leaves the API and its data where they are. It takes about 30 minutes once the edit of step 21 is planned, with Studio closed for most of it. Nothing stored on v2 is deleted.
 
 | # | Step | Proof |
 | --- | --- | --- |
-| 21 | Website settings from on to kept. This alone takes v2 search, downloads and new pages off the site. Clear or move `sunset_at` in `v1_route_notices` of both roots if the date can no longer hold | A question on the site logs `POST /api/search/resolve` on the API |
+| 21 | The prepared edit: website settings from on to kept. This alone takes v2 search, downloads and new pages off the site. Merge `main` into `dev` the same day, with a merge commit, and check that `git merge-base origin/main origin/dev` is the head of `main`. Otherwise, and after a squash or a rebase, the next release either turns v2 on again or finds nothing to change on the return. If the date can no longer hold, clear or move `sunset_at` in `v1_route_notices` of both roots in a later edit. In this one it would make the website wait for the API's apply, and stop if that fails | A question on the site logs `POST /api/search/resolve` on the API |
 | 22 | If the assistant is at fault too: freeze `ai`'s released branch and disable its deploy workflow, close the assistant, restore its conversations, drop the triggers, serve the previous image by digest, reopen (`ai` `deploy/README.md`, "Rolling back from `/v2`"). Leave `harness_v2` on: the previous image ignores it, and a return needs it. Set `conversation_erase_enabled` to `false` | The job reports each conversation restored or already written to. A chart is made and opens |
 | 23 | Keep the API's image and every setting. Freeze pushes to the website's released branch, since the next one deploys over this state | Component pages, `/v/` links and account deletion work |
 
@@ -495,10 +551,11 @@ Close [#400](https://github.com/DevelopmentFinanceObservatory/infra/pull/400) an
 Each belongs to the owner and holds the step beside it:
 
 - The date of the switch, and with it the date in the notice (step 20).
+- Whether production's steps 8 to 10 may run before dev's tests have passed, which saves a day ([Timetable](#timetable)).
 - When `GET /v2` stops saying `stability: preview`. The 180 days' notice of a breaking change starts then (step 20).
 - How many new guests an address may register in a day: `guest_issue_daily_max` is 50 in production, 5 by default in dev and 500 in the v2 environment (step 15).
 - The size and number of the API's servers, a second one that is always on included (step 1).
-- The warm instance of the question parser, about $39 a month (step 8).
+- The warm instance of the question parser, about $39 a month (step 10).
 - The daily ceiling of model spending on `/v2`. `model_spend_ceiling_usd` is $10, of which $4 is for people who are not signed in, at most $0.67 in an hour. One address can use half of that hour, about $0.33, whether its questions come straight to `/v2`, through the public MCP server, or both. Its day is $0.40 for the first and $2 for the second. Two heavy addresses together can still use up an hour, and then new questions are refused for everyone who is not signed in until the next hour. The alert "Model spend on /v2 near its limit" opens at 80% of a shared amount.
 - Erasing the text of version 1 shares that were already taken down, for good (after step 20), and the website's old copy of every imported share (step 26).
 - Erasing the assistant's copy of every deleted Studio conversation, for good (step 24).
