@@ -121,8 +121,9 @@ resource "google_storage_bucket" "datasets_pinned" {
 
 # Separate from the serving identity, which only creates and reads. Besides this
 # one, only the takedown Job's account (`apis` stack, while
-# DFO_TAKEDOWN_COMPONENTS is on) can delete a pinned object. This account's
-# database user, below, reads which objects are still referenced.
+# DFO_TAKEDOWN_COMPONENTS is on) can delete a pinned object. Nothing runs as
+# this account, and no dfo-apis migration grants its database user, below, any
+# table.
 resource "google_service_account" "datasets_gc" {
   account_id   = "${var.namespace}-dc-datasets-gc-sa"
   display_name = "Datasets API garbage-collection service account"
@@ -220,8 +221,8 @@ resource "google_sql_user" "datasets_gc" {
   instance = var.platform_postgres_instance_name
   type     = "CLOUD_IAM_SERVICE_ACCOUNT"
 
-  # A dfo-apis migration grants this user privileges, and Postgres refuses to
-  # drop a role that has any. ABANDON leaves it in place on a destroy.
+  # Postgres refuses to drop a role that has privileges, and this one has
+  # CONNECT on the datasets database. ABANDON leaves it in place on a destroy.
   deletion_policy = "ABANDON"
 }
 
@@ -236,12 +237,12 @@ output "datasets_pinned_bucket_name" {
 }
 
 output "datasets_gc_service_account_email" {
-  description = "Email of the Datasets API garbage-collection service account, for the scheduled garbage-collection job to run as."
+  description = "Email of the Datasets API garbage-collection service account. Nothing runs as it."
   value       = google_service_account.datasets_gc.email
 }
 
 output "datasets_gc_db_user" {
-  description = "Cloud SQL username of the garbage-collection identity's IAM-authenticated database user. It holds CONNECT on the datasets database and nothing else. Schema and table privileges are granted by the owning repo's migrations, which need this value."
+  description = "Cloud SQL username of the garbage-collection identity's IAM-authenticated database user. It holds CONNECT on the datasets database and nothing else."
   value       = google_sql_user.datasets_gc.name
 }
 
@@ -256,7 +257,7 @@ output "datasets_instance_connection_name" {
 }
 
 output "datasets_migrator_secret_id" {
-  description = "Fully-qualified Secret Manager id (projects/.../secrets/...) of the secret holding the migrator user's built-in password. No reader is granted on it by this stack. The migration runner's read access is a later decision."
+  description = "Fully-qualified Secret Manager id (projects/.../secrets/...) of the secret holding the migrator user's built-in password. The `apis` stack grants its migration Job read access."
   value       = google_secret_manager_secret.datasets_migrator_password.id
 }
 

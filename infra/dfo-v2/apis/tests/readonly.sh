@@ -38,3 +38,8 @@ replay_plan -var-file=catalogue-schedule.tfvars >"$on"
 jq -n -e --slurpfile off "$off" --slurpfile on "$on" '
   ["resource_changes", "google_cloud_scheduler_job.origin_catalogue", "after", "paused"] as $paused
   | ($off[0] | getpath($paused)) == true and $on[0] == ($off[0] | setpath($paused; false))'
+
+# readonly_override.tf replaces the service's minimum, so a chosen one must pass.
+replay_plan -var=apis_min_instances=2 -var=apis_max_instances=10 |
+    jq -e '[.resource_changes[] | .after | select(.name? == "dfo-v2-apis" and .template?[0].scaling?)
+            | .template[0].scaling[0].min_instance_count, .scaling[0].max_instance_count] == [2, 10]'

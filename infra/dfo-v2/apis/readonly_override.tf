@@ -35,7 +35,7 @@ resource "google_cloud_run_v2_service_iam_member" "graph_release_job_dc_viewer" 
 
 # Keep the replay configuration at shutdown without retaining service access.
 module "apis_service" {
-  min_instances = var.replay_drained ? 0 : 1
+  min_instances = var.replay_drained ? 0 : var.apis_min_instances
 }
 
 resource "google_cloud_run_v2_service_iam_member" "graph_generation_dc_viewer" {

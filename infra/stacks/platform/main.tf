@@ -83,14 +83,18 @@ resource "google_sql_database_instance" "platform" {
       # unset, so pinning it keeps the connection budget fixed through a tier
       # change. Changing the value restarts the instance. The budget is sum(pool
       # size * max instances) + reserve <= max_connections, with service-level
-      # instance caps, which hold across old and new revisions during a rollout:
+      # instance caps, which count the revisions that receive traffic:
       #   apis        12 * 5 = 60  (datasets pool 10 + presentation pool 2)
       #   worker      10 * 4 = 40
-      #   website      5 * 5 = 25
+      #   website     11 * 5 = 55  (main pool 5, and three pools of 2)
       #   ai          10 * 2 = 20
-      #   maintenance 10 * 1 = 10  (the datasets-maintenance Job, one task at a time)
+      #   maintenance 10 * 3 = 30  (two tasks run every five minutes, and one more)
       #   reserve          10      (migrations and the built-in users)
-      # That sums to 165, against 200 in dev and 300 in prod.
+      # That sums to 215, against 200 in dev and 300 in prod. Pools open
+      # connections on demand, so the sum is reached only with every pool full.
+      # Ten API instances (apis_max_instances) bring it to 275. In a rollout the
+      # instances of the old revision keep their connections while they finish
+      # their requests, at most the service's own line once more (120 for ten).
       name  = "max_connections"
       value = tostring(var.max_connections)
     }

@@ -189,7 +189,7 @@ variable "ingress" {
 }
 
 variable "vpc_access" {
-  description = "Direct VPC egress onto a consumer's own subnet — network and subnetwork self links, typically a consumer-psc-network module's network_id and subnetwork_id outputs. Null (the default) leaves the service with no VPC configuration at all, which is what ai wants. Egress is always PRIVATE_RANGES_ONLY, not caller-configurable — see README.md for why."
+  description = "Direct VPC egress onto a consumer's own subnet — network and subnetwork self links, typically a consumer-psc-network module's network_id and subnetwork_id outputs. Null (the default) leaves the service with no VPC configuration. Egress is always PRIVATE_RANGES_ONLY, not caller-configurable — see README.md for why."
   type = object({
     network    = string
     subnetwork = string

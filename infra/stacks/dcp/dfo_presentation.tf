@@ -79,7 +79,7 @@ output "presentation_database_name" {
 }
 
 output "presentation_migrator_secret_id" {
-  description = "Fully-qualified Secret Manager id (projects/.../secrets/...) of the secret holding the presentation migrator user's built-in password. No reader is granted on it by this stack. The migration runner's read access is a later decision."
+  description = "Fully-qualified Secret Manager id (projects/.../secrets/...) of the secret holding the presentation migrator user's built-in password. The `apis` stack grants its migration Job read access."
   value       = google_secret_manager_secret.presentation_migrator_password.id
 }
 

@@ -451,6 +451,23 @@ variable "apis_memory" {
   }
 }
 
+variable "apis_min_instances" {
+  description = "API instances kept running without traffic. Each is billed all month."
+  type        = number
+  default     = 1
+}
+
+variable "apis_max_instances" {
+  description = "Most API instances over the revisions that receive traffic. Each can hold 12 database connections, so raise it only with the max_connections budget in infra/stacks/platform/main.tf."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.apis_max_instances >= max(var.apis_min_instances, 1)
+    error_message = "apis_max_instances must be at least 1 and at least apis_min_instances."
+  }
+}
+
 variable "apis_cpu_always_allocated" {
   description = "Keep the API's CPU allocated between requests. warm_before_ready keeps it allocated as well."
   type        = bool

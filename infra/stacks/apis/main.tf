@@ -383,11 +383,11 @@ module "apis_service" {
 
   deployer_members = ["serviceAccount:${data.google_service_account.apis_deployer.email}"]
 
-  min_instances = 1
-  max_instances = 5
-  # Combined cap across old and new revisions during a rollout, so the
-  # platform stack's max_connections budget holds at the cap.
-  service_max_instances   = 5
+  min_instances = var.apis_min_instances
+  max_instances = var.apis_max_instances
+  # Combined cap across the revisions that receive traffic, the number the
+  # platform stack's max_connections budget counts.
+  service_max_instances   = var.apis_max_instances
   max_request_concurrency = var.apis_max_request_concurrency
   cpu                     = var.apis_cpu
 
