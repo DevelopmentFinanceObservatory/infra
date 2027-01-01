@@ -60,7 +60,7 @@ A stop is a point where the next step waits for a proof. Joining edits removes n
 | --- | --- |
 | Before production's step 8 | Dev's tests decide whether production starts |
 | Before step 11 | It ends the way back to the API without `/v2`. Every part of step 10's proof has passed, the new catalogue is there, and the backup is taken. The night before it also shows callers that run on a schedule |
-| In step 12, after each dry run | An item that is not on the accepted list stops the step |
+| In step 12, after each dry run | An item or an outcome outside the accepted list stops the step |
 | After step 14, one night | The first scheduled Jobs run on v2 data before the public sees any. The switch can wait here for days |
 | Before step 17 | The way back has been practised on dev with accounts, and step 19 can end the same day |
 | In step 17, at the gate | After the deploy, going back needs the restore of conversations |
@@ -81,9 +81,14 @@ The owner decides three things, each once and in writing:
 
 Removing version 1, and each erasure of text, are later decisions of their own.
 
-**The accepted list** names every card, share, calculation and pin that may stay behind, and every conversation that may lose the readings of a dataset, with the outcome that the command gives it. It comes from the copy of step 2, and names live shares that will stop updating apart. The commands accept an outcome as a whole and remember nothing, so compare each dry run's lines with the list. An item that is not on it stops the step, also when the count is the same or lower. Collect a new snapshot first if the item was made after the last one. Keep the list out of pull requests, since an id opens its share.
+**The accepted list** has two parts, both from the copy of step 2:
 
-Everything else is a proof that the operator checks and writes beside the step. The operator asks the owner again only for an item that stays outside the list, a row of step 4 whose withdrawal is in doubt, a caller key that Terraform did not make, or a fault whose cause is not known.
+- By name, with its outcome: every live share that will stop updating, and every conversation that will lose the readings of a dataset. One that is not on the list goes to the owner before the run that writes, also when the count is the same or lower.
+- By outcome: the pins, calculations, cards and snapshots that stay behind and keep opening with their stored figures. A new outcome stops the step. So does a count far above the copy's, until the lines explain it: items made after the copy, or cards that the copy could not read.
+
+The commands accept an outcome as a whole and remember nothing, so read each dry run's lines and give the same options again. Keep the list out of pull requests, since an id opens its share.
+
+Everything else is a proof that the operator checks and writes beside the step. The operator asks the owner again only for what stays outside the list, a row of step 4 whose withdrawal is in doubt, a caller key that Terraform did not make, or a fault whose cause is not known.
 
 GitHub asks for about 30 approvals all the same, from the owner or another member of the `release` team: three for each settings edit (the plan, the merge, and the apply), and two for each release (the merge and the deployment). At each, look at three things:
 
@@ -311,13 +316,13 @@ Production stays in this state for a night, and dev's tests run after step 20, s
 | 1 | `datasets-maintenance backfill-frame1` | Exit 0 | 2 tables |
 | 2 | `admin load-id-map` | Exit 1 is expected. `conflicting` 0, and `source_missing` only for ids with no stored version | 7,632 mapped, 4,963 `source_missing` |
 | 3 | Build the root heads of the `ops_` recipes | Each built | |
-| 4 | `admin prove-ops --map` | Exit 1 while a bare `ops_` id is unproven. Each is on the accepted list | |
-| 5 | `admin migrate-pins`, dry run first, with `--accept-shortfall` for `derived_frame`, `derived_rendering` and `dataset_unmapped` | Exit 0. Each pin of the three is on the accepted list. No other outcome is left | 146 pins |
+| 4 | `admin prove-ops --map` | Exit 1 while a bare `ops_` id is unproven. The outcome is on the accepted list | |
+| 5 | `admin migrate-pins`, dry run first, with `--accept-shortfall` for `derived_frame`, `derived_rendering` and `dataset_unmapped` | Exit 0. The three are on the accepted list. No other outcome is left | 146 pins |
 | 6 | `reconcile-slot-holds` | Exit 0, `failed` 0 | |
 | 7 | `admin repair-definition-rows --dry-run` | `rewritten` 0, `deleted` 0 | |
 | 8 | [Owners of old shares](#owners-of-old-shares) | The proof in that section | |
 
-Stop when an id under `source_missing` has a stored version, when an item is not on the accepted list, or when a count is far from the rehearsal's.
+Stop when an id under `source_missing` has a stored version, or when an outcome or a count is outside the accepted list.
 
 ### Step 15: one caller key
 
@@ -333,7 +338,7 @@ If a check fails, compare the service's latest revision with the serving one. If
 
 `apis` `deploy/README.md`, "Cited frames", holds the commands. Tell Studio's users beforehand when it closes, and that assistants connected to `/mcp` lose it for the same time.
 
-1. For what was made since step 12: collect a new snapshot, run the rehearsal with `--ops-outcomes` over the report of `prove-ops`, then `load-id-map` and `migrate-pins`. Without the outcomes each proven `ops_` id counts as `conflicting`.
+1. Bring across what was made since step 12, with Studio open. Collect a new snapshot, run the rehearsal on it, and run `load-id-map`, which exits 1 because the `ops_` ids proven before count as `conflicting`. Build the root heads and run `prove-ops --map` on the new snapshot. Run the rehearsal again with `--ops-outcomes` over that new report, since it refuses the report of another snapshot, and `load-id-map` again, with `conflicting` 0. Then run `migrate-pins` as in step 12: dry run first, with the same options.
 1. First pass, with Studio open. It runs the v2 environment's assistant image, whose commit must have no difference from the release commit.
 1. Close the assistant. Run the second pass and the gate, with the outcomes accepted in step 12. Compare the lines with the accepted list again.
 1. In production, approve the deploy. On dev a merge deploys at once, so merge only when the gate has passed.
@@ -373,12 +378,12 @@ A share already edited on `/v2` is left as it is. The command exits 1 while any 
 
 ### Old cards and shares
 
-`admin map-components` moves version 1's cards and shares to component pages (`apis` `deploy/README.md`, "Map old cards and shares to components"). It exits 1 while any stays, and some stay for good, so read its lines. On the copy of step 2 run the dry run after `load-id-map`, `prove-ops --map`, `migrate-pins` and `backfill-cited-frames`. At steps 18 and 24 do the dry run first and compare it with the [accepted list](#what-the-owner-approves), then the real run, then the dry run again. It passes when:
+`admin map-components` moves version 1's cards and shares to component pages (`apis` `deploy/README.md`, "Map old cards and shares to components"). It exits 1 while any stays, and some stay for good, so read its lines. On the copy of step 2 run the dry run after `load-id-map`, `prove-ops --map`, `migrate-pins` and `backfill-cited-frames`. At steps 18 and 24 do the dry run first and compare its `live` lines with the [accepted list](#what-the-owner-approves). A live share under one of the codes below, such as `calculation_unbuilt`, is not judged yet, since the real run queues what it waits for. Then do the real run, and the dry run again. It passes when:
 
 - the last `legacy_component_mapping` line has `ids_left` false;
 - `legacy_component_mapping_counts` has no deferred id under `failed`, `version_withdrawn`, `labels_unread`, `frame_unread`, `keep_unfinished`, `changed_during_map`, `version_unavailable` or `calculation_unbuilt`;
 - every `legacy_component_stays_on_v1` line with `mode` `live` is on the accepted list. These charts stop updating when version 1 goes, and the backfill keeps their last figures. On the last copy of production they were 31 of 62 live shares;
-- every other line (`card` and `snapshot`) is on it too. These keep opening with their stored figures.
+- the outcomes of the others (`card` and `snapshot`) are on it too. These keep opening with their stored figures.
 
 The UN's server must be reachable. A copy of production cannot reach it, so count its cards apart there.
 
@@ -406,7 +411,7 @@ Run these in order on dev after step 20. They pass on a commit of each service. 
 
 A line that fails keeps production from starting. Mend the fault in `v2` first, test it on the v2 environment, then release it to dev. Run again the line that failed, lines 1, 2, 5 and 6, and each line that uses the changed part. Production takes the mended commit by service, whether it has started or not. A release that was prepared with the older commit is not used:
 
-- API, before step 11: production's step 8 releases the mended commit that dev serves, after a pairing check on dev, and waits for the catalogue, again if step 8 was done. Step 14 then takes another commit that changes no source file, which dev serves first. After step 11: finish step 14, then release the mend as step 14 does, with the seven `ok` lines, `write-names`, and the wait for the catalogue.
+- API, before step 11: production's step 8 releases the mended commit that dev serves, after a pairing check on dev, and waits for the catalogue, again if step 8 was done. Step 14 then takes another commit that changes `uv.lock` and no source file, which dev serves first. A commit of documents or tests alone is not deployed (`.github/scripts/deploy_decide.sh` in `apis`). After step 11: finish step 14, then release the mend as step 14 does, with the seven `ok` lines, `write-names`, and the wait for the catalogue.
 - Website: release it as step 9, or again before step 15.
 - Assistant: it goes out with step 17. Production keeps the assistant of step 9 until then. The v2 environment must run the mended commit first, because step 17 uses its image.
 
@@ -499,7 +504,7 @@ At least 30 days after step 20. From step 26 there is no way back to version 1's
 - The owner has seen the last `conversation_erase_summary`: `due` is the number of conversations to erase, and `unsaved` those of them whose owner still has an account. With the owner's yes, `conversation_erase_apply` is `true`. The first two daily runs then erase every conversation deleted so far, for good, and going back does not restore them. The backups of steps 8, 12 and 17 hold their text until step 27.
 - `datasets_backfill_reads_ai_frames` is `true` again. Set it to `false` after step 26's last proof.
 - New ids since step 12: a new snapshot, the rehearsal with `--ops-outcomes`, and `load-id-map`. Then `backfill-frame1` and the same command with `--verify`, which reads `versions`, `unconvertible` and `hashless` 0 ("Replace the build that serves v1 and v2" in the second build's `apis` `deploy/README.md`). Then `migrate-pins` and `write-names` a last time, as in step 12. The second build has no `backfill-frame1`, and a version pinned in between and not moved loses its old address.
-- [Owners of old shares](#owners-of-old-shares) and then [old cards and shares](#old-cards-and-shares) pass, with the real run done first.
+- [Owners of old shares](#owners-of-old-shares) and then [old cards and shares](#old-cards-and-shares) pass, with the dry run done first and last.
 - Every live share that stays on version 1 has been opened. `map-components` lists them by digest, and `apis` `deploy/README.md`, "Find a holder from its digest", gives the id. Opening one stores its figures again, so that the next line can keep them.
 - From a new export, `admin backfill-cited-frames` and then `admin cited-frames-gate` exit 0, with the shortfalls accepted in step 12 and no pair under `live_unpinned`. Such a pair is what a live share shows and only a bucket that deletes after 30 days holds. Step 26 repeats both.
 - No `v2_version` row lacks `rows_sha256`, and each `version_withdrawn` line in the logs is explained.
