@@ -137,7 +137,9 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
   location = var.region
   project  = var.project_id
 
-  deletion_protection = var.stateless_deletion_protection
+  # A v2 setting adds and removes this Job, which holds no data. With protection
+  # on, the apply that turns v2 off would fail after changing the API.
+  deletion_protection = false
 
   template {
     template {
