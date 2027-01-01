@@ -140,7 +140,7 @@ Every Job runs as the service's runtime account, the only login the session data
 
 The Jobs are created on `var.harness_maintenance_job_image`, or on the image the service reports running when it is null, and ignore later image changes. The price key rewrite, conversion restore and cited-frames export Jobs fail on a missing module until their image is a dfo-ai v2 release. dfo-ai `main` and `dev` have only `harness.db.plan_rewrite`.
 
-dfo-ai's deploy workflow moves the Jobs that the `JOBS_HARNESS_MAINTENANCE` variable of its GitHub Environment names, before it moves the service, when the commit has `harness.db.conversion_restore`. `scripts/handoff.sh` writes that variable in dfo-prod alone. A Job the variable names and the deployer cannot update fails the deploy. Where the variable is unset, point each of those three Jobs at a v2 release image before it first runs, with `gcloud run jobs update JOB --image=IMAGE --region=REGION --project=PROJECT`. The same command runs a release's tools beside a service that still runs the previous image. Terraform never executes or schedules these Jobs.
+dfo-ai's deploy workflow moves the Jobs that the `JOBS_HARNESS_MAINTENANCE` variable of its GitHub Environment names, before it moves the service, when the commit has `harness.db.conversion_restore`. `scripts/handoff.sh` writes that variable. A Job the variable names and the deployer cannot update fails the deploy. Where the variable is unset, point each of those three Jobs at a v2 release image before it first runs, with `gcloud run jobs update JOB --image=IMAGE --region=REGION --project=PROJECT`. The same command runs a release's tools beside a service that still runs the previous image. Terraform never executes or schedules these Jobs.
 
 `var.adopt_hand_made_plan_rewrite_job` imports the `<namespace>-ai-plan-rewrite` Job that was made by hand with `gcloud run jobs deploy`. Both environments' `env.auto.tfvars` set it. The first apply updates the adopted Job in place and changes its default arguments to `-m harness.db.plan_rewrite --count`.
 
@@ -148,7 +148,7 @@ Before the first apply in each environment, compare the plan's diff for `google_
 
 ## Handoff after `apply`
 
-`ai`'s deploy workflow reads `REGION`, `PROJECT_ID`, `AR_REPO`, `SERVICE_AI` and `JOB_DATASETS_REFERENCE_GATE` as variables and `WIF_PROVIDER` and `WIF_SA` as secrets from its `dev` GitHub Environment. Each is an output of this stack, `foundation` or `apis`, so the `apis` stack is applied first. In dfo-prod the `production` environment also gets `JOB_LANGFUSE_EXPORT` and `JOBS_HARNESS_MAINTENANCE`. `deploy_values` in `scripts/deploy-targets.sh` maps each name to its output.
+`ai`'s deploy workflow reads `REGION`, `PROJECT_ID`, `AR_REPO`, `SERVICE_AI`, `JOB_DATASETS_REFERENCE_GATE` and `JOBS_HARNESS_MAINTENANCE` as variables and `WIF_PROVIDER` and `WIF_SA` as secrets from its `dev` GitHub Environment. Each is an output of this stack, `foundation` or `apis`, so the `apis` stack is applied first. In dfo-prod the `production` environment also gets `JOB_LANGFUSE_EXPORT`. `deploy_values` in `scripts/deploy-targets.sh` maps each name to its output.
 
 Run **`just handoff ai`** (`scripts/handoff.sh dfo-dev ai`) after applying the `foundation` and `ai` stacks, and again after either renames a resource it hands over. It sets those values with `gh`, using your GitHub login. Nothing else sets them.
 

@@ -139,6 +139,19 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
           value = google_service_account.datasets_worker_invoker.email
         }
 
+        # recover finishes an account deletion that stopped halfway, and needs
+        # the service's key to find the account's model spend. Without it the
+        # spend rows stay.
+        env {
+          name = "DFO_CALLER_HMAC_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.caller_hmac_key.secret_id
+              version = google_secret_manager_secret_version.caller_hmac_key.version
+            }
+          }
+        }
+
         # The deadline age-operations judges an abandoned operation by, the
         # value the apis service and the worker read.
         env {
@@ -229,7 +242,9 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
     ]
   }
 
+  # module.apis_service grants the runtime account the caller key.
   depends_on = [
+    module.apis_service,
     google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer,
     google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_enqueuer,
     google_cloud_tasks_queue_iam_member.datasets_worker_queue_viewer,

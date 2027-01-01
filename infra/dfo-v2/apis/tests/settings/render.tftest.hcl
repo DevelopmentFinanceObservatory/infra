@@ -44,6 +44,11 @@ run "render" {
     ]))
     error_message = "Every v2 setting must reach the API service, the datasets worker and the maintenance Job with its value."
   }
+
+  assert {
+    condition     = contains(google_cloud_run_v2_job.datasets_maintenance.template[0].template[0].containers[0].env[*].name, "DFO_CALLER_HMAC_KEY")
+    error_message = "Without the caller key, recover leaves the spend rows of a deleted account."
+  }
 }
 
 run "render_account_authority" {

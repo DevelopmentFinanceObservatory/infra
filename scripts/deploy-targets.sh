@@ -188,8 +188,6 @@ handoff_targets() {
 # EXPORT_JOB_WEBSITE (event_export_enabled) have a resource in dfo-prod alone,
 # by a flag in the stack's tfvars. DOCS_CORPUS_STAGING_BUCKET is dfo-dev's
 # bucket, which the promote job copies a version out of.
-# JOBS_HARNESS_MAINTENANCE makes dfo-ai's deploy move those Jobs to each new
-# image. dfo-dev has the Jobs too, and there an operator picks their image.
 #
 # REGION and PROJECT_ID come from foundation, which owns the Artifact Registry
 # repos the image path names, so the image path and AR_REPO cannot disagree.
@@ -229,11 +227,10 @@ secret WIF_SA foundation ${1:-}_deployer_service_account"
         printf '%s\n' "$common" \
             "var AR_REPO foundation artifact_registry_datacommons_repository_id" \
             "var SERVICE_AI ai service_name" \
-            "var JOB_DATASETS_REFERENCE_GATE apis datasets_reference_gate_job_name"
+            "var JOB_DATASETS_REFERENCE_GATE apis datasets_reference_gate_job_name" \
+            "var JOBS_HARNESS_MAINTENANCE ai harness_maintenance_job_list"
         if [ "$2" = dfo-prod ]; then
-            printf '%s\n' \
-                "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name" \
-                "var JOBS_HARNESS_MAINTENANCE ai harness_maintenance_job_list"
+            printf '%s\n' "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name"
         fi
         ;;
     apis)
