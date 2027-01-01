@@ -4,11 +4,12 @@ This root runs the shared website stack in `v2-fin-observatory` as one private s
 
 ## What this root leaves out
 
-The root links every stack file except these five, and replaces a sixth:
+The root links every stack file except these six, and replaces a seventh:
 
 - `docs_publisher.tf`: no docs corpus publisher. The `dfo-v2-docs-corpus-v2-fin-observatory` bucket exists, empty, and `/docs` answers 500 until an operator copies a corpus version and its `current.json` into it.
 - `docs_corpus_alert.tf` and `library_evergreen_alert.tf`: no log metrics, alert policies or uptime check.
 - `library_share_check_schedule.tf`: no trigger or alerts for the Library share check Job, which runs here only by hand ("Stored-reference collector").
+- `conversation_erase.tf`: no conversation erasure Job. Run `node dist/erase-conversations.cjs` by hand against this database if one is needed.
 - `share_migrate_job.tf`: no share migration Job and no access to `dfo-v2-share-import-principal`. The v2 deploy workflow moves neither Job. `share_import_principal_secret_id` stays in env.auto.tfvars only because the stack declares it with no default.
 - `token_keys.tf` is replaced by a local file that reads `dfo-v2-token-signing-key`, which ../apis creates, where the stack would create it. The service module grants the runtime account access to it.
 
@@ -24,7 +25,7 @@ Only a caller with `roles/run.invoker` on the service reaches it. The members of
 
 Through `gcloud run services proxy`, `Origin` stays the local address while `Host` becomes the service's, so `refuseCrossOrigin` answers guest registration (`POST /api/guest`), the docs playground and Library writes 403 `cross_origin`. Search, datasets, downloads, shares, component pages and Studio turns do not run the site's own `refuseCrossOrigin`. The search page's `POST /v2/search/resolve` and a download's `POST /v2/datasets/{id}/versions` pass through the site's `/v2` gateway, which forwards the browser's `Origin`, and the API refuses a `/v2` POST from an `Origin` its `DFO_CORS_ORIGINS` does not list. ../apis/consumers.tfvars therefore lists this service's origin and the proxy's `http://localhost:8080` and `http://127.0.0.1:8080`, and `tests/v2.sh` fails while the versions or search switch is on and that list lacks the service's origin.
 
-A visitor who owns components needs an identity, and this deployment issues none in the browser. `sign_in_providers = []` offers no account. Guest registration needs a Turnstile site key (`turnstile_site_key`) and a real key in `dfo-v2-website-turnstile-secret-key`, which holds a blank placeholder, and a request whose `Origin` is the service's own origin. Until a sign-in provider or Turnstile widget is supplied, Studio creates components with no owner, and the owner journeys (edit, withdraw, guest move and account deletion) can only be tested with tokens signed by hand.
+A visitor who owns components needs an identity, and this deployment issues none in the browser. `sign_in_providers = []` offers no account. Guest registration needs a Turnstile site key (`turnstile_site_key`) and a real key in `dfo-v2-website-turnstile-secret-key`, which holds a blank placeholder, and a request whose `Origin` is the service's own origin. Until a sign-in provider or Turnstile widget is supplied, Studio creates components with no owner, and the owner journeys (edit, withdraw and guest move) can only be tested with tokens signed by hand. The deletion of an account cannot be tested here, since the API takes it from the website alone, for a signed-in user.
 
 ## Website v2 switches
 
@@ -65,7 +66,7 @@ The `v2` deploy runs only once the repository variable `DEPLOY_V2` (a repository
 | `SERVICE_WEBSITE`     | var    | `dfo-v2-website`                                                  | this root's output `service_name`                             |
 | `MIGRATE_JOB_WEBSITE` | var    | `dfo-v2-website-migrate`                                          | this root's output `migrate_job_name`                         |
 
-The v2 deploy workflow reads no `SHARE_MIGRATE_JOB_WEBSITE`, `LIBRARY_SHARE_CHECK_JOB_WEBSITE` or `EXPORT_JOB_WEBSITE`, so leave all three unset.
+The v2 deploy workflow reads no `SHARE_MIGRATE_JOB_WEBSITE`, `LIBRARY_SHARE_CHECK_JOB_WEBSITE`, `CONVERSATION_ERASE_JOB_WEBSITE` or `EXPORT_JOB_WEBSITE`, so leave all four unset.
 
 ## Stored-reference collector
 

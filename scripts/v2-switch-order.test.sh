@@ -3,9 +3,10 @@
 # the API, the assistant and the website. docs/switch-to-v2.md gives the steps.
 #
 # Each service's env.auto.tfvars puts it in one state:
-#   apis     off, mounted, on or closed, whose maps
-#            apis-settings-parity.test.sh checks. Here on and closed count as
-#            serving, since both serve every /v2 route.
+#   apis     off, mounted, unlinked, on or closed, whose maps
+#            apis-settings-parity.test.sh checks. Here the last three count
+#            as serving, since each serves every /v2 route, or as linking
+#            while DFO_EMIT_V2_PATHS is on.
 #   ai       off, or on with all three harness_v2 switches. The assistant
 #            refuses to start with some of them.
 #   website  off, kept or on. on is every website_v2 switch. kept is the four
@@ -13,16 +14,19 @@
 #            version 1 pages, so accounts, tokens and v2 links go on working.
 #
 # Together the three must be at one of these stages, and an edit moves one
-# service, so each apply finishes before the next service depends on it:
+# service, so each apply finishes before the next service depends on it, apart
+# from the edits in JOINED below:
 #   1. the API off or mounted, the rest off
 #   2. the API serving
 #   3. and the website kept
 #   4. and the assistant on
 #   5. and the website on
+# The API may be linking from stage 3 on.
 #
 # An assistant on before the API serves fails every chart. A website on before
 # the assistant posts v2 requests to an assistant that stores version 1 charts.
-# An API taken back first leaves both without a server.
+# An API taken back first leaves both without a server. An API linking before
+# the website is kept gives readers /v2 links that answer 404.
 #
 # The transitions table below runs first, so the rule is tested while every
 # environment is off. checks.yml runs this on every pull request through
@@ -57,7 +61,11 @@ state() {
     case "$1" in
         apis)
             on=" $(switches v2_settings) "
-            [[ "$on" == *" DFO_V2_DEFINITION_ROWS "* ]] && echo serving || echo off
+            case "$on" in
+                *" DFO_EMIT_V2_PATHS "*) echo linking ;;
+                *" DFO_V2_DEFINITION_ROWS "*) echo serving ;;
+                *) echo off ;;
+            esac
             ;;
         ai)
             on="$(switches harness_v2)"
@@ -70,17 +78,27 @@ state() {
     esac
 }
 
+# The edits that may move two services. In the first, the assistant that serves
+# ignores its switches until the v2 release, so it does not depend on the
+# website's apply. The other two are one edit and its revert: apply.yml applies
+# apis before the website, and the API may stop linking first.
+JOINED='serving off off>serving on kept
+serving on kept>linking on on
+linking on on>serving on kept'
+
 # refusal "<apis> <ai> <website>" ["<the same before the edit>"]: why the
 # states are out of order, or nothing.
 refusal() {
     case "$1" in
         "off off off" | "serving off off" | "serving off kept" | "serving on kept" | "serving on on") ;;
+        "linking off kept" | "linking on kept" | "linking on on") ;;
         *)
             echo "API, assistant and website are at [$1], which is no stage of the switch"
             return
             ;;
     esac
     [ -n "${2:-}" ] || return 0
+    ! grep -qxF "$2>$1" <<<"$JOINED" || return 0
     local after before moved=0 i
     read -ra after <<<"$1"
     read -ra before <<<"$2"
@@ -108,14 +126,24 @@ pass|serving on on|serving on kept
 pass|serving on kept|serving off kept
 pass|serving off kept|serving off off
 pass|serving off off|off off off
+pass|serving on kept|linking on kept
+pass|linking on kept|linking on on
+pass|linking on on|linking on kept
+pass|linking off kept|serving off kept
 refuse|off off off|off on off
+refuse|off off off|linking off off
+refuse|serving off off|linking off kept
+refuse|linking off kept|linking off off
+pass|serving on kept|linking on on
+pass|linking on on|serving on kept
 refuse|off off off|off off kept
 refuse|serving off off|serving on off
 refuse|serving off kept|serving off on
 refuse|serving on on|serving off on
 refuse|serving on kept|serving on off
 refuse|serving on on|off on on
-refuse|serving off off|serving on kept
+pass|serving off off|serving on kept
+refuse|serving on kept|serving off off
 refuse|serving on on|serving off kept
 refuse|serving off kept|serving [graph_enabled] kept
 TABLE

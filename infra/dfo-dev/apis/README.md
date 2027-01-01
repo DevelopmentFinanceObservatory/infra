@@ -166,7 +166,7 @@ Humans who need to read the value directly are granted read on this one secret t
 
 ## Live-refresh principal
 
-`live_refresh_principal.tf` generates the shared bearer value that gates the routes a live Studio share calls each time it opens: `POST /api/datasets/frames/refresh` and the Presentation render routes (`POST /api/presentation/components/{component_id}/revisions/{revision}/render` and its `/render/data` export), which compare the `x-dfo-principal` header against it. It stores the value as `dfo-dev-live-refresh-principal` and mounts it on this service as `LIVE_REFRESH_PRINCIPAL`. Unset or empty, every one of those routes refuses. It is distinct from both datasets principals above, because the refresh routes rebuild frames and render cards without publishing or pinning, and the allowlists rotate independently.
+`live_refresh_principal.tf` generates the shared bearer value that gates the routes a live Studio share calls each time it opens: `POST /api/datasets/frames/refresh` and the Presentation render routes (`POST /api/presentation/components/{component_id}/revisions/{revision}/render` and its `/render/data` export), which compare the `x-dfo-principal` header against it. It also gates `POST /internal/datasets/imports`, where dfo-ai's service and its price key rewrite Job have a version 1 dataset definition stored as a v2 one. It stores the value as `dfo-dev-live-refresh-principal` and mounts it on this service as `LIVE_REFRESH_PRINCIPAL`. Unset or empty, every one of those routes refuses. It is distinct from both datasets principals above, because its holder rebuilds frames, renders cards and stores imported definitions without publishing or pinning, and the allowlists rotate independently.
 
 Its consumers are `dfo-dev-ai` (the `ai` stack, where it gates `POST /api/studio/refresh`) and `dfo-dev-website-staging` (the `website` stack, which sends it server-side on the refresh and render calls); see those stacks' READMEs. Apply this stack first. The other two read the secret by id, and a revision that mounts a missing secret fails to start.
 
@@ -322,9 +322,9 @@ In `search_alert.tf`, two log metrics on `dfo-dev-apis` feed one alert policy, `
 
 ## Alerts on `/v2`
 
-`v2_alerts.tf` has four policies: `Questions on /v2 refused for model spend`, `/v2 failing outside search`, `Charts refused on /v2` and `Datasets maintenance failed`. The documentation on each says what to read. The thresholds are guesses, since no environment has served `/v2` to the public yet: set them again after its first week.
+`v2_alerts.tf` has five policies: `Model spend on /v2 near its limit`, `Questions on /v2 refused for model spend`, `/v2 failing outside search`, `Charts refused on /v2` and `Datasets maintenance failed`. The documentation on each says what to read. The thresholds are guesses, since no environment has served `/v2` to the public yet: set them again after its first week.
 
-`model_spend_ceiling_usd` is the most `/v2` may spend on search models in a UTC day, $10 unless `env.auto.tfvars` sets another value.
+`model_spend_ceiling_usd` is the most `/v2` may spend on search models in a UTC day, $10 unless `env.auto.tfvars` sets another value. The first alert opens when 80% of a day's amount that callers share is used, and the second when questions are refused because such an amount is used up. A caller refused for its own part opens neither.
 
 ## Withheld figures alerts
 

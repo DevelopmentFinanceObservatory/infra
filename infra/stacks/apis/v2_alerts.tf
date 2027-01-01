@@ -6,18 +6,40 @@ locals {
   v2_log_alerts = {
     # A streamed answer that is refused for spend is an event inside a 200, so
     # the request log cannot show it. The search's own log line has the code
-    # for streamed and plain answers alike.
+    # for streamed and plain answers alike. `spend_refused_by` says whose amount
+    # refused it: `caller` is one caller at the part set for it, which needs
+    # nothing and is not counted. `model_unavailable` counts the spend that
+    # answers in progress have reserved and a spend that cannot be recorded.
     v2_model_spend_refused = {
       title     = "Questions on /v2 refused for model spend"
       condition = "3 or more questions refused in an hour"
       threshold = 2
       filter    = <<-EOT
-        jsonPayload.message=~"^resolve .*\"error_code\": \"model_unavailable\""
+        jsonPayload.message=~"^resolve .*(\"error_code\": \"model_unavailable\"|\"spend_refused_by\": \"share\")"
+        NOT jsonPayload.message=~"\"spend_refused_by\": \"caller\""
       EOT
       doc       = <<-EOT
-        ${module.apis_service.service_name} refuses new questions on `/v2` because model spend has reached a limit, or cannot be recorded. Cached answers are still served.
+        ${module.apis_service.service_name} refuses new questions on `/v2` because the model spend that callers share is used up, or cannot be recorded. Stored answers, datasets, files and charts are still served. One caller at its own part of the spend does not count here.
 
-        Read why: in Logs Explorer, filter on `jsonPayload.event="v2_request" jsonPayload.code="model_unavailable"` and read `cause` and `tier`. `spend_share_spent` means that the tier's share is spent until the hour or the UTC day ends. `spend_in_flight` means that answers in progress have reserved the rest, and passes in seconds. No cause means that the spend could not be recorded or priced. A streamed answer leaves no such line. Then add up `model_cost_micros` by `caller_key` on the `v2_request` lines of the last hour: one caller with most of it is using up the share of everyone in its tier.
+        Read why: in Logs Explorer, filter on `jsonPayload.event="v2_request" jsonPayload.code=("allowance_exhausted" OR "model_unavailable")` and read `cause` and `tier`. `spend_share_spent` (429) means that the tier's share is spent until the hour or the UTC day ends. `spend_caller_spent` (429) is one caller at its own part, and needs nothing. `spend_in_flight` (503) means that answers in progress have reserved the rest, and passes in seconds. No cause means that the spend could not be recorded or priced. A streamed answer leaves no such line. Then add up `model_cost_micros` by `caller_key` on the `v2_request` lines of the last hour: a few callers with most of it are using up the share of everyone in their tier.
+
+        `model_spend_ceiling_usd` in this stack sets the day's ceiling. Raising it costs money, so ask the owner first.
+      EOT
+    }
+    # One line each time the spend of a shared amount passes 80% of it. An hour's line
+    # is left out: the hour passes by itself, and its incident would hide the day's.
+    v2_model_spend_nearly_spent = {
+      title     = "Model spend on /v2 near its limit"
+      condition = "A shared amount of the day's model spend is 80% used"
+      threshold = 0
+      filter    = <<-EOT
+        jsonPayload.event="spend_share_nearly_spent"
+        jsonPayload.window="day"
+      EOT
+      doc       = <<-EOT
+        ${module.apis_service.service_name} has used 80% of a day's amount of model spend that `/v2` callers share. Questions are still answered. Once the amount is used up, new questions of its callers are refused until the UTC day ends.
+
+        In Logs Explorer, filter on `jsonPayload.event="spend_share_nearly_spent" jsonPayload.window="day"` and read `share` (`anonymous` for callers who are not signed in, `other` for everyone else, `total` for the day's ceiling), `spent_micros` and `limit_micros`, in millionths of a dollar. Then add up `model_cost_micros` by `caller_key` on the `v2_request` lines of that day. A few callers with most of it are heavy use by those callers. Many callers with a little each are more visitors than the ceiling allows for.
 
         `model_spend_ceiling_usd` in this stack sets the day's ceiling. Raising it costs money, so ask the owner first.
       EOT

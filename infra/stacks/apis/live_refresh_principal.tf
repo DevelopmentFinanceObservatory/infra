@@ -8,10 +8,13 @@
 # takes it as `Authorization: Bearer <value>`. The website holds the value and
 # sends it server-side on both calls. Unset or empty, every one of those
 # routes refuses, and the website offers no Live Data option on a share.
+# It also gates `POST /internal/datasets/imports` on dfo-apis, where dfo-ai's
+# service and its price key rewrite Job have a version 1 dataset definition
+# stored as a v2 one.
 # It is a separate value from `datasets_first_party_principal.tf`'s and
 # `datasets_pin_principal.tf`'s, and from the ai stack's `STUDIO_API_TOKEN`.
-# The refresh routes rebuild frames and render cards on a caller's behalf and
-# publish or pin nothing, a narrower grant than either door, and the
+# A holder rebuilds frames, renders cards and stores imported definitions. It
+# publishes and pins nothing, a narrower grant than either door, and the
 # allowlists have to be free to rotate independently.
 # While var.allow_unauthenticated is true, any caller reaches the apis
 # service, so a caller who learns this value reaches the refresh routes. With
