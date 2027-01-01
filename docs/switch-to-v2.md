@@ -301,7 +301,7 @@ Take [#89](https://github.com/DevelopmentFinanceObservatory/analytics/pull/89), 
 - `assert_reconcile_dfo_apis`, from step 15 or the plan's first reads of `/v2`: more `lines` than `entries` on the doors `definition`, `snapshot`, `file_selector` and `observations`.
 - `assert_reconcile_mcp`, from step 17: more `calls` than `lines`.
 
-Their alert covers five tests and stays open meanwhile, so it reports no new fault. Read the Job's `WARN` lines each day. A third test, or one of these two with other rows, is a fault.
+Their alert covers five tests and stays open meanwhile, so it reports no new fault. Each day look in the Job's `WARN` lines for a third test, which is a fault. Those lines give no rows, so run the queries of these two in BigQuery as well: any row other than the ones above is a fault.
 
 ### Step 10: check version 1 with v2 off
 
