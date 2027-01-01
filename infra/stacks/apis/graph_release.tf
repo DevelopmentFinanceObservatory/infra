@@ -1052,7 +1052,7 @@ resource "google_monitoring_alert_policy" "graph_release_blind_spots" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "A release published with variables outside it in its own families: serving may miss members if the origin catalogue does not list them. See deploy/graph-release.md step 6 in dfo-apis."
+    content   = "A release published with variables outside it in its own families: serving may miss members if the origin catalogue does not list them. See what deploy/graph-release.md in dfo-apis says about blind spots."
   }
 
   notification_channels = local.alert_notification_channels
