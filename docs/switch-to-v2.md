@@ -336,7 +336,7 @@ If a check fails, compare the service's latest revision with the serving one. If
 
 1. Bring across what was made since step 12, with Studio open. Collect a new snapshot, run the rehearsal on it, and run `load-id-map`, which exits 1 because the `ops_` ids proven before count as `conflicting`. Build the root heads and run `prove-ops --map` on the new snapshot. Run the rehearsal again with `--ops-outcomes` over that new report, since it refuses the report of another snapshot, and `load-id-map` again, with `conflicting` 0. Then run `migrate-pins` as in step 12: dry run first, with the same options.
 1. First pass, with Studio open. It runs the v2 environment's assistant image, whose commit must have no difference from the release commit.
-1. Close the assistant. Run `migrate-pins` again, for the pins made during the first pass, then the second pass and the gate, with the `--accept-shortfall` options of step 12. The gate takes no `--accept-blocked`. Without the first the gate can refuse a pin. Read the `dataset_unmapped` lines: when one names a dataset made after the snapshot, load the new ids again before the gate, since a card that was never shared has lost its data by step 24.
+1. Close the assistant. Run `migrate-pins` again, for the pins made during the first pass, then the second pass and the gate, with the `--accept-shortfall` options of step 12. The gate takes no `--accept-blocked`. Without the first the gate can refuse a pin. Write down each `dataset_unmapped` line that names a dataset made after the snapshot, and load nothing while the assistant is closed, since the gate would then refuse the pair.
 1. In production, approve the deploy. On dev a merge deploys at once, so merge only when the gate has passed.
 1. Reopen once the new revision holds all traffic.
 
@@ -351,6 +351,8 @@ Run these at once, in order. Files of the versions that step 17 imported answer 
 1. A new export of the [owners of old shares](#owners-of-old-shares), then `admin map-components --drain`, dry run first.
 
 The second command starts the seven days in which each conversation can be put back.
+
+Within the week after step 20, load the ids written down in step 17 as at its start, then run `migrate-pins`, a new export with `admin backfill-cited-frames`, and `admin write-names`. A card that was never shared loses its data after 30 days.
 
 ### Step 19: count the deleted conversations
 
@@ -374,10 +376,10 @@ A share already edited on `/v2` is left as it is. The command exits 1 while any 
 
 ### Old cards and shares
 
-`admin map-components` moves version 1's cards and shares to component pages (`apis` `deploy/README.md`, "Map old cards and shares to components"). It exits 1 while any stays, and some stay for good, so read its lines. On the copy of step 2 run the dry run after `load-id-map`, `prove-ops --map`, `migrate-pins` and `backfill-cited-frames`. At steps 18 and 24 do a dry run, then the real run. It queues the builds that some live shares wait for (`legacy_calculation_builds`). When the worker has finished them, do the real run again, until the dry run lists no `calculation_unbuilt` that can be built. On the copy do the same, with its own worker. It passes when:
+`admin map-components` moves version 1's cards and shares to component pages (`apis` `deploy/README.md`, "Map old cards and shares to components"). It exits 1 while any stays, and some stay for good, so read its lines. On the copy of step 2 run the dry run after `load-id-map`, `prove-ops --map`, `migrate-pins` and `backfill-cited-frames`. At steps 18 and 24 do a dry run, then the real run. It queues the builds that some live shares wait for (`legacy_calculation_builds`). When the worker has finished them, do the real run again. On the copy do the same, with its own worker. It passes when:
 
 - the last `legacy_component_mapping` line has `ids_left` false;
-- `legacy_component_mapping_counts` has no deferred id under `failed`, `version_withdrawn`, `labels_unread`, `frame_unread`, `keep_unfinished`, `changed_during_map`, `version_unavailable` or `calculation_unbuilt`. At step 18 write down an id under `version_withdrawn`, or under `calculation_unbuilt` for a blocked dataset, and go on: step 24 settles it;
+- `legacy_component_mapping_counts` has no deferred id under `failed`, `version_withdrawn`, `labels_unread`, `frame_unread`, `keep_unfinished`, `changed_during_map`, `version_unavailable` or `calculation_unbuilt`. At step 18 write down an id under `version_withdrawn`, or under `calculation_unbuilt` when its dataset is blocked or its build failed, and go on, since a failed build is tried again after an hour at the earliest. At step 24 one that is still there stays only if the owner accepts it by name;
 - at step 24, the owner has accepted every `legacy_component_stays_on_v1` line with `mode` `live`. These charts stop updating when version 1 goes, and the backfill keeps their last figures. On the last copy of production they were 31 of 62 live shares. At step 18 they are only written down;
 - at step 24, the owner has accepted the total of the others (`card` and `snapshot`), which keep opening with their stored figures.
 
@@ -501,7 +503,7 @@ At least 30 days after step 20. From step 26 there is no way back to version 1's
 - `datasets_backfill_reads_ai_frames` is `true` again. Set it to `false` after step 26's last proof.
 - New ids since step 12: load them as at the start of [step 17](#step-17-release-the-assistant). Then `backfill-frame1` and the same command with `--verify`, which reads `versions`, `unconvertible` and `hashless` 0 ("Replace the build that serves v1 and v2" in the second build's `apis` `deploy/README.md`). Then `migrate-pins` and `write-names` a last time, as in step 12. The second build has no `backfill-frame1`, and a version pinned in between and not moved loses its old address.
 - Every live share that stays on version 1 has been opened. `map-components` lists them by digest, and `apis` `deploy/README.md`, "Find a holder from its digest", gives the id. Opening one stores its figures again, so that the next line can keep them.
-- From a new export, `admin backfill-cited-frames` and then `admin cited-frames-gate` exit 0, with the `--accept-shortfall` options of step 12 and no pair under `live_unpinned`. Such a pair is what a live share shows and only a bucket that deletes after 30 days holds. Step 26 repeats both.
+- From a new export, `admin backfill-cited-frames` and then `admin cited-frames-gate` exit 0, with the `--accept-shortfall` options of step 12 and no pair under `live_unpinned`. Such a pair is what a live share shows and only a bucket that deletes after 30 days holds. Run `admin write-names` after the backfill, or the files of the versions it stored answer 503. Step 26 repeats all three.
 - After that, since the backfill lets more shares move: [owners of old shares](#owners-of-old-shares) and then [old cards and shares](#old-cards-and-shares) pass, in the order given there.
 - No `v2_version` row lacks `rows_sha256`, and each `version_withdrawn` line in the logs is explained.
 - The owner has seen the result of `admin check-cited-files` on the rehearsal's copy of production (`apis` `deploy/README.md`, "Check the files that version 1 links name"): each `cited_file_not_served` line, and `computed`, the number of pinned results of calculations, whose links answer 410 in a format nobody stored. Results that nobody pinned are not counted, and their links stop when their file expires. The command is in the second build alone, so production runs it in step 26. The release removes no file: one that is missing then was missing before.
