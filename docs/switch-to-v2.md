@@ -214,7 +214,7 @@ Freeze merges to the released branches of `apis`, `ai`, `website` and this repos
 | 16 | In the edit of step 15, assistant settings: all three switches of `harness_v2`. The serving assistant ignores them. They must be on before the v2 image serves: without `V2_COMPONENTS_ENABLED` it marks each conversation it opens as converted, for good | The three `V2_*_ENABLED` variables are on `<env>-ai`, and Studio works as before | An edit that removes the map, while the previous image serves. Undo it before step 15 |
 | 17 | Release the assistant's first build ([Step 17](#step-17-release-the-assistant)). Studio and `/mcp` are closed for as long as the rehearsal took, 30 to 45 minutes. Start with four hours left in the day | The gate exits 0. The new revision holds all traffic. A new chart of a signed-in user logs `POST /v2/components` 201 | Before the deploy: reopen, nothing is lost. After it: "Go back" below |
 | 18 | At once after the reopen: `admin write-names`, then convert the stored conversations and the old cards ([Step 18](#step-18-convert-what-is-stored)). The edit of step 19 follows | `write-names` exits 0, no conversation is `unconverted`, and the proof of [Old cards and shares](#old-cards-and-shares) | None needed: old links keep working at each point |
-| 19 | One edit. API: `datasets_backfill_reads_ai_frames` `false` and `DFO_EMIT_V2_PATHS` `"true"`. Website, on: the other six switches, and `conversation_erase_enabled` `true`. Then the count of [erased conversations](#step-19-count-the-deleted-conversations), `admin migrate-pins`, `admin write-names` and the [owners of old shares](#owners-of-old-shares), for what the website stored since step 17 | A question on the site logs `POST /v2/search/resolve`. A download, a share and the graph explorer work. The commands end as in step 12 | An edit of the website back to kept |
+| 19 | One edit. API: `DFO_EMIT_V2_PATHS` `"true"`. Website, on: the other six switches, and `conversation_erase_enabled` `true`. Then the count of [erased conversations](#step-19-count-the-deleted-conversations), `admin migrate-pins`, `admin write-names` and the [owners of old shares](#owners-of-old-shares), for what the website stored since step 17 | A question on the site logs `POST /v2/search/resolve`. A download, a share and the graph explorer work. The commands end as in step 12 | An edit of the website back to kept |
 | 20 | On dev the same day. In production the next morning, once the Jobs of 03:00 to 08:30 UTC have passed. Deploy the v2 docs corpus and set the same `v1_route_notices` for all six groups in `infra/<env>/website/env.auto.tfvars` and `infra/<env>/apis/env.auto.tfvars`. In production only, once: publish the libraries and the notice | A call to `/api/v1` carries `Deprecation` and `Sunset`, and `GET /v2` lists the same dates under `deprecations`. The published library answers a question | Notices: an edit. A published library version stays published |
 
 The website's part of steps 15 and 19, written out:
@@ -352,7 +352,7 @@ Run these at once, in order. Files of the versions that step 17 imported answer 
 
 The second command starts the seven days in which each conversation can be put back.
 
-Within the week after step 20, load the ids written down in step 17 as at its start, then run `migrate-pins`, a new export with `admin backfill-cited-frames`, and `admin write-names`. A card that was never shared loses its data after 30 days.
+Within the week after step 20, load the ids written down in step 17 as at its start, then run `migrate-pins`, a new export with `admin backfill-cited-frames`, and `admin write-names`. A card that was never shared loses its data after 30 days. These commands read the assistant's files, so only then set `datasets_backfill_reads_ai_frames` to `false`.
 
 ### Step 19: count the deleted conversations
 
@@ -376,7 +376,7 @@ A share already edited on `/v2` is left as it is. The command exits 1 while any 
 
 ### Old cards and shares
 
-`admin map-components` moves version 1's cards and shares to component pages (`apis` `deploy/README.md`, "Map old cards and shares to components"). It exits 1 while any stays, and some stay for good, so read its lines. On the copy of step 2 run the dry run after `load-id-map`, `prove-ops --map`, `migrate-pins` and `backfill-cited-frames`. At steps 18 and 24 do a dry run, then the real run. It queues the builds that some live shares wait for (`legacy_calculation_builds`). When the worker has finished them, do the real run again. On the copy do the same, with its own worker. It passes when:
+`admin map-components` moves version 1's cards and shares to component pages (`apis` `deploy/README.md`, "Map old cards and shares to components"). It exits 1 while any stays, and some stay for good, so read its lines. On the copy of step 2 run the dry run after `load-id-map`, `prove-ops --map`, `migrate-pins` and `backfill-cited-frames`. At steps 18 and 24 do a dry run, then the real run. It queues the builds that some live shares wait for (`legacy_calculation_builds`). When the worker has finished them, do the real run again. A run queues four builds at most, so repeat until each `calculation_unbuilt` that is left has a blocked dataset or a build that failed. On the copy do the same, with its own worker. It passes when:
 
 - the last `legacy_component_mapping` line has `ids_left` false;
 - `legacy_component_mapping_counts` has no deferred id under `failed`, `version_withdrawn`, `labels_unread`, `frame_unread`, `keep_unfinished`, `changed_during_map`, `version_unavailable` or `calculation_unbuilt`. At step 18 write down an id under `version_withdrawn`, or under `calculation_unbuilt` when its dataset is blocked or its build failed, and go on, since a failed build is tried again after an hour at the earliest. At step 24 one that is still there stays only if the owner accepts it by name;
@@ -474,7 +474,7 @@ For seven days after its conversion, a conversation that nobody has written to s
 
 To return:
 
-1. Set `datasets_backfill_reads_ai_frames` to `true`.
+1. Set `datasets_backfill_reads_ai_frames` to `true` if it is off.
 1. Collect a new snapshot, and load it as at the start of step 17, for what was made in between.
 1. Take step 17 again. After the assistant is closed and the gate has passed, put the triggers back (`--create-triggers`), turn the deploy workflow on, and start it by hand, since the release is on the branch already.
 1. Take steps 18 and 19.
