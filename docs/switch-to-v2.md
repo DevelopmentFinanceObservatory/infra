@@ -293,10 +293,15 @@ Step 11 lets the API decide by service account, so a client without its token wo
 | --- | --- | --- |
 | Assistant | Takes `authored`, which this website sends when a reader signs in and goes on with a conversation, and sends the token. In production, release the commit that "Environments and time" names, after step 8 and before the website | `authored: Authored` in `services/harness/src/harness/wire/requests.py`, `service_token_headers` in `packages/common/src/common/apis/client.py` |
 | Replay probe | Sends the token | `IdTokenAuth` in `analytics`, `src/dfo_analytics/replay/apis.py` |
-| Delivery counts | Read the delivery line under its old and its new name ([#89](https://github.com/DevelopmentFinanceObservatory/analytics/pull/89)), before step 8 | The next day `stg_delivery` has rows with `delivered_at` after the release. The reports' total alone proves nothing, since it counts answers from the edge cache too. From step 15, or earlier for the plan's own reads, until the rest of the `v2` branch is released, `assert_reconcile_dfo_apis` warns about `/v2` reads: more `lines` than `entries` on the doors `definition`, `snapshot`, `file_selector` and `observations`. Any other warning is a fault |
+| Delivery counts | Read the delivery line under its old and its new name ([#89](https://github.com/DevelopmentFinanceObservatory/analytics/pull/89)), before step 8 | The next day `stg_delivery` has rows with `delivered_at` after the release. The reports' total alone proves nothing, since it counts answers from the edge cache too. |
 | Weekly counts | Count the address that searches move to at this step ([#96](https://github.com/DevelopmentFinanceObservatory/analytics/pull/96), the commits of #93 for `main`) | The next day the dbt Job runs an image with #96, and `stg_website_requests` has POST rows with the route `/api/legacy-search/search/resolve`. The weekly count comes too late to prove this step, and its first whole week proves step 19 |
 
-Take [#89](https://github.com/DevelopmentFinanceObservatory/analytics/pull/89), [#96](https://github.com/DevelopmentFinanceObservatory/analytics/pull/96) and the token's change into `main` of `analytics` by themselves. The probe on its `v2` branch reads `/v2`, which production does not serve yet. Release the rest of that branch in the week after step 19, then run the dbt Job once with a `log_lookback_days` that reaches back to step 17. Until then the reports miss datasets that assistants read through `/v2`.
+Take [#89](https://github.com/DevelopmentFinanceObservatory/analytics/pull/89), [#96](https://github.com/DevelopmentFinanceObservatory/analytics/pull/96) and the token's change into `main` of `analytics` by themselves. The probe on its `v2` branch reads `/v2`, which production does not serve yet. Release the rest of that branch on the day of step 20, then run the dbt Job once with a `log_lookback_days` that reaches back to step 17. Until then the reports miss datasets that assistants read through `/v2`, and two tests of the dbt Job warn because they do not know these reads:
+
+- `assert_reconcile_dfo_apis`, from step 15 or the plan's first reads of `/v2`: more `lines` than `entries` on the doors `definition`, `snapshot`, `file_selector` and `observations`.
+- `assert_reconcile_mcp`, from step 17: more `calls` than `lines`.
+
+Their alert covers five tests and stays open meanwhile, so it reports no new fault. Read the Job's `WARN` lines each day. A third test, or one of these two with other rows, is a fault.
 
 ### Step 10: check version 1 with v2 off
 
