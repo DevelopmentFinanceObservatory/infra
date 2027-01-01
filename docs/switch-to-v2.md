@@ -159,7 +159,7 @@ Two differences stay, so write them beside the results:
 | --- | --- |
 | The 509 test questions, asked of `/api` and `/v2` | `/v2` answers each one that `/api` answers. No `503` without a cause |
 | The 55 Studio questions, one with a part that fails | Each answers, and the failed part says so |
-| Component pages: create, edit, share, history, withdraw, restore, account deletion | Each works with tokens signed by hand, since nobody can register or sign in on the v2 environment (`infra/dfo-v2/website/README.md`). Lines 3, 4 and 11 of [Test dev](#test-dev) prove guests and accounts in a browser |
+| Component pages: create, edit, share, history, withdraw, restore | Each works with tokens signed by hand, since nobody can register or sign in on the v2 environment (`infra/dfo-v2/website/README.md`). Lines 3, 4 and 11 of [Test dev](#test-dev) prove guests, accounts and the deletion of an account in a browser |
 | A takedown of one wrong row, from the guide alone | The figure is gone from `/api` and `/v2`, and the run exits 0 |
 | Load: 120 questions a minute | No refusal, and memory stays under its limit |
 | Speed | Median and 95th percentile recorded for `/api` and `/v2`. The owner accepts any that is slower on `/v2` |
