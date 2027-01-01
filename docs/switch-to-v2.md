@@ -228,7 +228,7 @@ The site and the API make a digest of each caller with one key. With two keys, a
 1. The version that the API's revision names is the newest version of that secret, and it is enabled.
 1. The website mounts `latest`, so its serving revision was created after that version.
 
-If a check fails, compare the service's latest revision with the serving one. If the latest is right, traffic is held on an older revision: finish the deploy or the rollback by the repository's `deploy/README.md`. If only the website's revision is too old, deploy the website again. If a mount is wrong, apply that stack. If the secret has a version that Terraform did not make, leave it enabled, because the website reads `latest`. Raise `caller_hmac_key_version` in `infra/stacks/apis/caller_hmac_key.tf`, apply the `apis` stack, and deploy the website again. Then repeat the checks.
+If a check fails, compare the service's latest revision with the serving one. If the latest is right, traffic is held on an older revision: finish the deploy or the rollback by the repository's `deploy/README.md`. If only the website's revision is too old, deploy the website again. If a mount is wrong, apply that stack. If the secret has a version that Terraform did not make, stop, and agree on the repair first. Leave that version enabled, because the website reads `latest`, and do not raise `caller_hmac_key_version`: all environments share that number, so each would get a new key. Repeat the checks after any repair.
 
 ### Step 17: release the assistant
 
