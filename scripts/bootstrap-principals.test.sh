@@ -2,8 +2,8 @@
 # Tests for bootstrap-principals.sh against a stub `gcloud`, so nothing reaches GCP. With terraform
 # on PATH, the parity section then feeds every schema case to infra/modules/principals-secret under
 # `terraform test`, and the module must accept and refuse the same cases. Its init downloads the
-# google provider, so set TF_PLUGIN_CACHE_DIR to reuse one. In checks.yml no terraform is on PATH
-# and that section is skipped.
+# google provider, so set TF_PLUGIN_CACHE_DIR to reuse one. Without terraform that section is
+# skipped.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

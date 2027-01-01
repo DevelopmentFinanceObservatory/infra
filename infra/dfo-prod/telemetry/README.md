@@ -122,7 +122,7 @@ The rebuild counts a few requests differently from the website's log. It leaves 
 GA4's active users do not sum across days, since a visitor who returns counts on every day they visit. Two sources give unique users over a period. Both count only visitors who accepted analytics storage, as every GA4 user figure does.
 
 - `ga4_daily`'s `users_sketch` is an HLL++ sketch of each export day's active users, so `HLL_COUNT.MERGE` gives the unique users of any window of export days, within HLL++ error. It starts on the GA4 export's first day, 2026-10-23, and is NULL on the history days before it.
-- `ga4_user_ranges` has the Data API's active, total and new users over fixed ranges, for every day GA4 has data (from 2026-10-14). Each range ends at the data end, the earlier of yesterday and GA4's last day with data. The ranges are: since 2026-10-05; the last 7 and the last 28 days; and each ISO week and calendar month from the ones that contain that day. A range that ends before GA4's first day with data has no row.
+- `ga4_user_ranges` has the Data API's active, total and new users over fixed ranges, for every day GA4 has data (from 2026-10-14). Each range ends at the data end, the earlier of yesterday and GA4's last day with data. The ranges are: since 2026-10-05; the last 7 and the last 28 days; and each ISO week and calendar month from the ones that contain 2026-10-05. A range that ends before GA4's first day with data has no row.
 
 The Job `dfo-prod-analytics-ga4-user-ranges` replaces `web_history.ga4_user_ranges` daily. GA4 revises a day for 2 to 3 days, and each run rereads every range. To run it by hand:
 

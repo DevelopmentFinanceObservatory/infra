@@ -19,6 +19,7 @@
 # scripts/setup-github-repos.sh sets. This script changes no protection. It
 # writes nothing at repo level, so an infra job that declares no environment
 # cannot authenticate.
+#
 # Usage: scripts/handoff.sh <env> <stack>
 #   scripts/handoff.sh dfo-dev ai        # DevelopmentFinanceObservatory/ai, environment dev
 #   scripts/handoff.sh dfo-prod apis     # DevelopmentFinanceObservatory/apis, environment production

@@ -135,8 +135,7 @@ module "ai_service" {
     COMBINED_MCP_REQUESTS_PER_S = "20"
     COMBINED_MCP_BURST          = "60"
 
-    # "orchestrator" is one agent that calls tools itself, "graph" the workflow
-    # graph. Unset means "graph".
+    # No harness setting reads this.
     STUDIO_ENGINE = "orchestrator"
 
     # The harness connects through the Cloud SQL connector, which authenticates
