@@ -262,7 +262,7 @@ Remove the tags after step 27.
 
 1. Before the release merges to `main`, with dev on its commit, check that production's assistant works with it: `deploy/release_pair_check.py --expect-apis <commit>` (`ai` `deploy/README.md`, "Release pairing check").
 1. In production, save the database flags, then set `log_min_messages=fatal` and `log_min_error_statement=panic`, so that the server's log quotes no row (`apis` `deploy/README.md`, "Database errors in the logs"). Put the saved flags back after the last conversion of step 18. Apply no change to the `platform` stack between.
-1. Before production's release, [#89](https://github.com/DevelopmentFinanceObservatory/analytics/pull/89) is on `main` of `analytics` and its dbt Job runs that image. The first build writes the delivery log line under another name, and the usage reports on `main` read the old one alone, so they would show zero deliveries without an error.
+1. Before production's release, [#89](https://github.com/DevelopmentFinanceObservatory/analytics/pull/89) is on `main` of `analytics` and its dbt Job runs that image. The first build writes the delivery log line under another name, and the usage reports on `main` read the old one alone, so they would miss every delivery that reaches the API. If this comes late, run the dbt Job once with a `log_lookback_days` that reaches back to the release.
 1. Pause the maintenance schedules by hand before the first deploy that applies migrations 1016 and 1017, and resume them after.
 1. Deploy. If it fails before traffic moves, reset the graph release Job: `--args=-m,graph_release.job` (`apis` `deploy/README.md`, "Roll back").
 1. In production, copy the question parser's image, which step 10 brings up (`infra/dfo-prod/apis/README.md`, "Search query parser").
@@ -293,8 +293,8 @@ Step 11 lets the API decide by service account, so a client without its token wo
 | --- | --- | --- |
 | Assistant | Takes `authored`, which this website sends when a reader signs in and goes on with a conversation, and sends the token. In production, release the commit that "Environments and time" names, after step 8 and before the website | `authored: Authored` in `services/harness/src/harness/wire/requests.py`, `service_token_headers` in `packages/common/src/common/apis/client.py` |
 | Replay probe | Sends the token | `IdTokenAuth` in `analytics`, `src/dfo_analytics/replay/apis.py` |
-| Delivery counts | Read the delivery line under its old and its new name ([#89](https://github.com/DevelopmentFinanceObservatory/analytics/pull/89)), before step 8 | On the day after step 8, deliveries are not zero |
-| Weekly counts | Count the address that searches move to at this step ([#93](https://github.com/DevelopmentFinanceObservatory/analytics/pull/93)) | The week's search count is not zero |
+| Delivery counts | Read the delivery line under its old and its new name ([#89](https://github.com/DevelopmentFinanceObservatory/analytics/pull/89)), before step 8 | `stg_delivery` has rows delivered after the release, and `assert_reconcile_dfo_apis` does not warn for the first whole day after it. The total alone proves nothing, since it counts answers from the edge cache too |
+| Weekly counts | Count the address that searches move to at this step ([#93](https://github.com/DevelopmentFinanceObservatory/analytics/pull/93)) | The search count of the first week that lies wholly after step 9 is not zero |
 
 Take [#89](https://github.com/DevelopmentFinanceObservatory/analytics/pull/89), [#93](https://github.com/DevelopmentFinanceObservatory/analytics/pull/93) and the token's change into `main` of `analytics` by themselves. The probe on its `v2` branch reads `/v2`, which production does not serve yet. Release the rest of that branch in the week after step 19, then run the dbt Job once with a `log_lookback_days` that reaches back to step 17. Until then the reports miss datasets that assistants read through `/v2`.
 
