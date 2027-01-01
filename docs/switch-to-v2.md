@@ -222,13 +222,13 @@ Stop when an id under `source_missing` has a stored version, or when a count is 
 
 ### Step 15: one caller key
 
-The site and the API make a digest of each caller with one key. With two keys, an account has two daily limits of model spend, and deleting the account misses one of them. A repair after `/v2` is open also ends the sessions of guests, so check before the edit, and read no key value:
+The site and the API make a digest of each caller with one key. With two keys, an account has two daily limits of model spend, and deleting the account misses one of them. Check before the edit: once guests have made pages, a new key on the website leaves them unable to edit those pages or move them to an account, for good. Read no key value.
 
 1. On each service, read the revision that serves all traffic. The API's `DFO_CALLER_HMAC_KEY` and the website's `CALLER_HMAC_KEY` mount the secret `<env>-caller-hmac-key`.
 1. The version that the API's revision names is the newest version of that secret, and it is enabled.
-1. The website mounts `latest`, so its serving revision is newer than that version.
+1. The website mounts `latest`, so its serving revision was created after that version.
 
-If a mount is wrong, apply that service's stack. If the secret has a newer version than the API's, and Terraform did not make it, disable it. If Terraform made it, finish the apply of the `apis` stack. Then deploy the website again, and check that the new revisions take all traffic: after a rollback they take none until `gcloud run services update-traffic <service> --to-latest`.
+If a check fails, compare the service's latest revision with the serving one. If the latest is right, traffic is held on an older revision: finish the deploy or the rollback by the repository's `deploy/README.md`. If only the website's revision is too old, deploy the website again. If a mount is wrong, apply that stack. If the secret has a version that Terraform did not make, leave it enabled, because the website reads `latest`. Raise `caller_hmac_key_version` in `infra/stacks/apis/caller_hmac_key.tf`, apply the `apis` stack, and deploy the website again. Then repeat the checks.
 
 ### Step 17: release the assistant
 
