@@ -113,18 +113,22 @@ off_values() {
     awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 }
         inside { gsub(/"/, "", $3); print $1 "=" $3 }' "$1" | sort
 }
-# A root with a v2-on.tfvars turns v2 on in steps, so its map is in one of four
+# A root with a v2-on.tfvars turns v2 on in steps, so its map is in one of five
 # states, each made from OFF or from v2-on.tfvars here, so no copy can fall
 # behind:
 #   off      every setting off
-#   mounted  v2-on.tfvars with the settings in LAST off
+#   mounted  v2-on.tfvars with the settings in LAST and LINKS off
+#   unlinked v2-on.tfvars with LINKS off
 #   on       v2-on.tfvars whole
 #   closed   v2-on.tfvars with DFO_V2_IDENTITY off, which stops new version 2
-#            definitions
+#            definitions, and LINKS on or off
 # LAST names the settings that wait for maintenance runs on the image that
 # serves, with the rest of v2 on (dfo-apis deploy/README.md, "The identity
 # version 2 setting").
 LAST='DFO_V2_DEFINITION_ROWS DFO_V2_IDENTITY DFO_V2_LIVE_SLOT_PASS'
+# LINKS writes /v2 links into version 1's downloads, and they answer 404 until the
+# website serves /v2, which v2-switch-order.test.sh checks.
+LINKS=DFO_EMIT_V2_PATHS
 # The KEY=value lines on stdin with each setting named in the arguments off.
 with_off() {
     local values name
@@ -139,15 +143,17 @@ with_off() {
 # v2-on.tfvars or nothing. A key the map lacks is off, as the application reads
 # it, so a map from before a setting existed is still off.
 state_of() {
-    local mounted closed
+    local mounted unlinked closed
     [ -z "$(comm -23 <(sort <<<"$1") <(echo "$OFF" | sort) | sed '/^$/d')" ] && { echo off; return; }
     [ -n "$2" ] || { echo none; return; }
+    unlinked="$(with_off "$LINKS" <<<"$2")" && closed="$(with_off DFO_V2_IDENTITY <<<"$2")" || return 1
     # shellcheck disable=SC2086 # LAST is a list of names
-    mounted="$(with_off $LAST <<<"$2")" && closed="$(with_off DFO_V2_IDENTITY <<<"$2")" || return 1
+    mounted="$(with_off $LAST <<<"$unlinked")" || return 1
     case "$1" in
         "$2") echo on ;;
         "$mounted") echo mounted ;;
-        "$closed") echo closed ;;
+        "$unlinked") echo unlinked ;;
+        "$closed" | "${closed/$LINKS=true/$LINKS=false}") echo closed ;;
         *) echo none ;;
     esac
 }
@@ -155,9 +161,10 @@ state_of() {
 next_states() {
     case "$1" in
         off) echo off mounted ;;
-        mounted) echo mounted on off ;;
-        on) echo on closed off ;;
-        closed) echo closed on off ;;
+        mounted) echo mounted unlinked off ;;
+        unlinked) echo unlinked on closed off ;;
+        on) echo on unlinked closed off ;;
+        closed) echo closed unlinked on off ;;
     esac
 }
 roots=0
@@ -322,10 +329,13 @@ run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-dev/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
 run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
-# The two states between, as v2-on.tfvars with those lines off.
-for state in mounted closed; do
-    names=DFO_V2_IDENTITY
-    [ "$state" = closed ] || names="$LAST"
+# The states between, as v2-on.tfvars with those lines off.
+for state in mounted unlinked closed; do
+    case "$state" in
+        mounted) names="$LAST $LINKS" ;;
+        unlinked) names="$LINKS" ;;
+        closed) names=DFO_V2_IDENTITY ;;
+    esac
     sed -E "s/^(  (${names// /|}) *= )\"true\"$/\1\"false\"/" "$ROOT/infra/dfo-prod/apis/v2-on.tfvars" >"$DATA/$state.tfvars"
     if [ "$(state_of "$(off_values "$DATA/$state.tfvars")" "$(off_values "$ROOT/infra/dfo-prod/apis/v2-on.tfvars")")" != "$state" ]; then
         echo "FAIL: the $state map made for the plan is not in that state"
