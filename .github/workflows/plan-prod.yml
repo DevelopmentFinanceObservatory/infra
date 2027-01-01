@@ -1,114 +1,59 @@
-# Terraform plan on pull requests into main, which release to prod.
+# Plans `infra/dfo-prod` for a pull request into main. plan-prod-dispatch.yml
+# dispatches it on main for every push, label change and ready-for-review.
 #
-# plan.yml plans pull requests into dev on `pull_request`. This file plans
-# `infra/dfo-prod` for a pull request into main on `workflow_dispatch`, which
-# plan-prod-dispatch.yml sends on main for every push, label change and
-# ready-for-review of the PR. A run dispatched on main carries
-# `refs/heads/main` in its OIDC token, which the `plan` environment's branch
-# policy and the prod planner's WIF binding both require, and loads this file
-# and its scripts from main, whatever the PR changes them to. No pull request
-# event runs code that holds the planner's identity, so the repository needs
-# no Actions policy admitting `pull_request_target`, which GitHub blocks on
-# public repositories by default.
+# A run on main has `refs/heads/main` in its OIDC token, which the `plan`
+# environment and the prod planner's WIF binding both require, and loads this
+# file and its scripts from main, whatever the PR changes them to. No pull
+# request event runs code that holds the planner's identity, so the repository
+# needs no Actions policy admitting `pull_request_target`, which GitHub blocks
+# on public repositories by default.
 #
-# Anyone with write access can dispatch this file with any inputs, so every
-# input is checked against the API before anything is planned or posted.
-# The jobs run in this order:
-#   1. `Prod PR verified` refuses a run on any ref but main, and a PR that is
-#      not open, not into main, a draft, from a fork, or whose head is no
-#      longer the dispatched commit. It then sets the required status,
-#      `Prod changed stacks planned`, on that head to pending, finds the PR's
-#      merge commit, `refs/pull/<n>/merge`, through the API, and refuses it
-#      unless its parents are this run's main commit and the head. It
-#      declares no environment and checks out nothing.
-#   2. `Prod detect changed stacks` maps the files that differ between that
-#      main commit and the merge commit to stacks under `infra/dfo-prod`.
-#   3. `Prod plan (<stack>)` plans each changed stack as the prod planner,
-#      with the destroy guard and the PR comment plan.yml uses.
-#   4. `Prod plan result` fails unless every step above passed, and sets the
-#      status from step 1 to the same result.
+# Anyone with write access can dispatch this file with any inputs, so `verify`
+# checks every input against the API before anything is planned or posted.
 #
 # Each plan job, after its approval, and `Prod plan result`, before it reports
-# success, fetch the PR and main again and refuse unless the PR is open, into
-# main, not a draft, at the verified head and `allow-destroy` state, and main
-# is still at this run's commit. A run waiting for approval therefore cannot
-# plan a head the PR has moved past, which matters when a push dispatches
-# nothing (a `[skip ci]` message, a merge conflict, a draft, an edit to
-# plan-prod-dispatch.yml), nor report a result for a merge commit the PR no
-# longer produces. A passed result stays bound to the main it planned against
-# because the `main` ruleset's required checks are strict
-# (scripts/setup-github-repos.sh): the PR merges only while its head holds
-# main's current commit, and bringing it up to date is a push to the head,
+# success, check the PR and main again. A run waiting for approval therefore
+# cannot plan a head the PR has moved past, which matters when a push
+# dispatches nothing (a `[skip ci]` message, a merge conflict, a draft, an edit
+# to plan-prod-dispatch.yml). A passed result stays bound to the main it
+# planned against because the `main` ruleset's required checks are strict
+# (scripts/setup-github-repos.sh): bringing the head up to date is a push,
 # which dispatches a fresh plan.
 #
 # The plan covers the merge commit because prod's dcp image pin lands on main
 # straight from the dcp repo's release build, and dev never edits that file
-# (prod-pin-placeholder.yml), so the merge keeps main's pin. The PR head
-# holds dev's older pin, so planning the head would show a rollback of
-# prod's image that the merge never applies. Planning the merge shows what
-# the apply on main will do. The merge commit is planned by its SHA, so a push
-# while this runs cannot change what the plan job reads.
+# (prod-pin-placeholder.yml). Planning the PR head would show a rollback of
+# prod's image that the merge never applies.
 #
-# A release PR's head is a branch cut from dev. Updating a release head from
-# main pushes to it, which dev's ruleset refuses on dev itself, and a head of
-# dev would re-run this plan on every merge to dev.
+# The plan job runs the merge commit's Terraform, which can run code, with the
+# prod planner's identity. It declares the `plan` environment, where the
+# `release` team reads the PR before approving. No other job may declare
+# `plan`. The prod applier's WIF binding requires `production`, so this token
+# never matches the applier. Every script comes from ./base, the checkout of
+# main.
 #
-# The plan job runs the merge commit's Terraform, and that Terraform can run
-# code, with the prod planner's identity, so it declares the `plan`
-# environment. `plan` admits only main and requires approval from the
-# `release` team, which reads the PR before approving. The prod planner's WIF
-# binding requires `plan` on `refs/heads/main`, and the prod applier's
-# requires `production`, so this token never matches the applier. No other
-# job may declare `plan`. detect and plan check out main to ./base and the
-# merge commit to ./merge, and every script they run comes from ./base.
+# Principal addresses: see plan.yml. The masking script and plan-comment.js come
+# from main, so a change to either must reach main in a release of its own, before
+# a release with a stack that needs it.
 #
-# Before any terraform step, the plan job runs base's
-# scripts/mask-principals.sh, which masks every address in the prod
-# `<namespace>-<stack>-principals` secrets in the job's log and lists them in
-# $RUNNER_TEMP, and base's plan-comment.js strips each listed address from the
-# step summary and the PR comment. See plan.yml's "Principal addresses". Both
-# come from main, so a release PR plans with main's copy of each, and a
-# release PR that adds them is planned without them. They reach main in a
-# release of their own, before any release that carries a stack reading a
-# `*-principals` secret.
+# The plan job has no concurrency group. It runs `-lock=false` and writes
+# nothing, and a job waiting for approval in apply-stack.yml's group could
+# cancel a queued apply, or be cancelled by one.
 #
-# The plan job holds no concurrency group. It runs `-lock=false` and writes
-# nothing, and a job waiting for approval in apply-stack.yml's group would
-# risk cancelling a queued apply, or being cancelled by one.
+# Required status: `Prod changed stacks planned` is a commit status because a
+# check run made with the workflow token can land in another run's check suite,
+# which the ruleset may ignore, and a workflow_dispatch run's job checks satisfy
+# no required check. Its name differs from plan.yml's `Changed stacks planned`,
+# which skips on PRs into main, and a skipped job counts as passed. Only the run
+# whose pending status is the newest sets the result.
 #
-# plan-prod-dispatch.yml dispatches nothing while the PR is a draft, and
-# verify refuses a draft, so a draft asks no reviewer for anything.
-# `ready_for_review` dispatches the run when it is marked ready.
-#
-# Required checks on main: `terraform fmt check`, from plan.yml, and
-# `Prod changed stacks planned`, a commit status this run sets on the PR head
-# with the workflow token, so it comes from the GitHub Actions app the
-# ruleset names. It is a status because a check run made with the workflow
-# token can land in another run's check suite, which the ruleset may ignore,
-# and a workflow_dispatch run's job checks satisfy no required check. Its name
-# differs from plan.yml's `Changed stacks planned`, which skips on PRs into
-# main, and a skipped job counts as passed. The newest status of a name wins,
-# so only the run whose pending status is the newest sets the result: a
-# cancelled run sets none, and a re-run of an older run that a newer run has
-# superseded leaves the newer run's status in place.
-#
-# A removed stack root under infra/dfo-prod fails detection unless the PR
-# carries `allow-destroy`, as in plan.yml.
-#
-# Apply-only stacks
-# -----------------
-# `edge-logs` holds the zone's Logpush job, and every Logpush API call needs
-# Logs Write on the zone, reads included
+# Apply-only stacks: `edge-logs` holds the zone's Logpush job, and every Logpush
+# API call needs Logs Write on the zone, reads included
 # (https://developers.cloudflare.com/logs/logpush/permissions/). The `plan`
-# environment's Cloudflare token is read-only, so detect drops `edge-logs`
-# from the plan matrix with a notice. apply-stack.yml plans it with the
-# `production` token in a job of its own, approved and read before a second
-# approval admits the apply ("Reviewed stacks" there). The list is
-# `APPLY_ONLY_STACKS` in detect. The edge stack's plan sets
-# `TF_VAR_edge_cache_logpush_check=false`, so its cache rule's precondition
-# reads no Logpush job here either. This file runs from main, so the change
-# that adds `APPLY_ONLY_STACKS` reaches main in a release of its own, before
-# the release that adds infra/dfo-prod/edge-logs.
+# environment's Cloudflare token is read-only, so detect drops `edge-logs` from
+# the plan matrix, and apply-stack.yml plans it with the `production` token
+# ("Reviewed stacks" there). An edit to `APPLY_ONLY_STACKS` must reach main
+# in a release of its own, before the release that adds the stack.
 name: Terraform Plan (prod)
 
 run-name: Terraform Plan (prod) for PR ${{ inputs.pr_number }} at ${{ inputs.head_sha }}
@@ -128,10 +73,9 @@ on:
 permissions:
   contents: read
 
-# A newer dispatch for the PR cancels the older run, which may still wait for
-# a `release` approval. The group is per ref and PR, so a test dispatch from
-# another branch never cancels main's run, and it never touches
-# apply-stack.yml's groups.
+# A newer dispatch for the PR cancels the older run, which may still wait for an
+# approval. The group includes the ref, so a test dispatch from another branch
+# never cancels main's run.
 concurrency:
   group: plan-prod-${{ github.ref }}-${{ inputs.pr_number }}
   cancel-in-progress: true
@@ -211,11 +155,9 @@ jobs:
             -f target_url="$RUN_URL" -f description="Verifying and planning against main at ${GITHUB_SHA:0:7}" --silent
           echo "posted=true" >> "$GITHUB_OUTPUT"
 
-      # GitHub builds refs/pull/<n>/merge in the background after each push,
-      # and `mergeable` stays null until it has. The merge commit must have
-      # this run's main commit and the checked head as its parents, so a
-      # later push or a newer main is refused rather than planned under this
-      # run's approval.
+      # GitHub builds refs/pull/<n>/merge in the background after each push, and
+      # `mergeable` stays null until it has. The parents check refuses a later
+      # push or a newer main, which this run's approval does not cover.
       - name: Resolve the merge commit
         id: merge
         env:
@@ -266,7 +208,8 @@ jobs:
           path: base
           persist-credentials: false
 
-      # The merge commit and its first parent, which verify proved is the base.
+      # Two commits deep, to include the first parent, which verify proved is
+      # the base.
       - name: Checkout merge commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -275,7 +218,6 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # verify proved the PR targets main.
       - name: Resolve environment
         id: env
         run: echo "env=$(base/scripts/terraform-stacks.sh environment main)" >> "$GITHUB_OUTPUT"
@@ -289,8 +231,7 @@ jobs:
           ALLOW_DESTROY: ${{ needs.verify.outputs.allow_destroy }}
           # Stacks no plan here may run; see "Apply-only stacks".
           APPLY_ONLY_STACKS: '["edge-logs"]'
-        # base's terraform-stacks.sh reads the merge commit's tree, from its
-        # root.
+        # base's terraform-stacks.sh reads the merge commit's tree.
         working-directory: merge
         run: |
           allow=""
@@ -312,8 +253,8 @@ jobs:
     if: needs.detect.outputs.stacks != '[]' && needs.detect.outputs.stacks != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Admits only main and waits for a `release` approval. Holds the prod
-    # planner's WIF values, which no other environment does.
+    # Admits only main and waits for a `release` approval. No other environment
+    # has the prod planner's WIF values.
     environment: plan
     permissions:
       contents: read
@@ -370,7 +311,7 @@ jobs:
       - name: Setup gcloud
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      # Before any terraform step; see the header.
+      # Before any terraform step; see plan.yml, "Principal addresses".
       - name: Mask principal addresses
         env:
           PROJECT: ${{ steps.auth.outputs.project_id }}
@@ -392,14 +333,11 @@ jobs:
         id: validate
         run: '"$GITHUB_WORKSPACE/base/scripts/tf-capture.sh" validate terraform validate -no-color'
 
-      # The edge stack's Cloudflare provider reads CLOUDFLARE_API_TOKEN itself.
-      # Here it is the `plan` environment's read-only token. Other stacks get
-      # an empty value, so the token never reaches their Terraform. Init and
-      # validate make no Cloudflare calls and need none. Actions masks it.
+      # The `plan` environment's read-only token, for the edge stack alone: the
+      # empty value keeps it from every other stack's Terraform.
       # TF_VAR_edge_cache_logpush_check keeps the edge plan from reading the
-      # Logpush job, which the read-only token cannot do; see "Apply-only
-      # stacks". Only the edge stack declares the variable, and Terraform
-      # ignores it in the others.
+      # Logpush job, which this token cannot do (see "Apply-only stacks").
+      # Terraform ignores the variable in stacks that do not declare it.
       - name: terraform plan
         id: plan
         env:
@@ -431,8 +369,7 @@ jobs:
             exit "$code"
           fi
 
-      # See plan.yml's "Pinned secret versions". Base's copy, like every
-      # script here; it reaches main in the same release as this step.
+      # See plan.yml, "Pinned secret versions".
       - name: Check pinned secret versions
         id: pins
         if: ${{ !cancelled() && steps.plan.outcome == 'success' && matrix.stack == 'website' }}
@@ -440,7 +377,7 @@ jobs:
           PROJECT: ${{ steps.auth.outputs.project_id }}
         run: '"$GITHUB_WORKSPACE/base/scripts/check-secret-pins.sh" tfplan "$PROJECT" API_KEY_TAG_SECRETS ADMIN_EMAILS'
 
-      # See plan.yml's "Settings the running image reads". Base's copy, as above.
+      # See plan.yml, "Settings the running image reads".
       - name: Check settings the running image reads
         id: live
         if: ${{ !cancelled() && steps.plan.outcome == 'success' }}
@@ -529,12 +466,10 @@ jobs:
             conclude success "Planned every changed stack in infra/$ENV_DIR: $STACKS"
           fi
 
-      # verify sets the status only once it has matched the PR head to the
-      # dispatched commit, so a run refused before that sets none. A
-      # cancelled run sets none either, and neither does a run whose pending
-      # status a newer run has replaced; see the header. The read and the
-      # write are two calls, so a run verified in the moment between them can
-      # be overwritten, and its own result then replaces this one.
+      # A run refused before verify set the pending status, a cancelled run, and
+      # a run whose pending status a newer run has replaced set none. The read
+      # and the write are two calls, so this can overwrite the status of a run
+      # verified between them, whose own result then replaces this one.
       - name: Set the required status
         if: >-
           always() && needs.verify.outputs.posted == 'true' &&

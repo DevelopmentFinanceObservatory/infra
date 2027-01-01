@@ -23,8 +23,6 @@ variable "datasets_takedown_operators" {
   }
 }
 
-# The takedown operators, keyed by label from the principals secret and by
-# member from the input.
 locals {
   takedown_operators = merge(
     { for member in var.datasets_takedown_operators : member => member },
@@ -81,8 +79,7 @@ resource "google_secret_manager_secret_iam_member" "datasets_edge_purge" {
   member    = google_service_account.datasets_takedown[0].member
 }
 
-# Replacing an existing object with a tombstone needs both create and delete.
-# Grant only the four object permissions, on the two Datasets buckets.
+# Replacing an object with a tombstone needs create and delete.
 resource "google_project_iam_custom_role" "datasets_takedown_objects" {
   count       = local.v2_on.DFO_TAKEDOWN_COMPONENTS ? 1 : 0
   project     = var.project_id
@@ -98,8 +95,8 @@ resource "google_storage_bucket_iam_member" "datasets_takedown_objects" {
   member   = google_service_account.datasets_takedown[0].member
 }
 
-# A takedown reads the served graph release to find the same table under
-# another dataset, such as another unit.
+# A takedown looks in the served graph release for the same table under another
+# dataset, such as another unit.
 resource "google_storage_bucket_iam_member" "datasets_takedown_graph_release" {
   count  = local.v2_on.DFO_TAKEDOWN_COMPONENTS && var.graph_release_serving ? 1 : 0
   bucket = google_storage_bucket.graph_release.name
@@ -151,7 +148,6 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
         image   = var.datasets_takedown_image
         command = ["datasets-maintenance"]
 
-        # The apis service opens the same release in this much memory.
         resources {
           limits = {
             cpu    = "1"
@@ -159,7 +155,6 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
           }
         }
 
-        # Every v2 setting and the principal group, identical to the API service's.
         dynamic "env" {
           for_each = local.v2_container_env
           content {
@@ -211,11 +206,10 @@ resource "google_cloud_run_v2_job" "datasets_takedown" {
     }
   }
 
-  # A takedown starts by pointing the Job at the serving image, by hand, so
-  # an apply keeps the image last set. No deploy moves it. An image update
-  # needs the right to act as this Job's account, which can delete and
-  # overwrite every object in both Datasets buckets, so the apis deployer
-  # holds no role on the Job or the account.
+  # A takedown starts by pointing the Job at the serving image, by hand, so an
+  # apply keeps the image last set. The apis deployer has no role here: updating
+  # the image means acting as an account that can delete and overwrite every
+  # object in both Datasets buckets.
   lifecycle {
     ignore_changes = [
       template[0].template[0].containers[0].image,

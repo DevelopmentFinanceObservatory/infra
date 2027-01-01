@@ -1,76 +1,31 @@
 #!/usr/bin/env bash
-#
-# Create or change a stack's hand-made principals secret.
-#
-# A stack that grants or notifies people (foundation's applier impersonators,
-# ingestion operators and budget alert recipients, the apis stack's invokers
-# and eval runs viewers, the ai stack's token readers, the telemetry stack's
-# reporting readers, analytics developers and alert recipients, the pipelines
-# stack's runtime impersonators) reads their
-# addresses from a Secret Manager secret, so no address sits in this public
-# repository or in a plan log. The secret is an object of objects of strings,
-# each inner object keyed by labels that name resources in Terraform state and
-# plan output, for example
+# Create or change a stack's hand-made principals secret, so that no address
+# sits in this public repository or in a plan log. The secret is an object of
+# objects of strings, each inner object keyed by labels that name resources in
+# Terraform state and plan output:
 #   {"readers": {"team": "group:readers@example.org"},
 #    "alerts": {"team": "alerts@example.org"}}
+# infra/modules/principals-secret/README.md has the rules and describes each
+# mode.
 #
-# The stack in the secret name picks its schema from
-# infra/modules/principals-secret/schemas.json, which also holds the label
-# and value patterns. infra/modules/principals-secret/README.md states the
-# rules. The script refuses content that breaks one before it writes, then
-# writes jq's compact, key-sorted form of the one object it checked, so the
-# stack reads exactly what passed.
+#   bootstrap-principals.sh PROJECT SECRET_NAME JSON_FILE   create from a file
+#   bootstrap-principals.sh edit PROJECT SECRET_NAME        change in $EDITOR
+#   bootstrap-principals.sh grant PROJECT SECRET_NAME       grant the planner
 #
-# Create a secret from a local file:
-#   bootstrap-principals.sh PROJECT SECRET_NAME JSON_FILE
-# The script validates the file, creates the secret if it is missing, adds the
-# canonical form as the first version when the secret has no enabled version,
-# and then grants the dfo-infra-planner service account secretAccessor on it.
-# A secret that already has a version is left as it is when the file's
-# canonical form equals the latest version, so a rerun completes a partial
-# create. When the content differs, the script refuses and points at `edit`.
-# Every step is skipped or repeated harmlessly, so the same command finishes a
-# create that stopped part way. The grant comes last because the planner
-# account does not exist until the foundation stack first applies. When the
-# grant fails, the secret and its version are already written. The script
-# exits 1 and names the `grant` command to run once the cause is fixed. The
-# foundation stack makes the same grant (principals_planner), but the stack's
-# first plan can run before foundation applies.
+# Create skips or repeats each step harmlessly, so a rerun finishes one that
+# stopped part way. Its grant comes last because the planner account does not
+# exist until the foundation stack first applies. The foundation stack makes the
+# same grant, but a stack's first plan can run before that.
 #
-# Grant the planner on its own:
-#   bootstrap-principals.sh grant PROJECT SECRET_NAME
-# This adds the dfo-infra-planner secretAccessor binding that create ends with.
-# It is idempotent and writes no version.
+# `edit` needs only the rights to list, read and add versions. The editor must
+# wait until the file is closed (for example `code --wait`). Any non-zero editor
+# exit stops with nothing written, and macOS /usr/bin/vi can exit 1 after :wq
+# when a command error happened in the session. Run `edit` again, or set EDITOR.
 #
-# Change an existing secret:
-#   bootstrap-principals.sh edit PROJECT SECRET_NAME
-# The script reads the latest enabled version, opens the editor ($VISUAL, else
-# $EDITOR, else vi, run through sh the way git runs its editor) on a copy in a
-# private temporary directory, validates the result, and adds it as the next
-# version. It needs only the rights to list, read and add versions, and makes
-# no IAM change. The editor must wait until the file is closed (for example
-# `code --wait`). An editor that returns at once leaves the copy unchanged,
-# which the script reports. A stored version opens pretty-printed, except one
-# that repeats a key, which opens as its raw bytes, since pretty-printing would
-# drop the repeat before validation could see it. A copy that breaks a rule is
-# refused and the editor opens again on the same copy. Leaving a refused copy
-# unchanged stops with nothing written. A result whose canonical form equals
-# the stored version's bytes writes nothing. An unchanged save of a version
-# whose bytes are not canonical writes its canonical form. Any non-zero editor
-# exit stops with nothing written, as git does with a commit message. macOS
-# /usr/bin/vi can exit 1 after :wq when a command error happened in the
-# session. Running `edit` again, or setting EDITOR, is the remedy.
-#
-# The script's copy lives in a private directory that it removes on every exit,
-# with anything the editor left beside it. An editor's own swap, backup or undo
-# files follow that editor's configuration and may sit elsewhere.
-#
-# Each version replaces the whole secret, so a write built from an older
-# version would drop the entries a newer one added. Just before it adds the
-# version, the script reads the latest enabled version again and refuses to
-# write when it is not the one it started from. AddSecretVersion takes no
-# etag, so the check and the write are two calls and a concurrent writer can
-# only interleave within that gap.
+# Each version replaces the whole secret, so a write built from an older version
+# would drop the entries a newer one added. The script therefore reads the
+# latest version again just before it writes. AddSecretVersion takes no etag, so
+# a concurrent writer can still land between the two calls.
 set -euo pipefail
 
 usage() {
@@ -109,9 +64,8 @@ fi
 [[ "$project" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || { echo "error: $project is not a GCP project id" >&2; exit 1; }
 [[ "$secret_name" =~ ^[A-Za-z0-9_-]{1,255}$ ]] || { echo "error: $secret_name is not a Secret Manager secret name" >&2; exit 1; }
 
-# The stack's schema, the label pattern, each form's pattern, the type prefix
-# pattern and min_length come from the file infra/modules/principals-secret
-# reads at plan, so both sides apply the same rules. The secret is <namespace>-<stack>-principals.
+# The file infra/modules/principals-secret reads at plan, so both sides apply
+# the same rules. The secret is <namespace>-<stack>-principals.
 schemas="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/infra/modules/principals-secret/schemas.json"
 stack=$(sed -nE 's/^.+-([a-z0-9]+)-principals$/\1/p' <<<"$secret_name")
 schema=$(jq -ce --arg stack "$stack" '.stacks[$stack] // empty' "$schemas") || {
@@ -119,19 +73,15 @@ schema=$(jq -ce --arg stack "$stack" '.stacks[$stack] // empty' "$schemas") || {
   exit 1
 }
 
-# One private directory holds every file the script and the editor touch. It
-# goes on any exit, including an interrupt.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 canonical="$work/canonical.json"
 
-# repeats_key <file>: returns 0 when a JSON object in the file holds the same
-# key twice, 1 when it holds none, and 2 when either jq call fails (a file that
-# is not valid JSON, or jq itself failing), leaving jq's error, which gives
-# positions and not content, in $work/repeats.err. jq keeps the last of a
-# repeated key, so a repeat shows as a leaf in the file's event stream that the
-# parsed documents no longer have.
+# repeats_key <file>: returns 0 when an object repeats a key, 1 when none does,
+# and 2 when jq fails, with its error, which gives positions and not content, in
+# $work/repeats.err. jq keeps the last of a repeated key, so a repeat shows as a
+# leaf in the file's event stream that the parsed documents lack.
 repeats_key() {
   local file_leaves parsed_leaves
   file_leaves=$(jq -cn --stream '[inputs | select(length == 2)] | length' "$1" 2>"$work/repeats.err") || return 2
@@ -140,8 +90,8 @@ repeats_key() {
   return 0
 }
 
-# validate <file> <label>: refuses, naming <label>, content that breaks a rule.
-# Otherwise it leaves jq's compact, key-sorted form of the one object in $canonical.
+# validate <file> <label>: refuses content that breaks a rule, and otherwise
+# writes jq's compact, key-sorted form to $canonical.
 validate() {
   local file=$1 label=$2 docs problems repeat_status=0
 
@@ -158,9 +108,9 @@ validate() {
 
   jq -cjS '.[0]' <<<"$docs" >"$canonical" || return 1
 
-  # The messages name the schema's keys, counts and positions, never text from
-  # the file, since a label or a top-level key may be an address. A position
-  # counts the top-level keys in the file's own order, from 1.
+  # The messages never quote the file, since a label or a top-level key may be
+  # an address. A position counts the top-level keys in the file's order, from
+  # 1.
   problems=$(jq -r --argjson schema "$schema" --argjson patterns "$(jq -c . "$schemas")" \
     --argjson order "$(jq -c '.[0] | keys_unsorted' <<<"$docs")" '
     . as $doc
@@ -186,9 +136,9 @@ validate() {
   fi
 }
 
-# read_latest: sets $latest to the number of the secret's latest enabled
-# version, empty when it has none. Returns 1 when the secret does not exist.
-# Any other failure shows gcloud's error and exits.
+# read_latest: sets $latest to the latest enabled version, empty when there is
+# none. Returns 1 when the secret does not exist, and exits on any other
+# failure.
 read_latest() {
   local err="$work/versions-list.err"
   if latest=$(gcloud secrets versions list "$secret_name" --project="$project" \
@@ -203,9 +153,8 @@ read_latest() {
   exit 1
 }
 
-# add_version <started_from>: checks, immediately before the write, that the
-# latest enabled version is still the one the change started from (empty for a
-# first version), then adds $canonical as the next version.
+# add_version <started_from>: refuses when the latest enabled version is not the
+# one the change started from (empty for a first version).
 add_version() {
   local started_from=$1
   read_latest || { echo "error: $secret_name no longer exists in $project" >&2; exit 1; }
@@ -220,11 +169,6 @@ add_version() {
   gcloud secrets versions add "$secret_name" --project="$project" --data-file="$canonical"
 }
 
-# grant_planner: gives the planner secretAccessor on the secret. Adding a
-# binding that exists changes nothing. The planner account is created by the
-# foundation stack, so before that apply the grant fails. Any failure shows
-# gcloud's error, exits 1 and names the grant command to run once the cause is
-# fixed.
 grant_planner() {
   local err="$work/grant.err" again cause
   again="$(basename "$0") grant $project $secret_name"
@@ -253,8 +197,8 @@ if [ "$mode" = grant ]; then
 fi
 
 if [ "$mode" = create ]; then
-  # Validate before any gcloud call, so a malformed file never becomes the
-  # latest version the stack reads.
+  # Before any gcloud call, so that a malformed file never becomes the version
+  # the stack reads.
   validate "$json_file" "$json_file" || exit 1
   if ! read_latest; then
     gcloud secrets create "$secret_name" --project="$project" --replication-policy=automatic
@@ -283,10 +227,10 @@ started_from=$latest
 gcloud secrets versions access "$started_from" --secret="$secret_name" --project="$project" >"$work/current.json" ||
   { echo "error: could not read version $started_from of $secret_name in $project" >&2; exit 1; }
 
-# The editor gets the pretty-printed stored version, or its raw bytes when it
-# repeats a key, is not valid JSON, or could not be checked for a repeat, since
-# pretty-printing would drop a repeat before validation could see it.
-# $presented is the copy the editor was last given.
+# The raw bytes go to the editor when the stored version repeats a key, is not
+# valid JSON or could not be checked, since pretty-printing would drop a repeat
+# before validation could see it. $presented is the copy the editor was last
+# given.
 edited="$work/principals.json"
 presented="$work/presented.json"
 repeat_status=0
@@ -317,8 +261,8 @@ while true; do
   echo "the editor opens again on the same copy; leave it unchanged to stop with nothing written" >&2
 done
 
-# The stored bytes, not their canonical form, decide: a stored version that is
-# not canonical is rewritten by any save.
+# The stored bytes decide, so any save rewrites a stored version that is not
+# canonical.
 if cmp -s "$canonical" "$work/current.json"; then
   if [ -n "$unchanged" ]; then
     echo "no change to ${secret_name} version ${started_from}; nothing written. If your editor returned before you saved, set EDITOR to a command that waits (for example \`code --wait\`)."

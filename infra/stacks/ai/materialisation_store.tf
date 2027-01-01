@@ -1,7 +1,5 @@
-# Analysis frames the AI runtime creates and reads, keyed by apis dataset and
-# version. A derived frame's recipe lives in apis's datasets.frame_recipe.
-# apis's admin backfill-cited-frames reads these objects to keep a cited frame
-# the pinned bucket lost, so the bucket has no age rule.
+# No age rule: the admin command `backfill-cited-frames` in dfo-apis reads these
+# objects to restore a cited frame that the pinned bucket lost.
 resource "google_storage_bucket" "materialisation_store" {
   name     = "${var.project_id}-ai-materialisation-store"
   location = var.region

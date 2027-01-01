@@ -1,9 +1,7 @@
-# Admits only requests carrying the origin secret from origin_secret.tf and
-# denies the rest with a 403. Without it, anyone who finds the load
-# balancer's address could reach the website around Cloudflare's rate limit
-# and Access rules, including through a Cloudflare zone of their own pointed
-# at the address. A serverless backend has no health checks for the default
-# deny to block.
+# Without this policy, anyone who finds the load balancer's address could reach
+# the website around Cloudflare's rate limit and Access rules, including through
+# a Cloudflare zone of their own pointed at the address. A serverless backend
+# has no health checks for the default deny to block.
 resource "google_compute_security_policy" "edge" {
   name        = "${var.namespace}-edge"
   description = "Admit only requests that came through the Cloudflare edge."

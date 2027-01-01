@@ -1,15 +1,9 @@
-# Counts HTTP requests from the DFO client libraries, by client and status. Each
-# library names itself in X-DFO-Client, which the website forwards, and
-# dfo_platform.caller logs the parsed name as client_name on the
-# dfo_platform.request line. The libraries reserve that header, so a custom
-# User-Agent leaves the count unchanged. The caller writes the value, so the
-# extractor's fixed list bounds the label and any other name lands in one empty
-# bucket.
-#
-# One library call can be many requests: polls, re-posts, retries and file
-# downloads all count. A browser's dataset download carries no X-DFO-Client and
-# is missed. Requests refused before the app logs them are missed too, so use
-# the run.googleapis.com/requests log for failure rates.
+# The caller writes X-DFO-Client, so the extractor's fixed list bounds the
+# label, and any other name lands in one empty bucket.
+# One library call can be many requests: polls, re-posts, retries and downloads
+# all count. A browser's download has no such header and is missed. So are
+# requests refused before the app logs them, so read failure rates from the
+# run.googleapis.com/requests log.
 resource "google_logging_metric" "client_calls" {
   name        = "${var.namespace}-client-calls"
   project     = var.project_id

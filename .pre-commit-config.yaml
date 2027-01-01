@@ -1,14 +1,4 @@
-# Pre-commit hooks for Python + data repos
-# Install dev deps:  uv sync --group dev
-# Enable hooks:      pre-commit install
-# Run all files:     pre-commit run --all-files
-# Update hooks:      pre-commit autoupdate
-# Skip once:         git commit --no-verify
-
 repos:
-  # ---------------------------------------------------------------------------
-  # Ruff: fast linter + formatter
-  # ---------------------------------------------------------------------------
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.15.12
     hooks:
@@ -16,31 +6,24 @@ repos:
         args: [--fix]
       - id: ruff-format
 
-  # ---------------------------------------------------------------------------
-  # Core hygiene, JSON/YAML/TOML, security
-  # ---------------------------------------------------------------------------
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      # Whitespace & endings
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
       - id: end-of-file-fixer
       - id: mixed-line-ending
         args: [--fix=lf]
 
-      # Conflicts & platform quirks
       - id: check-case-conflict
       - id: check-merge-conflict
 
-      # Python sanity
       - id: debug-statements
       - id: check-ast
       - id: check-shebang-scripts-are-executable
       - id: check-builtin-literals
       - id: check-docstring-first
 
-      # Config/data formats
       - id: check-json
       - id: pretty-format-json
         args: [--autofix, --indent=2, --no-sort-keys]
@@ -53,12 +36,10 @@ repos:
         args: [--allow-multiple-documents]
       - id: check-toml
 
-      # Basic secret hygiene
       - id: detect-private-key
         # The test's stub GitHub App key is a fixture, not a credential.
         exclude: ^scripts/setup-github-apps\.test\.sh$
 
-      # Large files (1MB) with sensible excludes
       - id: check-added-large-files
         args: [--maxkb=5000]
         exclude: |
@@ -68,9 +49,6 @@ repos:
             uv\.lock
           )$
 
-  # ---------------------------------------------------------------------------
-  # Type checking (uses settings from pyproject.toml)
-  # ---------------------------------------------------------------------------
   - repo: local
     hooks:
       - id: ty
@@ -80,17 +58,12 @@ repos:
         types: [python]
         pass_filenames: false
 
-  # ---------------------------------------------------------------------------
-  # Spelling (docs + code comments)
-  # ---------------------------------------------------------------------------
   - repo: https://github.com/codespell-project/codespell
     rev: v2.4.2
     hooks:
       - id: codespell
-        # -L plantext: `planText` is ours (plan + Text, matching initText /
-        # validateText / applyText in the plan and apply workflows), not a
-        # misspelling of "plaintext". Without this, --write-changes renames
-        # it and `just check` silently rewrites both workflows.
+        # `planText` in the workflow scripts is not a misspelling of
+        # "plaintext". Without this, --write-changes renames it.
         args: [--write-changes, -L, plantext]
         exclude: |
           (?x)^(
@@ -99,27 +72,18 @@ repos:
             .*\.feather
           )$
 
-  # ---------------------------------------------------------------------------
-  # GitHub Actions linting
-  # ---------------------------------------------------------------------------
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.12
     hooks:
       - id: actionlint
 
-  # ---------------------------------------------------------------------------
-  # Markdown formatting (GFM + front matter)
-  # ---------------------------------------------------------------------------
   - repo: https://github.com/hukkin/mdformat
     rev: 1.0.0
     hooks:
       - id: mdformat
-        # --wrap no: one line per paragraph, so wrapping is the formatter's
-        # job and never the author's. --number: keep ordered lists as
-        # 1. 2. 3. in source rather than mdformat's default all-1.
+        # --wrap no: one line per paragraph. --number: number ordered lists
+        # consecutively, where mdformat's default is all-1.
         args: [--wrap, "no", --number]
         additional_dependencies:
           - mdformat-gfm
           - mdformat-frontmatter
-        # Example: limit to docs if desired
-        # files: ^(README\.md|docs/|.*/README\.md)$

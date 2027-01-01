@@ -12,6 +12,6 @@ terraform validate
 terraform test
 ```
 
-The test uses a mock Google provider. A fresh plan includes two service registrations, one instance, the SQL user for the applier and a script revoking public access to the default database. Check the real state and plan before approving spend. This root provisions no data copies.
+The test uses a mock Google provider. Check the real state and plan before approving spend. This root provisions no data copies.
 
 The foundation must supply `dfo-infra-applier@v2-fin-observatory.iam.gserviceaccount.com`. This identity runs the SQL provisioning scripts. The DCP root creates the Datasets and Presentation databases and artifact buckets. Use the platform outputs `instance_name`, `connection_name`, `psc_service_attachment_uri` and `dns_name` for the consumer stacks.

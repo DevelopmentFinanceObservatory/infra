@@ -67,13 +67,10 @@ resource "google_service_account_iam_member" "deploy" {
   depends_on         = [google_iam_workload_identity_pool_provider.apis]
 }
 
-# The same trust for the ai and website repositories' `v2` branches, one
-# provider and one deployer each. A token that passes one repository's
-# provider carries that repository's id, so it matches only that repository's
-# deployer. The ai deployer is ../foundation's dfo-ai-deployer, which ../apis
-# already names for the reference gate Job. Each deployer's resource access
-# sits beside the service it deploys: ../ai and ../website grant the registry
-# writer, and the shared stacks grant run.developer and actAs.
+# One provider and one deployer for each of the ai and website repositories'
+# `v2` branches. A token carries its repository's id, so it matches only that
+# repository's deployer. Each deployer's resource access sits beside the service
+# it deploys (../ai, ../website and the shared stacks).
 locals {
   consumers = {
     ai = {

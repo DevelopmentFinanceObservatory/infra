@@ -1,5 +1,3 @@
-# Values for this environment that the shared stack code in
-# infra/stacks/apis declares with no default.
 project_id                          = "dev-fin-observatory"
 region                              = "northamerica-northeast1"
 namespace                           = "dfo-dev"
@@ -26,65 +24,52 @@ dc_spanner_database_id              = "dfo-dev-dc-db"
 datasets_migrator_db_user           = "dfo-dev-datasets-migrator"
 presentation_migrator_db_user       = "dfo-dev-presentation-migrator"
 
-# Off so destroys and replaces stay unblocked.
 stateless_deletion_protection = false
 
-# False refuses anonymous callers. Each caller sends an ID token minted as an
-# identity holding run.invoker; see "Caller authentication" in
-# infra/dfo-dev/apis/README.md. Developers without a project role that carries
-# run.routes.invoke get invoker and viewer grants through the invokers object
-# of dfo-dev-apis-principals.
+# Each caller sends an ID token minted as an identity with run.invoker.
+# Developers without a project role that includes run.routes.invoke get invoker
+# and viewer grants through the invokers object of dfo-dev-apis-principals. See
+# "Caller authentication" in infra/dfo-dev/apis/README.md.
 allow_unauthenticated = false
 
-# Unpauses the graph release builder's Scheduler trigger and enables its
-# alert policies. The deployed dfo-apis image carries graph_release.job.
 graph_release_enabled = true
 
-# The release job verifies these against the candidate image before traffic moves.
+# The release job verifies these against the candidate image before traffic
+# moves.
 graph_reader_formats = { release = 6, catalogue = 8 }
 
-# The builder has published in dev, so the apis service and datasets worker
-# load the release.
 graph_release_serving = true
 
-# The apis service, datasets worker and search catalogue job serve the code
-# index and coverage from the release.
 graph_release_coverage = true
 
-# The origin catalogue is read from the release as well.
 graph_release_origin = true
 
-# Jev binds every query, with Gemini as its fallback.
-# The key is the hand-made dfo-dev-typesafe-api-key secret.
+# Gemini is the fallback. The key is the hand-made dfo-dev-typesafe-api-key
+# secret.
 search_binder = "jev"
 
-# The graph release builder starts the search catalogue job after each
-# publish and the deploy after each deploy, so no Scheduler tick or
-# heartbeat alert runs.
+# The graph release builder starts the search catalogue job after each publish,
+# and the deploy after each deploy, so no tick or heartbeat alert is needed.
 search_catalogue_tick = false
 
-# One Gemini key per caller, each from dev-fin-observatory.
 gemini_api_key_secret_id                  = "dfo-dev-apis-gemini-api-key"
 search_catalogue_gemini_api_key_secret_id = "dfo-dev-search-catalogue-gemini-api-key"
-# The shared key the service and the Job mounted before. Revisions from then
-# still mount it, so both identities keep access until the rollback window
-# passes.
+# Revisions from before the key split still mount this shared key, so both
+# identities keep access until the rollback window passes.
 gemini_api_key_retained_secret_ids = ["dfo-dev-gemini-api-key"]
 
-# The publish and recipe routes refuse a version 1 recipe the rewrite cannot
-# bring to version 2. Strict analysis reads are on: the analysis route refuses
-# with recipe_not_migrated a derived root whose recipe is not stored in format 2.
+# The publish and recipe routes refuse a version 1 recipe that the rewrite
+# cannot bring to version 2, and the analysis route refuses with
+# recipe_not_migrated a derived root whose recipe is not stored in format 2.
 datasets_recipe_write_fence                 = true
 datasets_analysis_refuse_unmigrated_recipes = true
 
-# The reference gate's accepted exceptions, a pinned-bucket object at one
-# generation.
+# The reference gate's accepted exceptions, pinned to one object generation.
 datasets_reference_gate_accepts_uri = "gs://dev-fin-observatory-datasets-pinned/reference-gate/accepts-20261202T074303Z.txt#1796197553736488"
 
-# The search query parser service (parser_service.tf): the exp9 image built
-# from DevelopmentFinanceObservatory/search-parser's deploy/serve/Dockerfile,
-# pinned by digest. model is the id that image's /health reports. A new image
-# follows README "Search query parser" steps 2 to 4.
+# Built from DevelopmentFinanceObservatory/search-parser's
+# deploy/serve/Dockerfile. `model` is the id that the image's /health reports. A
+# new image follows README "Search query parser" steps 2 to 4.
 parser_service = {
   image = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/search-parser/parser-serve@sha256:9aad2a5ef92e7d369d226137f1835836d592c234c8c0bb8f61425a2d1f5f37a0"
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
@@ -114,6 +99,6 @@ v2_settings = {
 }
 
 # Cloud Run calls GET /internal/refresh on every API instance each minute, so
-# release and catalogue swaps run with CPU allocated. Set this to false before
-# rolling back to an image without the route.
+# that release and catalogue swaps run with CPU allocated. Set this to false
+# before rolling back to an image without the route.
 apis_refresh_probe = true

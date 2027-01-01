@@ -1,10 +1,9 @@
 # The values that turn v2 on in production. No workflow loads this file: the
-# turn-on copies every value below into env.auto.tfvars, in place of its off
-# values, with the owner's value for each OWNER placeholder, and merges that
-# edit to main. Each placeholder fails its validation, so a copy that keeps one
-# fails the plan. docs/switch-to-v2.md gives the edits and their order, and
-# scripts/apis-settings-parity.test.sh refuses an edit that skips a step, and
-# any other map.
+# turn-on copies every value into env.auto.tfvars, in place of its off value,
+# with the owner's value for each OWNER placeholder, and merges that edit to
+# main. A copy that keeps a placeholder fails the plan. docs/switch-to-v2.md
+# gives the edits and their order, and scripts/apis-settings-parity.test.sh
+# refuses an edit that skips a step, and any other map.
 # DFO_V2_ANSWER_MEMO stays off: the memo runs only in the v2 project.
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "true"
@@ -31,25 +30,24 @@ v2_settings = {
 datasets_recover_schedule_enabled              = true
 datasets_reconcile_slot_holds_schedule_enabled = true
 
-# The website's origin (../website website_url). The website's v2 switches
-# make its pages post to /v2 through its gateway, which forwards the browser's
-# Origin, and the API refuses a /v2 POST from an Origin this list lacks. The
-# same list is the CORS allow-list the API answers every mounted surface with.
+# The website's origin (../website website_url). The API refuses a /v2 POST from
+# an Origin this list lacks, and the same list is its CORS allow-list for every
+# mounted surface.
 dfo_cors_origins = "https://developmentfinance.org"
 
-# The published Secret Manager version of dfo-prod-token-verify-keys, the
-# public ES256 JWKS. DFO_V2_MOUNT_COMPONENTS needs it.
+# The published Secret Manager version of dfo-prod-token-verify-keys, the public
+# ES256 JWKS. DFO_V2_MOUNT_COMPONENTS needs it.
 token_verify_keys_version = "OWNER: numeric version"
 
-# The API service's bare Cloud Run origin, the audience callers mint their
-# Google ID token for. DATASETS_PRINCIPAL_SOURCE = "account" needs it.
+# The audience callers mint their Google ID token for. DATASETS_PRINCIPAL_SOURCE
+# = "account" needs it.
 datasets_service_token_audience = "OWNER: bare https Cloud Run origin of the API"
 
-# DFO_TAKEDOWN_COMPONENTS needs these three: the digest-pinned dfo-apis image
-# with the takedown commands, the published version of
-# dfo-prod-cloudflare-datasets-purge and the zone ID. The people or groups who
-# run takedowns go in the takedown_operators object of the
-# dfo-prod-apis-principals secret, since this repository is public.
+# DFO_TAKEDOWN_COMPONENTS needs these three: the dfo-apis image with the
+# takedown commands, the published version of dfo-prod-cloudflare-datasets-purge
+# and the zone ID. The people or groups who run takedowns go in the
+# takedown_operators object of the dfo-prod-apis-principals secret, since this
+# repository is public.
 datasets_takedown_image           = "OWNER: image@sha256 digest"
 datasets_edge_purge_token_version = "OWNER: numeric version"
 datasets_edge_purge_zone_id       = "OWNER: 32-character zone ID"

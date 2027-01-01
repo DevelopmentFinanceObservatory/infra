@@ -1,18 +1,13 @@
 # shellcheck shell=bash
-# Shared by billing_dfo_costs.test.sh, which sources it after setting DIR to
-# its own directory and SQL_DIR to sql/. The test runs a view's template over
-# literal source rows and compares the output with the rows it pins.
-#
-# The sources are CTEs of literal rows, so a query reads no table and scans
-# no bytes. The project (default prod-fin-observatory, or the test's first
-# argument) only bills and runs the jobs, and the caller needs
+# Sourced by billing_dfo_costs.test.sh, which sets DIR to its directory and
+# SQL_DIR to sql/ first. The sources are CTEs of literal rows, so a query scans
+# no bytes. The project only bills and runs the jobs, and the caller needs
 # bigquery.jobs.create on it.
 
 PROJECT="${1:-prod-fin-observatory}"
 
-# view_sql <view> <placeholder>=<text>...: prints <view>.sql from SQL_DIR
-# (default sql) with each `${name}` placeholder, backticks included, replaced
-# by <text>. Exits when a placeholder is left over.
+# view_sql <view> <placeholder>=<text>...: prints <view>.sql with each `${name}`
+# placeholder, backticks included, replaced by <text>.
 view_sql() {
     local view="$1" sql pair name
     shift
@@ -29,16 +24,16 @@ view_sql() {
     printf '%s\n' "$sql"
 }
 
-# query_rows <query>: runs <query>, whose one column is a JSON row, after
-# $SOURCES, a WITH clause of literal rows, and prints each row.
+# query_rows <query>: <query> has one column, a JSON row, and follows $SOURCES,
+# a WITH clause.
 query_rows() {
     bq --quiet query --project_id="$PROJECT" --location=EU --use_legacy_sql=false \
         --format=csv --max_rows=1000 <<<"$SOURCES
 $1" | tail -n +2 | sed 's/^"//;s/"$//;s/""/"/g'
 }
 
-# view_rows <view> <order by> <placeholder>=<text>...: prints each row of the
-# view as JSON, in the given order over its columns as t.<column>.
+# view_rows <view> <order by> <placeholder>=<text>...: the order names its
+# columns as t.<column>.
 view_rows() {
     local view="$1" order="$2" sql
     shift 2
@@ -52,7 +47,6 @@ ORDER BY $order"
 failures=0
 cases=0
 
-# check <name> <want> <got>: counts a case, and prints both when they differ.
 check() {
     cases=$((cases + 1))
     if [ "$3" != "$2" ]; then
@@ -62,7 +56,6 @@ check() {
     fi
 }
 
-# finish <test name>: exits 1 when any case failed or none ran.
 finish() {
     [ "$cases" -gt 0 ] || {
         echo "$1: no case ran" >&2

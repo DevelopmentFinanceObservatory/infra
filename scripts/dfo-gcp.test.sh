@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Tests for dfo-gcp against a local stand-in for Google, Gemini and TypeSafe,
-# so nothing leaves the machine. checks.yml runs it on every pull request
-# through scripts/run-tests.sh. To run it by hand:
-#   scripts/dfo-gcp.test.sh
+# Tests for dfo-gcp against a local stand-in for Google, Gemini and TypeSafe.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"

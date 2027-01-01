@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
-# Load daily GA4 history from the Data API into web_history, for the days
-# before the GA4 BigQuery export starts.
+# Loads daily GA4 history from the Data API into web_history, for the days
+# before the GA4 BigQuery export starts. ga4_daily has its own report, since
+# users do not sum across pages.
 #
-# Usage: scripts/load-ga4-history.sh <ga4_property_id> <start_date> <end_date>
-#   scripts/load-ga4-history.sh 123456789 2026-10-05 2026-10-20
+# Example: scripts/load-ga4-history.sh 123456789 2026-10-05 2026-10-20
 #
-# Writes web_history.ga4_pages_daily (per day and page path) and
-# web_history.ga4_daily (per day; users do not sum across pages), replacing
-# every day from start to end, both inclusive. Re-running a range gives the
-# same tables. Days are in the property's reporting time zone, as in the export.
-# Runs as the telemetry stack's web_history_service_account
-# (infra/dfo-prod/telemetry/README.md, "Web history before the exports").
+# A run replaces every day from start to end, both inclusive. Days are in the
+# property's reporting time zone, as in the export.
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/web-history-lib.sh
@@ -24,8 +20,7 @@ wh_init https://www.googleapis.com/auth/analytics.readonly
 
 url="https://analyticsdata.googleapis.com/v1beta/properties/${property}:runReport"
 
-# request <dimension>...: a runReport body over the range with the three
-# metrics, in the order the row filters below read them.
+# The row filters below read the metrics in this order.
 request() {
     jq -n --arg s "$start" --arg e "$end" '{
         dateRanges: [{startDate: $s, endDate: $e}],
@@ -46,8 +41,8 @@ metrics='
 wh_pages "$url" "$(request date pagePath)" offset limit |
     jq -c "$metrics"' {date: (.dimensionValues[0].value | day), page_path: .dimensionValues[1].value} + metrics' \
         >"$wh_work/pages.json"
-# pagePath carries no query string, so each day has one row per path. Users
-# and sessions do not sum across rows, so a repeated path stops the run.
+# pagePath has no query string, so each day has one row per path. Users and
+# sessions do not sum across rows, so a repeated path stops the run.
 duplicates="$(jq -rs 'group_by([.date, .page_path]) | map(select(length > 1) | .[0] | "\(.date) \(.page_path)") | .[]' "$wh_work/pages.json")"
 [ -z "$duplicates" ] || {
     echo "GA4 returned more than one row for these days and page paths:" >&2

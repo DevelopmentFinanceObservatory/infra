@@ -1,12 +1,8 @@
-// Upsert the Terraform plan comment for one stack on the pull request, and
-// write the full init, validate and plan output to the job summary. Called
-// from the "Comment plan on PR" step of .github/workflows/plan.yml and
-// .github/workflows/plan-prod.yml through actions/github-script, which
-// passes github, context and core. The step's env carries STACK, each
-// step's outcome, and PRINCIPALS_FILE, the principal addresses
-// that redact-principals.js strips from the output before anything is posted.
-// plan-prod.yml runs on workflow_dispatch, whose context names no pull
-// request, so its step also passes PR_NUMBER and HEAD_SHA.
+// Posts one stack's plan to its pull request, and the full output to the job
+// summary. PRINCIPALS_FILE lists the principal addresses that
+// redact-principals.js strips from both. plan-prod.yml runs on
+// workflow_dispatch, whose context names no pull request, so it also passes
+// PR_NUMBER and HEAD_SHA.
 const redactor = require("./redact-principals.js");
 const tfOutput = require("./tf-output.js");
 
@@ -22,13 +18,9 @@ module.exports = async ({ github, context, core }) => {
     return "fail";
   };
 
-  // Longest run of backticks in `s`, plus one — so a fence built
-  // from this can never be closed early by a shorter run already
-  // inside the content.
+  // One backtick more than the longest run in `s`, so the content cannot close the fence.
   const fenceFor = (s) => "`".repeat(Math.max(3, ((s.match(/`+/g) || []).reduce((m, r) => Math.max(m, r.length), 0)) + 1));
 
-  // Guard every steps.<id>.outputs.* access for undefined: a step
-  // is skipped (and its outputs unset) when an earlier one fails.
   const initOutcome = process.env.INIT_OUTCOME || "skipped";
   const validateOutcome = process.env.VALIDATE_OUTCOME || "skipped";
   const planOutcome = process.env.PLAN_OUTCOME || "skipped";
@@ -36,8 +28,7 @@ module.exports = async ({ github, context, core }) => {
   // Only the website stack runs the secret pin check; elsewhere it is unset.
   const pinsOutcome = process.env.PINS_OUTCOME || "skipped";
   const liveOutcome = process.env.LIVE_OUTCOME || "skipped";
-  // Redacted here, at the read, so neither the summary nor the comment can
-  // see an address.
+  // Redacted at the read, so neither the summary nor the comment can see an address.
   const redact = redactor(process.env.PRINCIPALS_FILE);
   const initStdout = redact(tfOutput("init").stdout);
   const initStderr = redact(tfOutput("init").stderr);
@@ -50,9 +41,7 @@ module.exports = async ({ github, context, core }) => {
   const validateText = [validateStdout, validateStderr].filter(Boolean).join("\n").trim();
   const planText = [planStdout, planStderr].filter(Boolean).join("\n").trim();
 
-  // The full, untruncated init/validate/plan output always goes to
-  // the step summary, so it's never lost even when the comment
-  // below gets truncated.
+  // The summary gets the full output, since the comment can be truncated.
   let summaryMd = `## Terraform plan: ${stack}\n\n`;
   summaryMd += `- init: ${icon(initOutcome)}\n`;
   summaryMd += `- validate: ${icon(validateOutcome)}\n`;
@@ -71,13 +60,10 @@ module.exports = async ({ github, context, core }) => {
   }
   await core.summary.addRaw(summaryMd).write();
 
-  // Headline verdict line: always visible, never inside the
-  // collapsed plan section below.
   const guardBlocked = guardOutcome !== "success" && guardOutcome !== "skipped";
   const pinsBlocked = pinsOutcome !== "success" && pinsOutcome !== "skipped";
   const liveBlocked = liveOutcome !== "success" && liveOutcome !== "skipped";
-  // Every check runs on a successful plan, so a plan can fail several, and the
-  // verdict names each.
+  // A successful plan can fail several checks, and the verdict names each.
   const blocks = [];
   if (guardBlocked) {
     blocks.push("**Blocked by the destroy guard.** This plan would destroy or replace protected resources. Add the `allow-destroy` label to override, or change the plan so it doesn't.");
@@ -115,15 +101,10 @@ module.exports = async ({ github, context, core }) => {
     `| ${icon(initOutcome)} | ${icon(validateOutcome)} | ${icon(planOutcome)} |`;
   const footer = `<sub>Stack \`${stack}\` · \`${shortSha}\` · @${context.actor} · [run](${runUrl})</sub>`;
 
-  // Prefer plan's own output; fall back to validate's, then
-  // init's, when a later step never ran.
   const detailText = planText || validateText || initText;
   const sectionKind = !detailText ? "none" : (planOutcome === "success" && blocks.length === 0) ? "collapsed" : "expanded";
 
-  // Compute the fence once, from the full (pre-truncation) detail
-  // text, and reuse it everywhere: truncation only removes
-  // content, so it can never lengthen a backtick run and
-  // invalidate this fence.
+  // Computed before truncation, which only removes content and so cannot lengthen a backtick run.
   const fence = fenceFor(detailText || "");
 
   function buildSection(content, truncationNotice) {
@@ -135,7 +116,6 @@ module.exports = async ({ github, context, core }) => {
     if (sectionKind === "collapsed") {
       return `<details>\n<summary>Show plan</summary>\n\n${fenced}${notice}\n\n</details>`;
     }
-    // Expanded, not collapsed, so a failure is impossible to miss.
     return `**Output:**\n\n${fenced}${notice}`;
   }
 
@@ -145,9 +125,7 @@ module.exports = async ({ github, context, core }) => {
 
   let body = buildBody(detailText, null);
 
-  // GitHub caps comment bodies at 65,536 chars; truncate the tail
-  // of the plan/validate/init text (before wrapping it) once
-  // we'd exceed ~65,000.
+  // GitHub caps comment bodies at 65,536 characters.
   const LIMIT = 65000;
   if (body.length > LIMIT) {
     const notice = `_… truncated — full plan in the [job summary](${runUrl})._`;

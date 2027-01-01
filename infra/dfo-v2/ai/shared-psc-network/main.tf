@@ -1,9 +1,6 @@
-# Reads the API root's PSC network and subnet (../../apis, module.psc_network)
-# and exposes them under the two outputs of modules/consumer-psc-network, so
-# the stack files that name module.psc_network (main.tf for the service,
-# harness_maintenance_jobs.tf for the Jobs) egress onto that subnet. It
-# creates nothing. Both reads fail the plan when the API root has not built
-# the network or has renamed it.
+# Exposes the API root's PSC network and subnet under the two outputs of
+# modules/consumer-psc-network, which the stack files read. Both reads fail the
+# plan when the API root has not built the network or has renamed it.
 
 variable "project_id" {
   description = "Project that holds the API root's network."
@@ -20,9 +17,8 @@ variable "network_name" {
   type        = string
 }
 
-# The network has its own read because the subnet's `network` attribute is a
-# URL, and Cloud Run takes the `projects/...` ids that modules/consumer-psc-network
-# outputs.
+# The subnet's `network` attribute is a URL, and Cloud Run takes the
+# `projects/...` id, so the network has its own read.
 data "google_compute_network" "this" {
   project = var.project_id
   name    = var.network_name

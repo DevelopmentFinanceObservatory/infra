@@ -1,48 +1,27 @@
-# Terraform init/validate/plan/apply for one stack, plus its PR comment.
-# Called by apply.yml, which is the only caller and owns the ordering: it
-# invokes this for `foundation`, then in a matrix over the changed producer
-# stacks, then in a matrix over every other changed stack. Each tier starts
-# after the one before it finishes (see "Tiered ordering" in apply.yml).
-# Factored out so that ordering doesn't require duplicating this body per
-# call site.
+# Applies one stack and posts the result on its PR. apply.yml is the only
+# caller and decides the order of the stacks.
 #
-# Principal addresses
-# -------------------
-# Stacks read group and person addresses from hand-made
-# `<namespace>-<stack>-principals` secrets, and Terraform prints them in IAM
-# member ids (`<resource>/<role>/<member>`) whatever their sensitivity.
-# `Mask principal addresses` runs scripts/mask-principals.sh before any
-# terraform step: it masks every address in the rest of the job's log and
-# lists them in $RUNNER_TEMP. Masks cover logs only, so the comment step's
-# .github/scripts/apply-comment.js strips each listed address before it
-# writes the step summary or the PR comment, and refuses to post
-# output when the list is missing. The applier reads the secrets through its
-# project-wide roles/secretmanager.admin. This file and the scripts run from
-# the pushed commit.
+# Principal addresses: Terraform prints the group and person addresses of the
+# hand-made `<namespace>-<stack>-principals` secrets in IAM member ids,
+# whatever their sensitivity. scripts/mask-principals.sh masks them in logs
+# only, so apply-comment.js strips them from the step summary and the PR
+# comment, and refuses to post output when the list is missing. The applier
+# reads the secrets through its project-wide roles/secretmanager.admin.
 #
-# Timeouts and the state lock
-# ---------------------------
-# Each apply job stops after 45 minutes and the edge-logs plan job after 20.
-# The timer starts when the job starts, so the `production` approval and the
-# concurrency queue do not count. A job stopped mid-plan or mid-apply can
-# leave the GCS state lock held, and the next run's `-lock-timeout=300s`
-# then fails with the lock id in its error. An identity with write access
+# Timeouts and the state lock: a job's timer starts when the job starts, so
+# the `production` approval and the concurrency queue do not count. A job
+# stopped mid-plan or mid-apply can leave the GCS state lock held, and the
+# next run fails with the lock id in its error. An identity with write access
 # to the state bucket clears it with `terraform force-unlock <id>` in the
 # stack's directory.
 #
-# Reviewed stacks
-# ---------------
-# Every stack but edge-logs runs in the one `apply` job: plan, destroy guard,
-# apply. Its plan was shown on the pull request by plan-prod.yml, so the
-# `production` approval comes after a plan the reviewers have read.
-# edge-logs gets no pull-request plan (plan-prod.yml, "Apply-only stacks"),
-# so it runs in two jobs, each approved on its own. `edge-logs-plan` plans
-# and runs the destroy guard; its log is the plan to read before approving
-# the next job. `edge-logs-apply` plans again and applies only when its plan's
-# changes hash to the same value as the reviewed one, so what the second
-# approval admits is the plan the first job printed. The plan file is never
-# uploaded, since this repository is public and a plan file holds every
-# attribute in plain text.
+# Reviewed stacks: plan-prod.yml shows a stack's plan on the pull request, so
+# one `production` approval covers its apply. edge-logs gets no such plan
+# (plan-prod.yml, "Apply-only stacks"), so it runs in two jobs, each approved
+# on its own. Read the log of `edge-logs-plan` before approving
+# `edge-logs-apply`, which applies only when its plan's changes hash to the
+# reviewed value. The plan file is never uploaded, since this repository is
+# public and a plan file has every attribute in plain text.
 name: Terraform apply (stack)
 
 on:
@@ -68,14 +47,13 @@ jobs:
     if: inputs.stack != 'edge-logs'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # dfo-dev applies run in the `dev` GitHub environment, limited to dev, and
-    # dfo-prod applies in `production`, limited to main. Each holds its own
-    # applier's WIF values. Any other input yields no environment, and a job
-    # with none finds no WIF values and fails at authentication.
+    # `dev` admits only the dev branch and `production` only main, and each has
+    # its own applier's WIF values. Any other input yields no environment, so
+    # the job finds no WIF values and fails at authentication.
     environment: ${{ inputs.environment == 'dfo-prod' && 'production' || inputs.environment == 'dfo-dev' && 'dev' || '' }}
     concurrency:
-      # Same group name plan.yml's per-stack job uses, so a plan and an apply
-      # for the same stack can never run concurrently and race on state.
+      # plan.yml's per-stack job uses the same group, so a plan and an apply of
+      # one stack cannot race on state.
       group: terraform-${{ inputs.environment }}-${{ inputs.stack }}
       cancel-in-progress: false
     defaults:
@@ -119,12 +97,10 @@ jobs:
         id: validate
         run: '"$GITHUB_WORKSPACE/scripts/tf-capture.sh" validate terraform validate -no-color'
 
-      # The Cloudflare provider reads CLOUDFLARE_API_TOKEN itself. In this
-      # job only the edge stack uses it. Every other stack gets an empty
-      # value, so the token (an environment secret that `secrets: inherit`
-      # exposes to this whole job) does not reach their Terraform. Actions
-      # masks it in logs. In `production` it is the token with Logs Write,
-      # which the edge stack's cache rule precondition needs.
+      # Only the edge stack gets the token. `secrets: inherit` exposes it to
+      # this whole job, and the empty value keeps it from every other stack's
+      # Terraform. In `production` it has Logs Write, which the edge stack's
+      # cache rule precondition needs.
       - name: terraform plan
         id: plan
         env:
@@ -169,10 +145,10 @@ jobs:
             exit "$code"
           fi
 
-      # A pinned secret version disabled or destroyed after the pull request
-      # planned would stop the revision this apply creates. See plan.yml's
-      # "Pinned secret versions". The applier's roles/secretmanager.admin
-      # holds secretmanager.versions.get.
+      # A version disabled or destroyed after the pull request planned would
+      # stop the revision this apply creates (plan.yml, "Pinned secret
+      # versions"). The applier's roles/secretmanager.admin includes
+      # secretmanager.versions.get.
       - name: Check pinned secret versions
         id: pins
         if: steps.plan.outcome == 'success' && inputs.stack == 'website'
@@ -180,14 +156,13 @@ jobs:
           PROJECT: ${{ steps.auth.outputs.project_id }}
         run: '"$GITHUB_WORKSPACE/scripts/check-secret-pins.sh" tfplan "$PROJECT" API_KEY_TAG_SECRETS ADMIN_EMAILS'
 
-      # See plan.yml's "Settings the running image reads".
+      # See plan.yml, "Settings the running image reads".
       - name: Check settings the running image reads
         id: live
         if: steps.plan.outcome == 'success'
         run: '"$GITHUB_WORKSPACE/scripts/check-live-settings.sh" tfplan'
 
-      # Apply the exact plan the guard inspected (not a fresh re-plan), so what
-      # ran through the destroy check is what gets applied.
+      # The plan the guard inspected, so what it cleared is what gets applied.
       - name: terraform apply
         id: apply
         env:
@@ -260,7 +235,6 @@ jobs:
       - name: terraform validate
         run: terraform validate -no-color
 
-      # This log is the plan the second approval admits.
       - name: terraform plan
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -300,7 +274,6 @@ jobs:
         id: digest
         run: echo "sha256=$("$GITHUB_WORKSPACE/scripts/plan-changes-sha256.sh" tfplan)" >> "$GITHUB_OUTPUT"
 
-  # edge-logs, second approval: apply only the reviewed changes.
   edge-logs-apply:
     name: apply
     needs: edge-logs-plan
@@ -352,9 +325,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: '"$GITHUB_WORKSPACE/scripts/tf-capture.sh" plan terraform plan -input=false -lock-timeout=300s -no-color -out=tfplan'
 
-      # A change since the reviewed plan, in the code, the state or the live
-      # resources, gives a different hash. The job then stops, and a rerun of
-      # the workflow plans again for review.
+      # A change in the code, the state or the live resources since the reviewed
+      # plan gives a different hash.
       - name: Match the reviewed plan
         id: guard
         env:

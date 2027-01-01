@@ -170,8 +170,7 @@ variable "v2_settings" {
 }
 
 locals {
-  # What every apis container that runs the application image carries: the
-  # whole map and the principal group.
+  # For every container that runs the application image.
   v2_container_env = merge(var.v2_settings, local.datasets_principal_env)
 
   v2_on = { for name in local.v2_flag_settings : name => var.v2_settings[name] == "true" }

@@ -1,26 +1,26 @@
 # ai (prod)
 
-Prod's copy of the ai stack: the `dfo-prod-ai` Cloud Run service, its definition and materialisation buckets, its session database on the shared Cloud SQL instance, and the studio and MCP API token secrets. The `.tf` files are symlinks to `infra/stacks/ai`; `infra/dfo-dev/ai/README.md` describes what they build. This directory holds prod's backend, tfvars, and lock file.
+Prod's copy of the ai stack. The `.tf` files are symlinks to `infra/stacks/ai`; `infra/dfo-dev/ai/README.md` describes what they build. This directory has prod's backend, tfvars and lock file.
 
 ## Apply order
 
-Ai applies after `foundation`, `platform`, `dcp`, and `apis`, and before `website`, which reads this stack's token secrets. The service mounts the `apis` stack's `dfo-prod-datasets-first-party-principal`, `dfo-prod-live-refresh-principal`, and `dfo-prod-caller-principal` secrets, so `apis` must have created them, and grants its runtime account `roles/run.invoker` on `dfo-prod-apis`, so that service must exist. The commented lines in `env.auto.tfvars` take values from those stacks' outputs.
+Ai applies after `foundation`, `platform`, `dcp`, and `apis`, and before `website`, which reads this stack's token secrets. The service mounts the `apis` stack's `dfo-prod-datasets-first-party-principal`, `dfo-prod-live-refresh-principal`, and `dfo-prod-caller-principal` secrets, and grants its runtime account `roles/run.invoker` on `dfo-prod-apis`, so both must exist.
 
 ## Made by hand first
 
 Four secrets, each with at least one version:
 
-- `dfo-prod-ai-gemini-api-key`, the service's own Gemini API key, from `gen-lang-client-0530528735`, the AI Studio project on the DFO billing account that holds every prod Gemini key. The keys share that project's rate limits. `data.google_secret_manager_secret.gemini` fails plan until it exists.
+- `dfo-prod-ai-gemini-api-key`, the service's Gemini API key, from `gen-lang-client-0530528735`, the AI Studio project that has every prod Gemini key. The keys share that project's rate limits. Plan fails until the secret exists.
 - `dfo-prod-langfuse-public-key` and `dfo-prod-langfuse-secret-key`, a Langfuse Cloud EU key pair.
-- `dfo-prod-ai-principals`, the studio and MCP token readers, which "Writing the secret" in `infra/modules/principals-secret/README.md` describes creating with `scripts/bootstrap-principals.sh prod-fin-observatory dfo-prod-ai-principals FILE`. Change its members with `scripts/bootstrap-principals.sh edit prod-fin-observatory dfo-prod-ai-principals`. Then dispatch the apply with `--ref main` and `stack=ai`. Both objects are empty until someone needs a token. Plan fails while the secret does not exist.
+- `dfo-prod-ai-principals`, the studio and MCP token readers. Create it with `scripts/bootstrap-principals.sh prod-fin-observatory dfo-prod-ai-principals FILE`, as "Writing the secret" in `infra/modules/principals-secret/README.md` describes, and change its members with `scripts/bootstrap-principals.sh edit prod-fin-observatory dfo-prod-ai-principals`. Then dispatch the apply with `--ref main` and `stack=ai`. Both objects are empty until someone needs a token. Plan fails while the secret does not exist.
 
 ## Langfuse export
 
-`env.auto.tfvars` sets `langfuse_export_enabled = true`, so prod builds the `dfo-prod-langfuse-export` Job, its hourly trigger and the `langfuse_export` dataset (`infra/dfo-dev/ai/README.md`, "Langfuse export"). `scripts/handoff.sh dfo-prod ai` writes the Job name to dfo-ai's `production` GitHub Environment as `JOB_LANGFUSE_EXPORT`, from this stack's `langfuse_export_job_name` output. Run it after the apply that creates the Job. Until the variable is set, dfo-ai's deploy skips the Job's image update and the Job keeps its bootstrap image, and a bootstrap image older than the export module fails every hourly run.
+Prod builds the `dfo-prod-langfuse-export` Job, its hourly trigger and the `langfuse_export` dataset (`infra/dfo-dev/ai/README.md`, "Langfuse export"). `scripts/handoff.sh dfo-prod ai` writes the Job name to dfo-ai's `production` GitHub Environment as `JOB_LANGFUSE_EXPORT`. Run it after the apply that creates the Job. Until the variable is set, dfo-ai's deploy leaves the Job on its bootstrap image, and an image older than the export module fails every hourly run.
 
 ## Studio tool transport
 
-`env.auto.tfvars` sets `studio_tool_transport = "in_process"`, so Studio's planner, compiler and approved-plan execution call data-mcp and analysis-mcp inside the harness process (`infra/dfo-dev/ai/README.md`, "Studio tool transport"). From dfo-ai#349 on, the harness always runs in process and ignores the setting, so it matters only while an older image serves.
+`env.auto.tfvars` sets `studio_tool_transport = "in_process"`. From dfo-ai#349 on, the harness always runs in process and ignores the setting, so it matters only while an older image serves (`infra/dfo-dev/ai/README.md`, "Studio tool transport").
 
 ## Harness maintenance jobs
 

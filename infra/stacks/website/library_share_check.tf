@@ -1,33 +1,17 @@
-# The Library share check: a Cloud Run Job running dfo-website's
-# `node dist/check-library-shares.cjs` once a day. It lists the published rows
-# of `library_artifact` and reads each one's share, slot cards and slot rows
-# from dfo-apis as the Library page reads them. Each failed read logs one line
-# with `event` set to `library_share_check_failed`, and the run exits 1 when
-# any artifact fails or the run cannot run at all.
-#
-# It runs as the website runtime identity, because it reads `library_artifact`
-# with the grants the service holds, and it calls dfo-apis with an ID token
-# minted as that identity, which website_apis_invoker (main.tf) already
-# grants. It exists in every tier: Library admins publish while
-# var.library_enabled is false, and dfo-dev's alert proves the check before
-# prod's Library opens.
+# It runs as the website runtime identity, which has the grants on
+# `library_artifact` and, through website_apis_invoker (main.tf), on dfo-apis.
+# It exists in every tier: Library admins publish while var.library_enabled is
+# false, and dfo-dev's alert proves the check before prod's Library opens.
 
 locals {
   library_share_check_name = "${local.website_name}-library-share-check"
 }
 
-# Bootstrap only, for the reason website_migrate_bootstrap_image records.
-# gcr.io/cloudrun/hello has no node binary, so a Job the deploy pipeline has
-# not yet moved fails on the command and exits non-zero.
 variable "website_library_share_check_bootstrap_image" {
   description = "Image the Library share check Job is created with. The deploy pipeline replaces it per release. This value only has to be an image that cannot run the command, so an unmoved Job fails on the command and exits non-zero."
   type        = string
   default     = "gcr.io/cloudrun/hello"
 }
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Job
-# ─────────────────────────────────────────────────────────────────────────────
 
 resource "google_cloud_run_v2_job" "website_library_share_check" {
   name     = local.library_share_check_name
@@ -40,11 +24,10 @@ resource "google_cloud_run_v2_job" "website_library_share_check" {
     template {
       service_account = module.website_service.runtime_service_account_email
 
-      # The check rereads a transiently failing artifact once, after 30
-      # seconds, inside the run. A retry would repeat every read and log every
-      # lasting failure a second time. Each dfo-apis read can take 35
-      # seconds, four run at a time, and a transient failure is read again,
-      # so 3600 seconds leaves room for a Library of a few hundred slots.
+      # The check rereads a transiently failing artifact once inside the run. A
+      # retry would repeat every read and log every lasting failure a second
+      # time. Each dfo-apis read can take 35 seconds and four run at a time, so
+      # 3600 seconds leaves room for a Library of a few hundred slots.
       max_retries = 0
       timeout     = "3600s"
 
@@ -61,7 +44,6 @@ resource "google_cloud_run_v2_job" "website_library_share_check" {
           }
         }
 
-        # The service's connection settings (main.tf), as its runtime user.
         env {
           name  = "WEBSITE_DB_HOST"
           value = var.platform_dns_name
@@ -82,7 +64,6 @@ resource "google_cloud_run_v2_job" "website_library_share_check" {
           value = var.platform_postgres_connection_name
         }
 
-        # The apis service the website's proxies call. See var.search_api_base.
         env {
           name  = "SEARCH_API_BASE"
           value = var.search_api_base
@@ -110,8 +91,6 @@ resource "google_cloud_run_v2_job" "website_library_share_check" {
         }
       }
 
-      # The service's private path to Postgres. dfo-apis is reached over its
-      # public run.app URL on the default route.
       vpc_access {
         network_interfaces {
           network    = module.psc_network.network_id
@@ -137,9 +116,8 @@ resource "google_cloud_run_v2_job" "website_library_share_check" {
   ]
 }
 
-# The deploy workflow's `gcloud run jobs update --image`, and a manual
-# `gcloud run jobs execute`. The actAs grant on the runtime identity comes
-# from module.website_service's deployer_members.
+# The actAs grant on the runtime identity comes from module.website_service's
+# deployer_members.
 resource "google_cloud_run_v2_job_iam_member" "website_library_share_check_deployer_run_developer" {
   project  = google_cloud_run_v2_job.website_library_share_check.project
   location = google_cloud_run_v2_job.website_library_share_check.location

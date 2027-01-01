@@ -1,9 +1,6 @@
-# The Data Commons service drops its allUsers invoker grant, so every identity
-# in this stack that calls it needs `roles/run.invoker` on it. The grants sit
-# here, beside the identities, as graph_generation_access.tf does for
-# `roles/run.viewer`. They name the DC service through
-# `var.datacommons_service_name` and each account by reference. The dev eval
-# reader's grant sits in `dfo-dev/apis/eval_reader.tf`, beside the account.
+# The Data Commons service has no allUsers grant, so every identity in this
+# stack that calls it needs `roles/run.invoker`. The grant of the dev eval
+# reader is in `dfo-dev/apis/eval_reader.tf`.
 resource "google_cloud_run_v2_service_iam_member" "dc_invoker_apis" {
   project  = local.datacommons_project_id
   location = var.region

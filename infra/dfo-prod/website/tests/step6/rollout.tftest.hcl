@@ -25,9 +25,7 @@ override_resource {
   }
 }
 
-# Every switch off and nothing announced, so each run tests the stack from the
-# off state whatever env.auto.tfvars holds. A run that needs another value
-# sets it.
+# The off state, whatever env.auto.tfvars sets.
 variables {
   website_v2                = {}
   token_signing_key_version = null

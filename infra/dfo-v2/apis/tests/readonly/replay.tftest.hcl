@@ -30,7 +30,7 @@ variables {
   platform_dns_name                   = "test.northamerica-northeast1.sql.goog"
 }
 
-# Make the IAM principals visible in the mocked plans.
+# Known at plan time, so the mocked plans show the IAM principals.
 override_resource {
   target          = module.apis_service.google_service_account.runtime
   override_during = plan

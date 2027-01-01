@@ -1,52 +1,32 @@
 #!/usr/bin/env bash
-# Converge the GitHub settings of every DevelopmentFinanceObservatory repo
-# that scripts/deploy-targets.sh lists. Dry run by default: every read runs
-# and every write is printed. --apply makes the writes, then reads each
-# setting back and fails on any that did not take.
+# Converges the GitHub settings of every repo that scripts/deploy-targets.sh
+# lists. --apply makes the writes, then reads each setting back and fails on any
+# that did not take. Every repo, and the `dev` branch of each repo defaulting to
+# `dev`, must exist before --apply writes anything.
 #
-# Per repo, in this order across all repos:
-#   1. The `release` team holds write, since a PR approval counts only from
-#      someone with write, and environment reviewers need read.
-#   2. The `main` ruleset targets refs/heads/main by name, so step 6 moving
-#      a default branch to `dev` leaves it on `main`.
-#      It needs one approval, dismisses approvals on a new push, needs the
-#      last push approved by someone else, allows merge commits only, and
-#      lets MAIN_BYPASS_USER bypass it through a pull request. infra's also
-#      requires `terraform fmt check`, `Checks passed` and `Prod changed
-#      stacks planned`, strict, so a release PR merges only while its head holds main's
-#      current commit, the main plan-prod.yml planned it against.
-#   3. The `dev` ruleset, from dev_ruleset below. infra's needs no approval
-#      and requires `Changed stacks planned`, `terraform fmt check`,
-#      `Checks passed` and `Prod pin placeholder unchanged`, so dcp's dev pin
-#      PRs auto-merge once planned and checked. dcp's needs a pull request, no approval, and its
-#      `checks / prototypes` check, and allows merge commits only.
-#      dev_ruleset sets the other repos' rules.
-#   4. Every environment in REPO_ENVIRONMENTS, with exactly its branch
-#      policy and reviewers (scripts/github-environment.sh,
-#      converge_environment).
-#   5. The `sync`, `sync-guard`, `staging` and `docsync` environments are
-#      deleted where present. sync and sync-guard held the dfo-release and
-#      dfo-reader keys and admitted `main` with no reviewers. docsync held the
-#      dfo-docsync App key.
-#   6. The default branch, from default_branch in scripts/deploy-targets.sh.
-#      A repo whose default would be `dev` must have a `dev` branch first.
-#      infra also allows auto-merge, which dcp's dev pin PRs arm.
-#   7. infra's repo-level WIF_PROVIDER, WIF_PLAN_SA and WIF_APPLY_SA are
-#      deleted once every infra environment holds its own (scripts/handoff.sh
-#      <env> infra writes them). Until then they stay and the run says so,
-#      because a job reading them would lose its credentials.
+# The order, across all repos:
+#   1. Write for the `release` team, since a PR approval counts only from
+#      someone with write.
+#   2. The `main` rulesets, which target refs/heads/main by name, so step 6
+#      moving a default branch to `dev` leaves them on `main`. infra's
+#      checks are strict, so a release PR merges only while its head has
+#      main's current commit, the main plan-prod.yml planned it against.
+#   3. The `dev` rulesets. infra's needs no approval, so dcp's dev pin PRs
+#      auto-merge once planned and checked.
+#   4. Every environment in REPO_ENVIRONMENTS.
+#   5. Deletion of the retired environments, where present.
+#   6. The default branches. infra also allows auto-merge, which dcp's dev
+#      pin PRs arm.
+#   7. Deletion of infra's repo-level WIF values, once every infra
+#      environment has its own (scripts/handoff.sh <env> infra writes them).
+#      Until then a job reading them would lose its credentials.
 #
-# Every repo, and the `dev` branch of each repo defaulting to `dev`, must
-# exist before --apply writes anything. A dry run reports what is missing
-# and skips a missing repo.
-#
-# Required checks are pinned to GitHub Actions (app id 15368). That stops a
-# commit status or a check run of the same name from any other App. It does
-# not stop a workflow the PR's own head adds from posting a check run of the
-# same name, since that run also comes from GitHub Actions. On infra `main`,
-# the boundary is the `production` environment's `release` approval before
-# any apply. A reviewer approves only after the PR's `Terraform Plan (prod)`
-# run succeeded for the merged head.
+# Required checks are pinned to GitHub Actions (app id 15368), which stops a
+# check of the same name from any other App. It does not stop a workflow the
+# PR's own head adds from posting one. On infra `main`, the boundary is the
+# `production` environment's `release` approval before any apply. A reviewer
+# approves only after the PR's `Terraform Plan (prod)` run succeeded for the
+# merged head.
 #
 # Usage: scripts/setup-github-repos.sh [--apply]
 #   scripts/setup-github-repos.sh            # dry run
@@ -100,11 +80,8 @@ ACTIONS_APP_ID=15368
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# ruleset <name> <ref> <bypass> <pull_request> <checks> <strict> prints a
-# branch ruleset. <bypass> is a JSON array of bypass actors, <pull_request>
-# the pull_request rule's parameters or null for no such rule, and <checks>
-# a JSON array of required check names, empty for no such rule. Every
-# ruleset blocks deletion and force pushes.
+# ruleset <name> <ref> <bypass> <pull_request> <checks> <strict>. A null
+# <pull_request> or an empty <checks> leaves that rule out.
 ruleset() {
     jq -n --arg name "$1" --arg ref "$2" --argjson bypass "$3" --argjson pr "$4" \
         --argjson checks "$5" --argjson strict "$6" --argjson app "$ACTIONS_APP_ID" '{
@@ -127,7 +104,6 @@ ruleset() {
 }
 
 # pr <approvals> <dismiss-stale> <last-push> <thread-resolution> <methods>
-# prints pull_request rule parameters; <methods> is a JSON array.
 pr() {
     jq -n --argjson n "$1" --argjson d "$2" --argjson l "$3" --argjson t "$4" --argjson m "$5" '{
         required_approving_review_count: $n,
@@ -141,7 +117,6 @@ pr() {
 ALL_METHODS='["merge","squash","rebase"]'
 ADMIN_BYPASS='[{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"always"}]'
 
-# main_ruleset <name> prints the repo's `main` ruleset.
 main_ruleset() {
     local checks='[]' strict=false
     if [ "$1" = infra ]; then
@@ -153,15 +128,10 @@ main_ruleset() {
         "$(pr 1 true true false '["merge"]')" "$checks" "$strict"
 }
 
-# dev_ruleset <name> prints the repo's `dev` ruleset, or nothing for a repo
-# with no `dev` branch. apis, ai, website and pipelines require pull requests
-# and their CI checks, with an admin bypass. dcp
-# needs a pull request with no approval and `checks / prototypes`, the one
-# job of checks.yml that ci.yml runs on pull requests into dev. dcp allows
-# merge commits only: its upstream syncs keep history shared with
-# datacommonsorg/website through the merge's second parent, which a squash
-# or rebase drops. ontology, docs, spec-kit and skills get only the
-# deletion and force-push blocks every ruleset carries.
+# `checks / prototypes` is the one job of checks.yml that dcp's ci.yml runs on
+# pull requests into dev. dcp allows merge commits only: its upstream syncs keep
+# history shared with datacommonsorg/website through the merge's second parent,
+# which a squash or rebase drops.
 dev_ruleset() {
     case "$1" in
     infra)
@@ -193,9 +163,8 @@ dev_ruleset() {
     esac
 }
 
-# The fields this script sets on a ruleset, as one comparable value, from a
-# ruleset body or a ruleset GET. GitHub fills in defaults the body leaves
-# out, so the two compare only through this.
+# GitHub fills in defaults a ruleset body leaves out, so a body and a GET
+# compare only through this.
 NORM='{
     name, target, enforcement,
     bypass: ((.bypass_actors // []) | map({actor_type, actor_id, bypass_mode: (.bypass_mode // "always")}) | sort_by(.actor_type, .actor_id)),
@@ -213,15 +182,11 @@ NORM='{
         else {type} end) | sort_by(.type))
 }'
 
-# ruleset_id <slug> <name> prints the id of the repo's own ruleset of that
-# name, or nothing.
 ruleset_id() {
     gh api "repos/$1/rulesets?includes_parents=false" \
         --jq ".[] | select(.name == \"$2\" and .source_type == \"Repository\") | .id"
 }
 
-# converge_ruleset <slug> <body-file>: creates or replaces the repo's
-# ruleset of the body's name, unless it already matches.
 converge_ruleset() {
     local slug="$1" file="$2" name id want have
     name="$(jq -r .name "$file")"
@@ -244,8 +209,6 @@ converge_ruleset() {
     fi
 }
 
-# check_ruleset <slug> <body-file>: PASS or FAIL on the ruleset as GitHub
-# holds it.
 check_ruleset() {
     local slug="$1" file="$2" name id
     name="$(jq -r .name "$file")"
@@ -261,8 +224,6 @@ check_ruleset() {
     echo "FAIL  $slug: '$name' ruleset differs from what this script sets."
     return 1
 }
-
-# ── Preflight ───────────────────────────────────
 
 bypass_user_id="$(gh api "users/$MAIN_BYPASS_USER" --jq .id)"
 release_team_id="$(gh api "orgs/$GITHUB_OWNER/teams/$RELEASE_TEAM" --jq .id)"
@@ -293,8 +254,6 @@ if [ "$covered" -eq 0 ]; then
     exit 1
 fi
 
-# ── 1. Release team write ─────────────────────
-
 for name in $repos; do
     slug="$(org_repo "$name")"
     push="$(gh api "orgs/$GITHUB_OWNER/teams/$RELEASE_TEAM/repos/$slug" \
@@ -307,8 +266,6 @@ for name in $repos; do
     fi
 done
 
-# ── 2 and 3. Rulesets, main first ─────────────
-
 for name in $repos; do
     main_ruleset "$name" >"$work/$name.main.json"
     converge_ruleset "$(org_repo "$name")" "$work/$name.main.json"
@@ -318,8 +275,6 @@ for name in $repos; do
     [ -s "$work/$name.dev.json" ] || continue
     converge_ruleset "$(org_repo "$name")" "$work/$name.dev.json"
 done
-
-# ── 4. Environments ───────────────────────────
 
 for name in $repos; do
     while read -r env branch reviewers; do
@@ -336,8 +291,6 @@ for name in $repos; do
     done <<<"$(repo_environments "$name")"
 done
 
-# ── 5. Retired environments ───────────────────
-
 for name in $repos; do
     slug="$(org_repo "$name")"
     present="$(gh api --paginate "repos/$slug/environments" --jq '.environments[].name')"
@@ -349,10 +302,6 @@ for name in $repos; do
     done
 done
 
-# ── 6. Default branches and auto-merge ────────
-
-# auto_merge <name> prints true if the repo must allow auto-merge, else
-# nothing.
 auto_merge() {
     case " $AUTO_MERGE_REPOS " in
     *" $1 "*) printf 'true' ;;
@@ -378,8 +327,6 @@ for name in $repos; do
     fi
 done
 
-# ── 7. infra's repo-level WIF values ──────────
-
 infra_slug="$(org_repo infra)"
 infra_wif_pending=""
 case " $repos " in
@@ -388,8 +335,6 @@ case " $repos " in
     if [ -z "$repo_wif" ]; then
         echo ">> $infra_slug holds no repo-level WIF value."
     else
-        # The planner environments need the infra-plan values, the
-        # appliers the infra-apply values.
         for dfo_env in dfo-dev dfo-prod; do
             while read -r _ env _ values_key; do
                 [ -z "$env" ] && continue
@@ -412,8 +357,6 @@ case " $repos " in
     fi
     ;;
 esac
-
-# ── Read back ─────────────────────────────────
 
 if [ "$apply" != true ]; then
     echo ""

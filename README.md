@@ -20,19 +20,20 @@ infra/
 │   ├── pipelines/
 │   ├── platform/
 │   └── website/
-└── dfo-prod/       # prod environment: the same stacks, plus the public edge, its logs, and telemetry
-    ├── edge/
-    ├── edge-logs/
-    └── telemetry/
+├── dfo-prod/       # prod environment: the same stacks, plus the public edge, its logs, and telemetry
+│   ├── edge/
+│   ├── edge-logs/
+│   └── telemetry/
+└── dfo-v2/         # the v2 test environment, in its own project, applied outside the workflows here
 scripts/            # helpers for CI, GitHub setup and the dcp stack
 justfile            # task runner recipes (run `just` to list them)
 ```
 
 A change to one stack appears only in that stack's plan. The stacks are:
 
-- [dcp](infra/dfo-dev/dcp): the Data Commons Platform. The upstream stack module (services, Spanner, Redis, ingestion) plus DFO additions in `dfo.tf`. The `dcp` repository's CI builds images and opens an auto-merged pull request that pins them here.
+- [dcp](infra/dfo-dev/dcp): the Data Commons Platform. The upstream stack module (services, Spanner, Redis, ingestion) plus DFO additions in the `dfo*.tf` files. The `dcp` repository's CI builds images and opens an auto-merged pull request that pins them here.
 - [edge](infra/dfo-prod/edge): prod only. The load balancer and certificate for developmentfinance.org, the Cloud Armor policy that admits only Cloudflare, and the Cloudflare zone's DNS and rules.
-- [edge-logs](infra/dfo-prod/edge-logs): prod only. The Cloudflare Logpush job that records every dataset read the edge handles, cache hits included. Every Logpush call needs Logs Write, so it plans and applies only with the `production` environment's Cloudflare token, and no pull-request plan runs it.
+- [edge-logs](infra/dfo-prod/edge-logs): prod only. The Cloudflare Logpush job that records every dataset read the edge handles, cache hits included. No pull-request plan runs it, since it needs the `production` environment's Cloudflare token.
 - [foundation](infra/dfo-dev/foundation): shared plumbing. Artifact Registry, Workload Identity Federation, and the deployer service accounts.
 - [ai](infra/dfo-dev/ai): the AI service (agent harness and MCP servers). The `ai` repository's CI deploys images onto it.
 - [apis](infra/dfo-dev/apis): the Search and Datasets APIs on one Cloud Run service, with the storage, database and private-network access the Datasets API needs. The `apis` repository's CI deploys images onto it.
@@ -41,11 +42,9 @@ A change to one stack appears only in that stack's plan. The stacks are:
 - [telemetry](infra/dfo-prod/telemetry): prod only. Cloud Run logs routed to a Log Analytics bucket, the datasets, accounts and scheduled Jobs of the analytics repository, and the BigQuery datasets the team dashboard reads (`dfo_reporting`, `searchconsole`).
 - [website](infra/dfo-dev/website): the DFO website's Cloud Run service, plus its private network path to the shared Postgres instance. The `website` repository's CI deploys images onto it.
 
-Each stack's README says what belongs in it.
-
 ## Getting started
 
-Planning and applying need access to ONE's Google Cloud projects (`dev-fin-observatory` and `prod-fin-observatory`), which only the ONE Data team holds. Without it you can read the code and run the checks that need no credentials. You need [just](https://github.com/casey/just), [Terraform](https://developer.hashicorp.com/terraform/install) 1.7 or later, and [uv](https://docs.astral.sh/uv/).
+Planning and applying need access to ONE's Google Cloud projects (`dev-fin-observatory` and `prod-fin-observatory`), which only the ONE Data team holds. Without it you can read the code and run the checks that need no credentials. You need [just](https://github.com/casey/just), [Terraform](https://developer.hashicorp.com/terraform/install) 1.11 or later, and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 just install                # install the pre-commit hooks

@@ -1,32 +1,22 @@
 // Counts one UTC day's website page views from Cloud Run request log entries,
 // by the rules the website applies to its own request log
-// (src/lib/proxy/requestLog.ts in DevelopmentFinanceObservatory/website), for
-// capture-website-page-history.sh.
+// (src/lib/proxy/requestLog.ts in DevelopmentFinanceObservatory/website).
 //
 // Usage: node website-page-history-classify.mjs <isbot_dir> <date>
 //
-// <isbot_dir> is an npm prefix holding isbot 5.2.2, installed from the
-// lockfile in scripts/website-page-history/ and the version the website
-// pins; any other version is refused, since the bot rule must be the
-// website's own. stdin holds one entry per line, as `gcloud logging read
-// --format='value(httpRequest.status,httpRequest.requestUrl,httpRequest.userAgent)'`
-// prints it: status, URL and user agent, separated by tabs. The user agent
-// comes last, so a tab inside it stays part of it.
+// <isbot_dir> is an npm prefix with isbot 5.2.2, the version the website pins.
+// Any other version is refused, since the bot rule must be the website's own.
+// stdin has one entry per line: status, URL and user agent, separated by tabs.
+// The user agent comes last, so a tab inside it stays part of it.
 //
-// An entry is a page view when its URL's host is developmentfinance.org or
-// www.developmentfinance.org, its status is 2xx, and its kind is page, so its
-// path is neither a static asset nor an API path and its query has no _rsc
-// parameter. Cloud Run's log has no request headers, so the _rsc parameter,
-// which Next.js adds to every RSC fetch and router prefetch, stands in for the
-// website's rsc and next-router-prefetch headers. Next.js sends it bare, with
-// no value, when its cache-busting hash is empty, so a bare _rsc counts too.
-// A page view is a bot page view when the user agent is empty or isbot flags
-// it. Every method counts, as in the website.
+// Cloud Run's log has no request headers, so the _rsc parameter, which Next.js
+// adds to every RSC fetch and router prefetch, stands in for the website's rsc
+// and next-router-prefetch headers. Next.js sends it bare when its
+// cache-busting hash is empty, so a bare _rsc counts too. Every method counts,
+// as in the website.
 //
-// Prints one JSON line, {"date", "page_views", "bot_page_views"}, on stdout,
-// and the entries read on stderr. A line without a whole-number status exits
-// 1, naming its line number but not its content, and so does a day with no
-// entries, which no public day has.
+// A line without a whole-number status is named by its number, never its
+// content.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -65,7 +55,6 @@ const { isbot } = createRequire(isbotPackage)("isbot");
 const isApiPath = (path) =>
   API_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 
-// True when the request is a page view on the public site.
 const isPublicPageView = (status, requestUrl) => {
   if (status < 200 || status > 299) return false;
   let url;

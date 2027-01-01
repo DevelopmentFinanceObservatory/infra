@@ -17,7 +17,7 @@ The root links every stack file except these six, and replaces a seventh:
 
 ## Order
 
-Apply ../foundation, ../platform, ../apis, ../deploy-identity and ../ai first. Pass the platform outputs `psc_service_attachment_uri` and `dns_name` as `TF_VAR_platform_psc_service_attachment_uri` and `TF_VAR_platform_dns_name`. The root builds its own network path to the database on `10.101.1.0/24`, because the stack builds it in main.tf beside the service. The operator who plans and applies needs permission to impersonate `dfo-infra-applier@v2-fin-observatory.iam.gserviceaccount.com` (`roles/iam.serviceAccountTokenCreator` on it), since sql_provider.tf runs the database provisioning scripts as that account.
+Apply ../foundation, ../platform, ../apis, ../deploy-identity and ../ai first. Pass the platform outputs `psc_service_attachment_uri` and `dns_name` as `TF_VAR_platform_psc_service_attachment_uri` and `TF_VAR_platform_dns_name`. The root builds its own network path to the database on `10.101.1.0/24`. The operator who plans and applies needs permission to impersonate `dfo-infra-applier@v2-fin-observatory.iam.gserviceaccount.com` (`roles/iam.serviceAccountTokenCreator` on it), since sql_provider.tf runs the database provisioning scripts as that account.
 
 ## Access
 
@@ -92,4 +92,4 @@ bash tests/v2.sh
 
 `tests/v2.sh` also fails unless `../apis/consumers.tfvars` lists the service's origin and turns on the API settings each website switch needs.
 
-The tests mock Google resources. `tests/v2.sh` checks the mocked plan: the service is private, has no warm instance, its subnet sits in the v2 block, the only Jobs are migrate and the Library share check, nothing from the left-out files is planned, every v2 switch above is on, the runtime account has one grant each on the signing key and the API, no planned value names a dev or production resource, and the deployer's one registry grant is writer on `dfo-website`. `scripts/terraform-tests.test.sh` runs it in CI after the root's `terraform test`.
+The tests mock Google resources. `tests/v2.sh` checks the mocked plan: among other things, that the service is private with no warm instance, that nothing from the left-out files is planned, and that no planned value names a dev or production resource. `scripts/terraform-tests.test.sh` runs it in CI after the root's `terraform test`.

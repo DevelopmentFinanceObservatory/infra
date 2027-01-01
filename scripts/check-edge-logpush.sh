@@ -1,22 +1,13 @@
 #!/usr/bin/env bash
-# Checks that the Cloudflare Logpush job in infra/stacks/edge-logs/cloudflare_logpush.tf
-# delivers dataset-read lines to its bucket. It reads with gcloud storage and
+# Checks that the Cloudflare Logpush job in
+# infra/stacks/edge-logs/cloudflare_logpush.tf delivered dataset-read lines to
+# its bucket in the last hour, each with CacheCacheStatus and ClientIP. The
+# method and paths counted are those of the job's filter. It also fails when a
+# day directory older than four days has anything but the ownership challenge
+# file, since the bucket's delete rule removes batches after three days. It
 # changes nothing.
 #
-#   1. Lists the batches under http_requests/<YYYYMMDD>/ for the UTC days the
-#      last hour spans, and reads those whose name ends in the last hour.
-#      Logpush names a batch <start>_<end>_<hash>.log.gz.
-#   2. Counts the lines whose EdgeStartTimestamp is in the last hour and whose
-#      method and path match the dataset Logpush filter, and prints them by
-#      CacheCacheStatus.
-#   3. Fails when there are none, or when any of them lacks CacheCacheStatus or
-#      ClientIP.
-#   4. Fails when a day directory older than four days still holds anything
-#      but the ownership challenge file, since the bucket's delete rule should
-#      have removed every batch after three days.
-#
-# Usage: check-edge-logpush.sh <bucket>
-#   bucket  the telemetry stack's edge_logs_bucket output, without gs://
+# <bucket> is the telemetry stack's edge_logs_bucket output, without gs://
 # CHECK_EDGE_LOGPUSH_NOW overrides the current time, in Unix seconds.
 # Exit: 0 when every check passes, 1 when one fails, 2 on a usage error.
 set -euo pipefail
@@ -41,7 +32,6 @@ since=$((now - 3600))
 day() { jq -rn --argjson t "$1" '$t | strftime("%Y%m%d")'; }
 root="gs://$bucket/http_requests"
 
-# ls_or_empty <url>: the objects gcloud lists, or nothing when it matches none.
 ls_or_empty() {
     local out
     if out="$(gcloud storage ls "$1" 2>&1)"; then
@@ -60,8 +50,8 @@ while read -r d; do
     listed="$listed$(ls_or_empty "$root/$d/*.log.gz")"$'\n'
 done <<<"$days"
 
-# Batches whose end time, the second field of the name, is in the last hour.
-# A name that does not parse is read too, so no batch is skipped.
+# Logpush names a batch <start>_<end>_<hash>.log.gz. A name that does not parse
+# is read too, so no batch is skipped.
 listed="$(grep -v '^$' <<<"$listed" || true)"
 recent=""
 [ -z "$listed" ] || recent="$(jq -Rr --argjson since "$since" '
@@ -74,8 +64,8 @@ echo "batches ending in the last hour: $batches"
 
 lines=""
 if [ "$batches" -gt 0 ]; then
-    # Logpush writes gzip with Content-Encoding: gzip, and GCS may decompress
-    # in transit, so gzip -f passes plain text through unchanged.
+    # Logpush writes gzip with Content-Encoding: gzip, and GCS may decompress in
+    # transit, so gzip -f passes plain text through.
     # shellcheck disable=SC2086 # one URL per word
     lines="$(gcloud storage cat $recent | gzip -dcf)"
 fi
@@ -110,8 +100,6 @@ if [ "$missing" -gt 0 ]; then
     failed=1
 fi
 
-# Day directories older than four days, by name, should hold only the
-# ownership challenge.
 cutoff="$(day $((now - 4 * 86400)))"
 dirs="$(ls_or_empty "$root/")"
 stale=""

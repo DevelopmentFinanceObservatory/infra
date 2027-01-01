@@ -1,5 +1,3 @@
-# Values for this environment that the shared stack code in
-# infra/stacks/foundation declares with no default.
 project_id      = "prod-fin-observatory"
 region          = "europe-west1"
 namespace       = "dfo-prod"
@@ -18,31 +16,25 @@ website_deployer_account_id    = "dfo-website-deployer"
 website_artifact_repository_id = "dfo-website"
 state_bucket                   = "tf-state-dfo-prod-prod-fin-observatory"
 
-# Hosts the Cloud Billing export for the billing account that pays for dev,
-# prod and the Gemini key projects.
+# The export of the billing account that pays for dev, prod and the Gemini key
+# projects.
 billing_export_dataset_id = "billing_export"
 
-# This stack reads its applier impersonators and ingestion operators from
-# dfo-prod-foundation-principals, the apis stack reads its invokers from
-# dfo-prod-apis-principals, the ai stack reads its token readers from
-# dfo-prod-ai-principals, the telemetry stack, prod only, reads its readers
-# and alert recipients from dfo-prod-telemetry-principals, and the pipelines
-# stack reads its runtime impersonators from dfo-prod-pipelines-principals.
+# Each stack reads the people it grants or notifies from its
+# dfo-prod-<stack>-principals secret.
 principals_secret_stacks = ["foundation", "apis", "ai", "telemetry", "pipelines"]
 
-# plan-prod.yml's plan job runs PR code in a run dispatched on main, whose ref
-# is refs/heads/main, the applier's ref. The planner binds to the `plan`
-# environment on main and the applier to `production` on main, so that job's
-# token matches only the planner, and a pull_request workflow a PR adds,
-# whose ref is refs/pull/<n>/merge, matches neither.
+# plan-prod.yml's plan job runs pull-request code in a run dispatched on main,
+# which has the applier's ref. The `plan` environment makes that job's token
+# match only the planner. A pull_request workflow that a pull request adds has
+# the ref refs/pull/<n>/merge and matches neither.
 planner_wif_ref         = "refs/heads/main"
 planner_wif_environment = "plan"
 applier_wif_ref         = "refs/heads/main"
 applier_wif_environment = "production"
 
-# The ingestion operators, a Google group whose members run Dagster ingestion
-# into prod, come from dfo-prod-foundation-principals. The four names below are
-# dcp's outputs of the same names.
+# dcp's outputs of the same names. The operators, a Google group, come from
+# dfo-prod-foundation-principals.
 ingestion_workflow_service_account_email = "dfo-prod-dc-ing-wf-sa@prod-fin-observatory.iam.gserviceaccount.com"
 ingestion_artifacts_bucket_name          = "dfo-prod-dc-artifacts-prod-fin-observatory"
 ingestion_spanner_instance_id            = "dfo-prod-dc-instance"

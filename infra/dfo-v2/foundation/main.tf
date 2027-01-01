@@ -37,9 +37,9 @@ resource "google_project_service" "required" {
   disable_on_destroy = false
 }
 
-# These names are inputs to the shared roots. No dev or production
-# identity inherits a binding. Only dfo-ai-deployer is assumable from CI, by
-# the ai repository's v2 deploy through ../deploy-identity.
+# Inputs to the shared roots. No dev or production identity inherits a binding.
+# Only dfo-ai-deployer is assumable from CI, by the ai repository's v2 deploy
+# through ../deploy-identity.
 resource "google_service_account" "support" {
   for_each     = toset(["dfo-infra-applier", "dfo-infra-planner", "dfo-ai-deployer"])
   account_id   = each.key
@@ -47,8 +47,8 @@ resource "google_service_account" "support" {
   depends_on   = [google_project_service.required]
 }
 
-# Only the SQL provider alias uses this account. The Data API authenticates
-# as the calling identity, which must also be a database user.
+# Only the SQL provider alias uses this account. The Data API authenticates as
+# the calling identity, which must also be a database user.
 resource "google_project_iam_member" "sql" {
   project = local.project
   member  = google_service_account.support["dfo-infra-applier"].member

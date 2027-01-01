@@ -13,10 +13,9 @@ variable "namespace" {
   type        = string
 }
 
-# Each Gemini caller reads its own key through its own secret. Prod's keys sit
-# in one AI Studio project, gen-lang-client-0530528735, and dev's in
-# dev-fin-observatory, so Monitoring's request counts by credential split
-# spend by caller. The billing export splits it only by project.
+# Each Gemini caller has its own key and secret, so that Monitoring's request
+# counts by credential split spend by caller. The billing export splits it only
+# by project.
 variable "gemini_api_key_secret_id" {
   description = "Secret Manager id of the Gemini API key the ai service mounts as GOOGLE_API_KEY, which serves the harness and its direct genai calls, such as dfo-prod-ai-gemini-api-key. The secret is created outside Terraform and must hold a version before apply."
   type        = string
@@ -33,11 +32,9 @@ variable "cloudsql_login_role_id" {
   type        = string
 }
 
-# The values below reach this stack as plain values in each environment's
-# env.auto.tfvars rather than through `terraform_remote_state`. A plain
-# value copied from the owning stack's output keeps this stack's plan from
-# ever depending on that stack having applied, the same rationale the `apis`
-# stack records for its own copies.
+# Copied from the owning stacks' outputs into env.auto.tfvars, not read through
+# `terraform_remote_state`, so that this stack's plan never depends on those
+# stacks having applied.
 
 variable "dfo_apis_url" {
   description = "Base URL of the apis stack's Cloud Run service, which serves both the Search and Datasets APIs behind /api/search and /api/datasets. Copied from the `apis` stack's `service_url` output. A bare host with no path suffix — data-mcp holds the two path prefixes and appends them itself."

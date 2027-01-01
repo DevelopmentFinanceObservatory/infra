@@ -1,21 +1,11 @@
 #!/usr/bin/env bash
-# Runs the repository's script tests: every scripts/*.test.sh, in parallel,
-# then `node --test` over .github/scripts/*.test.js. `just test` and the
-# `script-tests` job in .github/workflows/checks.yml both run this file, so a
-# local run and CI cover the same tests.
-#
-# Each shell test's output is held back and printed once it finishes, so
-# parallel runs do not interleave. In GitHub Actions each log sits in a
-# `::group::`, and a failing test is marked with `::error::`. The script prints
-# how many tests ran and how many failed, and exits 1 on any failure or when it
-# finds no tests. Each shell test gets ten minutes where `timeout` exists (it
-# does on ubuntu-latest), so a hung test fails by name with its log instead of
-# running into the job's timeout with nothing printed.
+# Runs every scripts/*.test.sh in parallel, then `node --test` over
+# .github/scripts/*.test.js. `just test` and the `script-tests` job in
+# .github/workflows/checks.yml both run this file.
 #
 # Needs bash, jq, node and npm (the capture test runs `npm ci` against the
-# registry). The tests stub gh, gcloud, curl and terraform. With a real
-# terraform on PATH, bootstrap-principals.test.sh also runs its parity cases.
-#   scripts/run-tests.sh
+# registry). Tests that need a real terraform skip those cases when it is not on
+# PATH.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,7 +26,8 @@ fi
 
 jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 
-# One shell test: log to $logs/<name>.log and its exit status to <name>.status.
+# Ten minutes at most where `timeout` exists, so a hung test fails by name with
+# its log before the job's timeout ends the run with nothing printed.
 run_one() {
     local test="$1" name
     name="$(basename "$test")"

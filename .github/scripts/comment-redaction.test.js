@@ -1,9 +1,5 @@
-// Drives plan-comment.js and apply-comment.js with stub github, core and
-// context objects and a principals file in mask-principals.sh's format, and
-// checks that neither the posted comment nor the job summary holds a listed
-// value in any of its forms. checks.yml runs it on every pull request through
-// scripts/run-tests.sh. To run it by hand:
-//   node --test .github/scripts/comment-redaction.test.js
+// Checks that neither the posted comment nor the job summary has a listed address in any of its
+// forms.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -23,8 +19,8 @@ const forms = [
   "group:data.team@example.org",
 ];
 
-// Terraform output as the provider prints it: the id lower-cased, the
-// member as configured, and an error quoting it URL-encoded.
+// As the provider prints it: the id lower-cased, the member as configured, and an error quoting it
+// URL-encoded.
 const output = [
   "google_project_iam_member.x: Refreshing state... [id=example-project/roles/viewer/group:data.team@example.org]",
   '      + member  = "group:Data.Team@Example.org"',
@@ -36,7 +32,6 @@ const run = async (script, prefixes, { extraEnv = {}, contextOverrides = {} } = 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "comment-"));
   const file = path.join(dir, "principal-addresses");
   fs.writeFileSync(file, forms.map((f) => `${f}\n`).join(""));
-  // Each step's output in the files scripts/tf-capture.sh writes.
   const outputDir = path.join(dir, "tf-output");
   fs.mkdirSync(outputDir);
   const env = { STACK: "apis", PRINCIPALS_FILE: file, TF_OUTPUT_DIR: outputDir, ...extraEnv };
@@ -112,8 +107,7 @@ for (const [script, prefixes] of [
   });
 }
 
-// plan-prod.yml runs on workflow_dispatch, whose context names no pull
-// request, so the step passes the PR number and head commit in env.
+// workflow_dispatch's context names no pull request, so the step passes both in env.
 test("plan-comment.js posts a dispatched run's plan to PR_NUMBER and names HEAD_SHA", async () => {
   const { posted, issues } = await run("plan-comment.js", ["INIT", "VALIDATE", "PLAN"], {
     extraEnv: { PR_NUMBER: "42", HEAD_SHA: "fedcba9876543210fedcba9876543210fedcba98" },

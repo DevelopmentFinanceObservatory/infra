@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
 # Run after terraform init -backend=false. Checks the mocked plan of
-# tests/v2.tftest.hcl for what the module's outputs do not expose. The
-# service is public as the stack sets it, the root's one public grant being
-# allUsers as run.invoker on the ai service. It scales to zero, egresses onto
-# the API root's network and mounts no Langfuse setting. The root builds no
-# network of its own, creates the four harness maintenance Jobs, imports
-# nothing and schedules nothing. It mounts dev's Jev secret and grants the
-# runtime account that one. No other planned value names a dev or production
-# resource, and the deployer's one registry grant is writer on this root's
-# dfo-ai. Each V2_* switch that is on needs API settings, listed in NEEDS
-# below, and ../apis/consumers.tfvars must turn those on. Extra arguments go to terraform test, for a negative control.
+# tests/v2.tftest.hcl for what the module's outputs do not expose. Extra
+# arguments go to terraform test, for a negative control.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 plan="$(mktemp)"
@@ -50,8 +42,9 @@ jq -n -e --arg jev projects/dev-fin-observatory/secrets/dfo-dev-ai-typesafe-api-
             == [{type: "google_artifact_registry_repository_iam_member", repository: "dfo-ai", role: "roles/artifactregistry.writer"}]
         ] | all' <"$plan"
 
-# <harness switch> <the API setting it needs and its value>. The service mount
-# serves the Presentation catalogue.
+# <harness switch> <the API setting it needs and its value>.
+# ../apis/consumers.tfvars must turn on what each enabled switch needs. The
+# service mount serves the Presentation catalogue.
 NEEDS='V2_GRAPH_ENABLED DFO_V2_MOUNT_GRAPH true
 V2_PRESENTATION_ENABLED DFO_V2_MOUNT_SERVICE true
 V2_COMPONENTS_ENABLED DFO_V2_MOUNT_COMPONENTS true

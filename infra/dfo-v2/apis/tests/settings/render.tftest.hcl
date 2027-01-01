@@ -1,6 +1,4 @@
-# Plans the root with mocked providers so scripts/apis-settings-parity.test.sh
-# can compare the v2 settings of every container in the plan, and checks that
-# the API service, worker and maintenance Job carry each setting.
+# scripts/apis-settings-parity.test.sh reads this plan.
 mock_provider "google" {
   mock_data "google_project" {
     defaults = { number = "950587840944" }
@@ -35,8 +33,7 @@ variables {
 run "render" {
   command = plan
 
-  # The service's environment merges this local whole (main.tf); the worker and
-  # the maintenance Job render it through their own env blocks.
+  # The service's environment merges this local whole (main.tf).
   assert {
     condition = alltrue(flatten([
       for envs in [
@@ -57,8 +54,6 @@ run "render_account_authority" {
     v2_settings                     = merge(var.v2_settings, { DATASETS_PRINCIPAL_SOURCE = "account" })
   }
 
-  # The service's environment merges this local whole (main.tf); the worker and
-  # the maintenance Job render it through their own env blocks.
   assert {
     condition = alltrue(flatten([
       for envs in [

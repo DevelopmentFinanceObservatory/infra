@@ -1,12 +1,7 @@
-# Daily GA4 and Search Console history for the days before each product's
-# BigQuery export starts, since neither export backfills.
-# scripts/load-ga4-history.sh and scripts/load-search-console-history.sh read
-# the two products' APIs as the service account below and write day-partitioned
-# tables here, creating each table with its schema on first load. The README's
-# "Web history before the exports" lists the grants they need in GA4 and
-# Search Console. scripts/load-cloudflare-history.sh writes Cloudflare page
-# loads, and scripts/load-website-page-history.sh the website's page history
-# rebuilt from Cloud Run's request log, from captured files here the same way.
+# History for the days before the GA4 and Search Console exports start, since
+# neither backfills. The scripts/load-*-history.sh scripts create the tables on
+# first load. The README's "Web history before the exports" lists the grants the
+# service account needs in GA4 and Search Console.
 resource "google_project_service" "web_history_apis" {
   for_each = toset([
     "analyticsdata.googleapis.com",
