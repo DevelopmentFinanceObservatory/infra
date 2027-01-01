@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# Scenario tests for check-edge-cache.sh against a stub `curl`, so nothing
-# reaches the edge. The stub answers its Nth call with the header block in
-# file N of a queue directory and logs its arguments. checks.yml runs it on
-# every pull request through scripts/run-tests.sh. To run it by hand:
-#   scripts/check-edge-cache.test.sh
+# Scenario tests for check-edge-cache.sh against a stub `curl`, so nothing reaches the edge.
 set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-edge-cache.sh"
@@ -12,12 +8,9 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/bin"
 export STUB_LOG="$WORK/calls.log" STUB_QUEUE="$WORK/queue" STUB_COUNT="$WORK/count"
 
-# curl: prints $STUB_QUEUE/N with CRLF line ends on its Nth call, and exits
-# 22, as --fail-with-body does on an error status, when that file says FAIL
-# or, with --fail-with-body among its arguments, holds a 4xx or 5xx status.
-# A file that says SELECTOR answers as the website's /file selector does: 200
-# with Access-Control-Allow-Origin: * when the call sends an Origin header,
-# and dfo-apis' 302 to storage when it sends none.
+# Prints $STUB_QUEUE/N on its Nth call, and exits 22 when that file says FAIL or, under
+# --fail-with-body, has a 4xx or 5xx status. SELECTOR answers as the website's /file selector does:
+# 200 when the call sends an Origin header, else dfo-apis' 302 to storage.
 cat >"$WORK/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 echo "curl $*" >>"$STUB_LOG"
@@ -42,13 +35,10 @@ FILE=/api/datasets/spec_a/cv_0123/files/sha256:ff
 SELECTOR="/api/datasets/spec_a/cv_0123/file?format=csv"
 failures=0
 
-# run <queue entries...>: queues one response per entry, then runs the script
-# on FILE and SELECTOR, with ARGS (default none) before them. An entry is
-# "FAIL" for a curl failure, "SELECTOR" for the selector's answer to the
-# headers sent (see the stub), "TAG:<status>" for a response carrying
-# Cache-Tag, "<status>" for a response with no Access-Control-Allow-Origin, or
-# "<status>@<value>" for one whose Access-Control-Allow-Origin is that value, or "<code>:<status>"
-# for a response with that HTTP code.
+# run <queue entries...>: one response per entry. "FAIL" is a curl failure, "SELECTOR" the
+# selector's answer, "TAG:<status>" a response with Cache-Tag, "<status>" one with no
+# Access-Control-Allow-Origin, "<status>@<value>" one with that value, and "<code>:<status>" one
+# with that HTTP code.
 ARGS=()
 run() {
     : >"$STUB_LOG"
@@ -77,8 +67,6 @@ APEX=https://developmentfinance.org
 PREVIEW=https://preview.developmentfinance.org
 FOREIGN=https://example.org
 
-# variants <status...>: the eight reads of one path, in order, each variant's
-# status taken from the arguments. Every read answers Access-Control-Allow-Origin: *.
 variants() {
     VARIANTS=("$1@*" "$2@*" "$3@*" "$4@*" "$5@*" "$6@*" "$7@*" "$8@*")
 }
@@ -104,13 +92,9 @@ check() {
 is() { [ "$1" = "$2" ] && echo true || echo false; }
 says() { [[ "$out" == *"$1"* ]] && echo true || echo false; }
 
-# 1. The edge answers as the ruleset intends: every check passes. The
-# manifest path is the file path without /files/<digest>, the v1 manifest is
-# the same path under /api/v1/datasets, the file and manifest are each read
-# twice per Origin value, and only one request sends Authorization. The
-# script sends 22 requests, and HAPPY holds one response for each: indices
-# 0-15 are the file and manifest variants, 16-17 the v1 manifest, 18 the
-# Authorization read, 19 the X-API-Key read, 20 the HEAD and 21 the selector.
+# HAPPY has one response for each of the 22 requests: 0-15 are the file and manifest variants, 16-17
+# the v1 manifest, 18 the Authorization read, 19 the X-API-Key read, 20 the HEAD and 21 the
+# selector.
 happy
 run "${HAPPY[@]}"
 check "expected statuses exit 0" "$(is "$status" 0)"
@@ -123,14 +107,12 @@ check "only one read sends Authorization" "$(is "$(grep -c -- '-H Authorization:
 check "only one read sends X-API-Key" "$(is "$(grep -c -- '-H X-API-Key:' <<<"$calls")" 1)"
 check "only one read is a HEAD" "$(is "$(grep -c -- ' -I' <<<"$calls")" 1)"
 
-# 2. A file the edge already holds answers HIT first, which fails.
 happy
 HAPPY[0]=HIT
 run "${HAPPY[@]}"
 check "a first HIT exits 1" "$(is "$status" 1)"
 check "a first HIT is named" "$(says "got HIT, want MISS")"
 
-# 3. A cross-origin variant never stored fails its HIT.
 happy
 HAPPY[3]="BYPASS@*"
 run "${HAPPY[@]}"
@@ -142,9 +124,6 @@ run "${HAPPY[@]}"
 check "a foreign-origin variant never stored exits 1" "$(is "$status" 1)"
 check "a foreign-origin variant never stored is named" "$(says "second GET $FILE, $FOREIGN: got MISS, want HIT")"
 
-# 4. Every read answers Access-Control-Allow-Origin: *. An echoed origin fails
-# for a request with an Origin, and a missing header fails for any request,
-# including one with no Origin.
 happy
 HAPPY[4]="MISS@$PREVIEW"
 run "${HAPPY[@]}"
@@ -164,16 +143,12 @@ HAPPY[6]="MISS@$FOREIGN"
 run "${HAPPY[@]}"
 check "an echoed foreign origin exits 1" "$(is "$status" 1)"
 
-# 5. An authenticated read served from cache fails.
 happy
 HAPPY[18]=HIT
 run "${HAPPY[@]}"
 check "an authenticated HIT exits 1" "$(is "$status" 1)"
 check "an authenticated HIT is named" "$(says "with Authorization: got HIT, want BYPASS DYNAMIC")"
 
-# 5b. A keyed read (X-API-Key) served from cache fails, with the cache status
-# named. A refused key (401) that bypasses the cache passes, and one answered
-# with another status fails.
 happy
 HAPPY[19]=HIT
 run "${HAPPY[@]}"
@@ -191,16 +166,13 @@ run "${HAPPY[@]}"
 check "an X-API-Key 500 exits 1" "$(is "$status" 1)"
 check "an X-API-Key 500 is named" "$(says "with X-API-Key HTTP status: got 500, want 200 401")"
 
-# 6. A HEAD served from cache fails.
 happy
 HAPPY[20]=HIT
 run "${HAPPY[@]}"
 check "a cached HEAD exits 1" "$(is "$status" 1)"
 check "a cached HEAD is named" "$(says "HEAD /api/v1/datasets/spec_a/cv_0123: got HIT, want DYNAMIC")"
 
-# 6b. The origin may refuse a HEAD (dfo-apis answers 405); the check reads the
-# edge's cache status whatever the origin answered. A GET that answers 405
-# still fails.
+# The origin may refuse a HEAD (dfo-apis answers 405), and the check still passes.
 happy
 HAPPY[20]=405:DYNAMIC
 run "${HAPPY[@]}"
@@ -212,8 +184,6 @@ run "${HAPPY[@]}"
 check "a refused GET exits 1" "$(is "$status" 1)"
 check "a refused GET is named" "$(says "did not answer 2xx or 3xx")"
 
-# 6c. The selector answers 200 DYNAMIC with Access-Control-Allow-Origin: *.
-# A redirect, a cached answer or a missing CORS header fails.
 happy
 HAPPY[21]=302:DYNAMIC
 run "${HAPPY[@]}"
@@ -230,15 +200,12 @@ run "${HAPPY[@]}"
 check "a selector with no Access-Control-Allow-Origin exits 1" "$(is "$status" 1)"
 check "a selector with no Access-Control-Allow-Origin is named" "$(says "$SELECTOR, $FOREIGN Access-Control-Allow-Origin: got none, want *")"
 
-# 7. A response that shows Cache-Tag to the visitor fails.
 happy
 HAPPY[0]=TAG:MISS
 run "${HAPPY[@]}"
 check "a visible Cache-Tag exits 1" "$(is "$status" 1)"
 check "a visible Cache-Tag is named" "$(says "shows a Cache-Tag header")"
 
-# 8. A failed request fails its check and the later checks still run: the
-# failure is the first manifest read, and all 22 requests are sent.
 happy
 HAPPY[8]=FAIL
 run "${HAPPY[@]}"
@@ -246,8 +213,7 @@ check "a failed request exits 1" "$(is "$status" 1)"
 check "a failed request is named" "$(says "got error, want MISS")"
 check "later checks still run" "$(is "$(grep -c '^curl' <<<"$calls")" 22)"
 
-# 9. After a purge, every variant answers MISS: nine reads, four sending
-# each Origin value for the file and manifest only.
+# Nine reads: four Origin values for the file and the manifest, and the v1 manifest once.
 ARGS=(--after-purge)
 run "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*" "MISS@*"
 check "after-purge MISS on every variant exits 0" "$(is "$status" 0)"
@@ -257,9 +223,6 @@ check "after-purge HIT exits 1" "$(is "$status" 1)"
 check "after-purge HIT is named" "$(says "got HIT, want MISS")"
 ARGS=()
 
-# 9b. After a revocation, every variant answers 410 and no HIT or STALE: the
-# same nine reads. A 410 that is a MISS or DYNAMIC passes, a 410 served from
-# cache fails, and a 200 fails even when it is a MISS.
 ARGS=(--revoked)
 run 410:MISS 410:MISS 410:MISS 410:MISS 410:MISS 410:DYNAMIC 410:MISS 410:MISS 410:MISS
 check "revoked 410 MISS on every variant exits 0" "$(is "$status" 0)"
@@ -274,8 +237,6 @@ check "revoked 200 exits 1" "$(is "$status" 1)"
 check "revoked 200 is named" "$(says "got 200, cache MISS")"
 ARGS=()
 
-# 10. A usage error exits 2 and sends nothing: a manifest path as file-path,
-# then no arguments.
 : >"$STUB_LOG"
 set +e
 out="$("$SCRIPT" /api/datasets/spec_a/cv_0123 "$SELECTOR" 2>&1)"

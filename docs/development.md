@@ -113,7 +113,7 @@ A service repository's deploy workflows read GitHub App credentials and deploy v
 
 1. Run `just setup-github-repos --apply` once to create each repository's rulesets, `dev` and `production` environments, and default branch. It prints its writes and makes none without `--apply`.
 2. Run `just setup-github-apps` to set the App credentials in those environments. `just setup-github-apps --dry-run` prints the writes `scripts/setup-github-apps.sh` would make.
-3. After `foundation` and the service's own stack have applied, run `just ENV=<env> handoff <stack>` for ai, apis, dcp, or website. dcp also needs `apis` applied.
+3. After `foundation` and the service's own stack have applied, run `just ENV=<env> handoff <stack>` for ai, apis, dcp, or website. ai also needs `apis` applied, and dcp needs `website` applied.
 
 This repository's own plan and apply workflows read `WIF_PROVIDER` and the planner or applier service account from their GitHub environments, and the repository holds none at repository level. After `foundation` applies, `just ENV=<env> handoff infra` sets them from foundation's outputs: the planner's in `dev-plan` (dfo-dev) or `plan` (dfo-prod), and the applier's in `dev` or `production`.
 

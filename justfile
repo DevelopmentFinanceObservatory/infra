@@ -175,8 +175,9 @@ dcp-scaffold version=DCP_CLI_VERSION:
 validate:
     cd {{TF_DIR}} && terraform validate
 
-# Run after the foundation and <stack> stacks are applied, and apis too for dcp,
-# and after `just setup-github-repos --apply` has created the environments.
+# Run after the foundation and <stack> stacks are applied, apis too for ai and
+# website for dcp, and after `just setup-github-repos --apply` has created the
+# environments.
 # Needs a GitHub login (gh auth login) in addition to gcloud. `just handoff
 # apis` writes to the apis repository's `dev` environment, and `just
 # ENV=dfo-prod handoff apis` to its `production`. `just handoff infra` writes

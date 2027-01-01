@@ -1,21 +1,9 @@
 #!/usr/bin/env bash
-# Tests for bootstrap-principals.sh against a stub `gcloud`, so nothing
-# reaches GCP. The stub logs every call; the cases check that each secret
-# name suffix accepts its own schema, refuses every malformed file before any
-# gcloud call, and never echoes a value from the file. The `edit` cases run
-# the script with EDITOR set to a script that edits the file it is given, once
-# for each time the script opens it.
-#
-# With terraform on PATH, the parity section then feeds every schema case to
-# infra/modules/principals-secret under `terraform test` with a mocked
-# provider, both reading the stack's schema from the module's schemas.json:
-# what the script wrote for an accepted case, and the raw file or its
-# canonical form for a refused one. The module must accept and refuse the same cases. Its init
-# downloads the google provider, so set TF_PLUGIN_CACHE_DIR to reuse one.
-#
-# checks.yml runs it on every pull request through scripts/run-tests.sh, where
-# no terraform is on PATH and the parity section is skipped. To run it by hand:
-#   scripts/bootstrap-principals.test.sh
+# Tests for bootstrap-principals.sh against a stub `gcloud`, so nothing reaches GCP. With terraform
+# on PATH, the parity section then feeds every schema case to infra/modules/principals-secret under
+# `terraform test`, and the module must accept and refuse the same cases. Its init downloads the
+# google provider, so set TF_PLUGIN_CACHE_DIR to reuse one. In checks.yml no terraform is on PATH
+# and that section is skipped.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,17 +12,10 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/bin" "$WORK/parity"
 export STUB_LOG="$WORK/calls.log" STUB_WRITTEN="$WORK/written.json" STUB_CREATED="$WORK/created" STUB_CONTENT="$WORK/stored.json"
 
-# gcloud: logs its arguments and copies the file `versions add` sends.
-# `secrets versions list` accepts exactly the arguments the script is meant
-# to send (filter, sort-by, limit, format) and fails on any other list. It
-# fails with NOT_FOUND unless $STUB_EXISTS is set or `secrets create` ran,
-# with PERMISSION_DENIED when $STUB_LIST_FAIL is set, and otherwise prints
-# $STUB_LATEST, the latest enabled version number (empty for none), on the
-# first list call and $STUB_RECHECK (default $STUB_LATEST) on later ones.
-# `secrets versions access N` prints the file $STUB_CONTENT when N is
-# $STUB_LATEST and fails otherwise. `secrets add-iam-policy-binding` fails
-# when $STUB_GRANT_FAIL is "missing" (the planner account does not exist) or
-# any other value (PERMISSION_DENIED). Every other call succeeds.
+# Logs its arguments and copies the file `versions add` sends. `secrets versions list` fails on any
+# arguments but the ones the script must send. $STUB_LATEST is the latest enabled version on the
+# first list call, $STUB_RECHECK on later ones. $STUB_GRANT_FAIL is "missing" when the planner
+# account does not exist, and any other value is a PERMISSION_DENIED.
 cat >"$WORK/bin/gcloud" <<'STUB'
 #!/usr/bin/env bash
 echo "gcloud $*" >>"$STUB_LOG"
@@ -78,8 +59,7 @@ STUB
 chmod +x "$WORK/bin/gcloud"
 export PATH="$WORK/bin:$PATH"
 
-# A jq that fails on --stream and otherwise runs the real one. A case puts it
-# first on PATH to make the repeated-key check fail while the file is valid.
+# Fails on --stream alone, so that the repeated-key check fails while the file is valid.
 mkdir "$WORK/jqfail"
 cat >"$WORK/jqfail/jq" <<STUB
 #!/usr/bin/env bash
@@ -92,8 +72,6 @@ failures=0
 cases=0
 parity_cases=0
 
-# run <project> <secret> <json>: runs the script on <json>, setting $status,
-# $out (stdout and stderr) and $calls.
 run() {
     : >"$STUB_LOG"
     rm -f "$STUB_WRITTEN" "$STUB_CREATED"
@@ -103,7 +81,6 @@ run() {
     calls=$(cat "$STUB_LOG")
 }
 
-# run_edit <project> <secret>: runs `edit`, setting the same variables.
 run_edit() {
     : >"$STUB_LOG"
     rm -f "$STUB_WRITTEN" "$STUB_CREATED" "$EDITOR_PATH" "$EDITOR_COUNT" "$EDITOR_SAW.2"
@@ -112,7 +89,6 @@ run_edit() {
     calls=$(cat "$STUB_LOG")
 }
 
-# run_grant <project> <secret>: runs `grant`, setting the same variables.
 run_grant() {
     : >"$STUB_LOG"
     rm -f "$STUB_WRITTEN" "$STUB_CREATED"
@@ -135,15 +111,12 @@ check() {
 is() { [ "$1" = "$2" ] && echo true || echo false; }
 says() { [[ "$out" == *"$1"* ]] && echo true || echo false; }
 
-# keep <verdict> <secret> <file>: saves a case for the parity section.
 keep() {
     parity_cases=$((parity_cases + 1))
     cp "$3" "$WORK/parity/$parity_cases.json"
     printf '%s %s\n' "$1" "$2" >"$WORK/parity/$parity_cases.case"
 }
 
-# accepts <label> <secret> <json>: the canonical form of the file is written
-# as the latest version.
 accepts() {
     run test-project "$2" "$3"
     check "$1 is accepted" "$(is "$status" 0)"
@@ -156,17 +129,14 @@ accepts() {
     fi
 }
 
-# refuses <label> <secret> <json> <message>: exits 1 naming <message>, makes
-# no gcloud call, and prints no address from the file.
 refuses() {
     run test-project "$2" "$3"
     check "$1 is refused" "$(is "$status" 1)"
     check "$1 names the problem" "$(says "$4")"
     check "$1 makes no gcloud call" "$(is "$calls" "")"
     check "$1 prints no address" "$([[ "$out" != *example.org* ]] && echo true || echo false)"
-    # The module sees what a hand-written version would hold: the raw file
-    # when the script refused it for its JSON shape, else its canonical form,
-    # so each schema rule is tested on its own.
+    # The module sees what a hand-written version would hold: the raw file when the script refused
+    # it for its JSON shape, else its canonical form.
     case "$4" in "has no schema") return ;; esac
     case "$4" in
     "repeats a key" | "exactly one JSON object" | "is not valid JSON") keep refuse "$2" "$WORK/principals.json" ;;
@@ -245,8 +215,8 @@ refuses "telemetry number alert" "$T" '{"analytics_developers": {}, "readers": {
 refuses "telemetry duplicate alert" "$T" '{"analytics_developers": {}, "readers": {}, "alerts": {"x": "a@example.org", "y": "a@example.org"}}' "alerts holds the same value"
 refuses "telemetry alert with a trailing space" "$T" '{"analytics_developers": {}, "readers": {}, "alerts": {"x": "a@example.org "}}' "each alerts value must be a bare email address"
 
-# Every object that takes person values refuses each machine member type, so
-# loosening any of them fails a row here. <base> holds the stack's other keys.
+# Every object that takes person values refuses each machine member type, so loosening any of them
+# fails a row here. <base> holds the stack's other keys.
 machine_members=(
     'serviceAccount:x@p.iam.gserviceaccount.com'
     'domain:example.org'
@@ -269,18 +239,13 @@ refuses_machine_members "$V" eval_runs_viewers '{"invokers": {}}'
 refuses_machine_members "$T" readers '{"alerts": {"x": "a@example.org"}, "analytics_developers": {}}'
 refuses_machine_members "$T" analytics_developers '{"alerts": {"x": "a@example.org"}, "readers": {}}'
 
-# has <label> <pattern>: the logged calls contain <pattern>.
 has() { check "$1" "$([[ "$calls" == *"$2"* ]] && echo true || echo false)"; }
 lacks() { check "$1" "$([[ "$calls" != *"$2"* ]] && echo true || echo false)"; }
-# line_of <pattern>: the number of the first logged call containing <pattern>.
 line_of() { grep -n -m1 -F -- "$1" "$STUB_LOG" | cut -d: -f1; }
-# writes_nothing <label>: no secret was created, granted or given a version.
 writes_nothing() {
     check "$1 writes nothing" "$([[ "$calls" != *"versions add"* && "$calls" != *"secrets create"* && "$calls" != *"add-iam-policy-binding"* ]] && echo true || echo false)"
 }
 
-# The stub refuses a versions list call that drops or changes an argument, so
-# the script's call is pinned to the filter, sort order, limit and format.
 for args in \
     "--filter=state:ENABLED --sort-by=~createTime --limit=1" \
     "--sort-by=~createTime --limit=1 --format=value(name.basename())" \
@@ -296,15 +261,12 @@ for args in \
     check "the stub refuses a versions list call with $args" "$(is "$status" 2)"
 done
 
-# Creating a secret: it is created, gets its first version, and then the
-# planner is granted access, in that order. The grant comes last because the
-# planner account may not exist yet, and a rerun completes whichever step failed.
+# The grant comes last because the planner account may not exist yet.
 accepts "apis secret created" "$V" "{\"eval_runs_viewers\": {}, \"invokers\": {\"x\": $G}}"
 has "apis secret created is created" "secrets create $V --project=test-project"
 check "apis secret created is created before it gets a version" "$([ "$(line_of 'secrets create')" -lt "$(line_of 'versions add')" ] && echo true || echo false)"
 check "apis secret created gets a version before it is granted" "$([ "$(line_of 'versions add')" -lt "$(line_of 'add-iam-policy-binding')" ] && echo true || echo false)"
 
-# A stored version that differs from the file is refused before any write.
 export STUB_EXISTS=1 STUB_LATEST=3
 printf '%s' '{"eval_runs_viewers":{},"invokers":{"y":"group:y@example.org"}}' >"$STUB_CONTENT"
 run test-project "$V" "{\"eval_runs_viewers\": {}, \"invokers\": {\"x\": $G}}"
@@ -314,8 +276,6 @@ check "file form on a secret with different content points to edit" "$(says "edi
 writes_nothing "file form on a secret with different content"
 unset STUB_EXISTS STUB_LATEST
 
-# The grant fails after the version is written. The same command, rerun, adds
-# only the grant.
 STUB_GRANT_FAIL=denied run test-project "$V" "{\"eval_runs_viewers\": {}, \"invokers\": {\"x\": $G}}"
 check "a failed grant exits non-zero" "$(is "$status" 1)"
 check "a failed grant shows gcloud's error" "$(says "PERMISSION_DENIED")"
@@ -327,7 +287,6 @@ has "a rerun after a failed grant grants" "add-iam-policy-binding $V"
 lacks "a rerun after a failed grant adds no version" "versions add"
 lacks "a rerun after a failed grant creates nothing" "secrets create"
 
-# A repeated-key check that cannot run refuses the file instead of passing it.
 PATH="$WORK/jqfail:$PATH" run test-project "$V" "{\"eval_runs_viewers\": {}, \"invokers\": {\"x\": $G}}"
 check "a failed repeated-key check is refused" "$(is "$status" 1)"
 check "a failed repeated-key check says it could not check" "$(says "could not check")"
@@ -344,8 +303,6 @@ check "a missing planner says the secret and its version are written" "$(says "$
 check "a missing planner names the grant command" "$(says "run: bootstrap-principals.sh grant test-project $V")"
 has "a missing planner leaves the version written" "versions add $V"
 
-# Any other grant failure shows gcloud's error and names the IAM right the
-# operator needs, without blaming the missing planner account.
 STUB_GRANT_FAIL=denied run test-project "$V" "{\"eval_runs_viewers\": {}, \"invokers\": {\"x\": $G}}"
 check "a denied grant shows gcloud's error" "$(says "PERMISSION_DENIED")"
 check "a denied grant names the IAM right" "$(says "secretmanager.secrets.setIamPolicy")"
@@ -355,8 +312,6 @@ check "a denied grant on a secret the script just created does not suggest a wro
 check "a denied grant says the secret and its version are written" "$(says "$V and its version are written")"
 check "a denied grant names the grant command" "$(says "run: bootstrap-principals.sh grant test-project $V")"
 
-# grant on its own adds only the planner binding. It reads and writes no
-# version, creates nothing, and repeats harmlessly.
 run_grant test-project "$V"
 check "grant is accepted" "$(is "$status" 0)"
 has "grant binds the planner as secretAccessor" "secrets add-iam-policy-binding $V --project=test-project --member=serviceAccount:dfo-infra-planner@test-project.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor"
@@ -385,8 +340,6 @@ status=0
 out=$("$SCRIPT_DIR/bootstrap-principals.sh" grant test-project 2>&1) || status=$?
 check "grant with a missing secret name prints usage" "$(is "$status" 2)"
 
-# A create whose grant failed leaves the version, and `grant` then completes it
-# without a second version.
 STUB_GRANT_FAIL=missing run test-project "$V" "{\"eval_runs_viewers\": {}, \"invokers\": {\"x\": $G}}"
 has "a create with a failed grant wrote the version" "versions add $V"
 run_grant test-project "$V"
@@ -409,12 +362,9 @@ check "a failed list on the file form exits non-zero" "$(is "$status" 1)"
 check "a failed list on the file form shows gcloud's error" "$(says "PERMISSION_DENIED")"
 writes_nothing "a failed list on the file form"
 
-# edit: the script reads the latest enabled version, opens the editor on a
-# copy, and writes the edited copy. The editor is a script that records the file
-# it was given (its last argument), leaves a swap file beside it, and edits the file with $EDIT_JQ on
-# its first run and $EDIT_JQ_2 (else $EDIT_JQ) on its second, or replaces it
-# with $EDIT_RAW, then exits with $EDIT_EXIT (default 0). VISUAL is unset so the tests
-# choose the editor through EDITOR.
+# The stub editor records the file it was given, leaves a swap file beside it, and edits the file
+# with $EDIT_JQ ($EDIT_JQ_2 on its second run) or replaces it with $EDIT_RAW, then exits with
+# $EDIT_EXIT. VISUAL is unset so that the tests choose the editor through EDITOR.
 unset VISUAL
 export EDITOR_SAW="$WORK/editor-saw.json" EDITOR_PATH="$WORK/editor-path" EDITOR_COUNT="$WORK/editor-count"
 cat >"$WORK/editor" <<'EDITOR'
@@ -436,8 +386,6 @@ export EDITOR="'$WORK/editor'"
 printf '%s' '{"eval_runs_viewers":{},"invokers":{"dev-1":"user:dev1@example.org"}}' >"$STUB_CONTENT"
 export STUB_EXISTS=1 STUB_LATEST=3
 
-# editor_dir_gone <label>: the directory holding the editor's file, and the
-# swap file beside it, were removed.
 editor_dir_gone() {
     check "$1 leaves no temporary file" "$([ -f "$EDITOR_PATH" ] && [ ! -e "$(dirname "$(cat "$EDITOR_PATH")")" ] && echo true || echo false)"
 }
@@ -461,15 +409,11 @@ check "edit with no change says how to make the editor wait" "$(says "code --wai
 writes_nothing "edit with no change"
 editor_dir_gone "edit with no change"
 
-# A result whose canonical form is the stored version writes nothing, whatever
-# its whitespace.
 EDIT_RAW=$'{ "eval_runs_viewers": {}, "invokers" :\n  {"dev-1": "user:dev1@example.org"} }\n' run_edit test-project "$V"
 check "edit to whitespace only is accepted" "$(is "$status" 0)"
 check "edit to whitespace only says nothing was written" "$(says "nothing written")"
 writes_nothing "edit to whitespace only"
 
-# A stored version that is not byte-canonical but repeats no key opens
-# pretty-printed, and a save that changes nothing writes its canonical form.
 printf '%s' '{"eval_runs_viewers":{},"invokers":{"zz":"user:z@example.org","aa":"user:a@example.org"}}' >"$STUB_CONTENT"
 run_edit test-project "$V"
 check "edit saving a non-canonical stored version unchanged is accepted" "$(is "$status" 0)"
@@ -477,9 +421,6 @@ check "edit gives the editor a non-canonical stored version pretty-printed" "$(i
 check "edit saving a non-canonical stored version unchanged writes the canonical form" "$(is "$(cat "$STUB_WRITTEN" 2>/dev/null)" '{"eval_runs_viewers":{},"invokers":{"aa":"user:a@example.org","zz":"user:z@example.org"}}')"
 check "edit saving a non-canonical stored version unchanged opens the editor once" "$(is "$(cat "$EDITOR_COUNT")" 1)"
 
-# A stored version with a repeated key is refused when saved unchanged, since
-# validation sees the repeat, and the editor opens again on the same copy. An
-# edit that drops the repeat is written.
 printf '%s' '{"eval_runs_viewers":{},"invokers":{"x":"user:x@example.org","x":"user:y@example.org"}}' >"$STUB_CONTENT"
 run_edit test-project "$V"
 check "edit saving a repeated-key stored version unchanged is refused" "$(is "$status" 1)"
@@ -492,8 +433,6 @@ check "edit dropping a repeated key is accepted" "$(is "$status" 0)"
 check "edit dropping a repeated key writes the canonical form" "$(is "$(cat "$STUB_WRITTEN" 2>/dev/null)" '{"eval_runs_viewers":{},"invokers":{"x":"user:y@example.org"}}')"
 printf '%s' '{"eval_runs_viewers":{},"invokers":{"dev-1":"user:dev1@example.org"}}' >"$STUB_CONTENT"
 
-# A stored version whose repeated-key check cannot run opens as its raw bytes,
-# and is refused when saved unchanged.
 printf '%s' '{"eval_runs_viewers":{},"invokers":{"dev-1":"user:dev1@example.org"}}' >"$STUB_CONTENT"
 PATH="$WORK/jqfail:$PATH" run_edit test-project "$V"
 check "edit with a failed repeated-key check is refused" "$(is "$status" 1)"
@@ -501,8 +440,6 @@ check "edit with a failed repeated-key check says it could not check" "$(says "c
 check "edit gives the editor the raw bytes when the repeated-key check fails" "$(cmp -s "$EDITOR_SAW" "$STUB_CONTENT" && echo true || echo false)"
 writes_nothing "edit with a failed repeated-key check"
 
-# A stored version of two JSON documents is never taken for canonical: it
-# opens pretty-printed, and saved unchanged it is refused until it holds one.
 printf '%s' '{"eval_runs_viewers":{},"invokers":{"a":"user:a@example.org"}}{"eval_runs_viewers":{},"invokers":{"a":"user:a@example.org"}}' >"$STUB_CONTENT"
 run_edit test-project "$V"
 check "edit saving a two-document stored version unchanged is refused" "$(is "$status" 1)"
@@ -511,7 +448,6 @@ check "edit gives the editor a two-document stored version pretty-printed" "$(is
 writes_nothing "edit saving a two-document stored version unchanged"
 printf '%s' '{"eval_runs_viewers":{},"invokers":{"dev-1":"user:dev1@example.org"}}' >"$STUB_CONTENT"
 
-# A refused copy is offered again, and a second edit that passes is written.
 EDIT_JQ='.invokers.x = "serviceAccount:x@p.iam.gserviceaccount.com"' EDIT_JQ_2='.invokers = {"dev-1": "user:dev1@example.org", "x": "group:x@example.org"}' run_edit test-project "$V"
 check "edit refused, then corrected, is accepted" "$(is "$status" 0)"
 check "edit refused, then corrected, names the first problem" "$(says "each invokers value must be group: or user:")"
@@ -520,15 +456,12 @@ check "edit refused, then corrected, reopens the refused copy" "$(grep -q 'servi
 check "edit refused, then corrected, writes the second edit" "$(is "$(cat "$STUB_WRITTEN" 2>/dev/null)" '{"eval_runs_viewers":{},"invokers":{"dev-1":"user:dev1@example.org","x":"group:x@example.org"}}')"
 editor_dir_gone "edit refused, then corrected"
 
-# Leaving a refused copy unchanged stops with nothing written.
 EDIT_JQ='.invokers.x = "serviceAccount:x@p.iam.gserviceaccount.com"' EDIT_JQ_2='.' run_edit test-project "$V"
 check "edit refused, then left unchanged, is refused" "$(is "$status" 1)"
 check "edit refused, then left unchanged, opens the editor twice" "$(is "$(cat "$EDITOR_COUNT")" 2)"
 writes_nothing "edit refused, then left unchanged"
 editor_dir_gone "edit refused, then left unchanged"
 
-# The editor command runs through sh: a quoted path with a space works, and
-# VISUAL wins over EDITOR.
 mkdir "$WORK/dir with space"
 cp "$WORK/editor" "$WORK/dir with space/editor"
 EDITOR="'$WORK/dir with space/editor' --wait" EDIT_JQ='.invokers.x = "group:x@example.org"' run_edit test-project "$V"
@@ -550,8 +483,6 @@ check "edit to an empty file is refused" "$(is "$status" 1)"
 check "edit to an empty file names the problem" "$(says "exactly one JSON object")"
 lacks "edit to an empty file adds no version" "versions add"
 
-# Any non-zero editor exit stops with nothing written, whether the copy
-# changed or not.
 EDIT_EXIT=1 run_edit test-project "$V"
 check "edit with a failing editor and no change is refused" "$(is "$status" 1)"
 check "edit with a failing editor and no change names the status" "$(says "status 1")"
@@ -615,9 +546,6 @@ check "bad project id is refused" "$(is "$status" 1)"
 check "bad project id names the problem" "$(says 'is not a GCP project id')"
 check "bad project id makes no gcloud call" "$(is "$calls" "")"
 
-# Parity: one terraform test run per kept case, against the module's own
-# postconditions, with the stack the case's secret name names, so both sides
-# read the stack's schema from the module's schemas.json.
 if command -v terraform >/dev/null; then
     [ "$parity_cases" -gt 0 ] || { echo "FAIL no parity cases kept"; exit 1; }
     for stack in $(jq -r '.stacks | keys[]' "$SCRIPT_DIR/../infra/modules/principals-secret/schemas.json"); do

@@ -30,6 +30,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/v2-settings-lib.sh
 . "$ROOT/scripts/v2-settings-lib.sh"
+# The search query parser runs another repository's image.
 EXCLUDED='["google_cloud_run_v2_service.parser"]'
 
 map_keys() {

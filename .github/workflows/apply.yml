@@ -23,10 +23,10 @@
 #   3. Every other changed stack.
 #
 # Destroy guard: scripts/check-destroys.sh runs again on the plan that is
-# applied, since drift can surface a destroy at merge time. It blocks unless
-# the merged PR has the `allow-destroy` label. A dispatched run reads the label
-# from the PR of the branch's head commit, so dispatching cannot clear a
-# destroy the merge could not.
+# applied, since drift can surface a destroy at merge time. It blocks a destroy
+# of a protected resource unless the merged PR has the `allow-destroy` label. A
+# dispatched run reads the label from the PR of the branch's head commit, so
+# dispatching cannot clear a destroy the merge could not.
 name: Terraform Apply
 
 on:

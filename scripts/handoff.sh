@@ -8,9 +8,9 @@
 # only when the stacks rename something.
 #
 # Run it after foundation and every stack the table reads are applied in that
-# environment: the stack itself, and website as well for dcp. `infra` needs only
-# foundation. `docs-corpus` needs foundation and website, and in dfo-prod it
-# also reads dfo-dev's website state, so run `terraform init` in
+# environment: the stack itself, apis as well for ai, and website for dcp.
+# `infra` needs only foundation. `docs-corpus` needs foundation and website, and
+# in dfo-prod it also reads dfo-dev's website state, so run `terraform init` in
 # infra/dfo-dev/website as well, with that stack applied. Every output is read
 # and every environment checked before anything is written, so a missing one
 # changes nothing.

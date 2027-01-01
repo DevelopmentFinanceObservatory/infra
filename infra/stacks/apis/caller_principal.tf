@@ -5,10 +5,10 @@
 # `DFO_CALLER_PRINCIPAL`, or to any value while that is unset. After a rotation,
 # website and dfo-ai instances that started before it get that 503 until a new
 # revision replaces them.
-# It opens no route, only trust in a caller name, so it rotates apart from the
-# other principals. Whoever learns it can name itself as any visitor and spend
-# that visitor's allowance. With `var.allow_unauthenticated` false, that also
-# needs an invoker grant.
+# It grants trust in a caller name and opens no route, so it rotates apart from
+# the other principals. Whoever learns it can name itself as any visitor and
+# spend that visitor's allowance. With `var.allow_unauthenticated` false, that
+# also needs an invoker grant.
 # This stack applies before `ai` and `website`, since a revision that mounts a
 # missing secret fails to start.
 
