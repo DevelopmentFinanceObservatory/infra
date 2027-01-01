@@ -1,30 +1,19 @@
 #!/usr/bin/env bash
-# Environment and changed-stack resolution for .github/workflows/plan.yml and
-# .github/workflows/apply.yml.
+# Maps branches to environments and changed paths to stacks, for
+# .github/workflows/plan.yml and apply.yml. Run it from the repository root.
 #
 # Usage:
 #   terraform-stacks.sh environment <branch>
-#     Prints the environment directory under infra/ that a branch plans and
-#     applies: dfo-dev for dev, dfo-prod for main. The branch is the push's
-#     branch for an apply and the pull request's base branch for a plan. Any
-#     other branch exits 1.
-#
+#     Prints the directory under infra/ that a branch plans and applies. For a
+#     plan, <branch> is the pull request's base branch.
 #   terraform-stacks.sh changed <environment> [--allow-removed] < changed-paths
-#     Reads repository-relative paths, one per line, and prints a compact JSON
-#     array of the stacks in infra/<environment> that they change. A stack is
-#     a directory under infra/<environment>. It changes when a path falls
-#     under infra/stacks/<stack>/, infra/<environment>/<stack>/, or
-#     infra/modules/<module>/ for a module the stack calls, directly or
-#     through another module. Module calls are read from the stack's own .tf
-#     files, symlinks included, so a new module call needs no edit here.
+#     Prints a JSON array of the stacks that the paths change. A change to a
+#     module selects every stack that calls it, directly or through another
+#     module.
 #
-#     A path under infra/<environment>/<name>/ where that directory no longer
-#     exists means the change removes or renames a stack root, which leaves
-#     its resources in state with nothing to plan or apply them. That exits 1
-#     naming the stack, unless --allow-removed is given, which reports it and
-#     maps the rest. Destroy the stack's resources before removing its root.
-#
-# Run from the repository root.
+# A path under a stack root that no longer exists exits 1, since the stack's
+# resources would stay in state with nothing to plan or apply them. Destroy them
+# before removing the root. --allow-removed reports the root and maps the rest.
 set -euo pipefail
 
 fail() {
@@ -32,8 +21,6 @@ fail() {
     exit 1
 }
 
-# annotate <error|warning> <message> prints the message to stderr, as a
-# workflow annotation when running in GitHub Actions.
 annotate() {
     if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
         echo "::$1::$2" >&2
@@ -50,11 +37,10 @@ environment_for_branch() {
     esac
 }
 
-# Local module names a directory's .tf files call, one per line. Matches
-# sources such as "../../modules/cloud-run-service" from a stack root and
-# "../cloud-run-service" from inside infra/modules. A module whose directory
-# no longer exists stays in the list, so a change that deletes it selects the
-# stacks that still call it.
+# Matches sources such as "../../modules/cloud-run-service" from a stack root
+# and "../cloud-run-service" from inside infra/modules. A deleted module stays
+# in the list, so a change that deletes it selects the stacks that still call
+# it.
 module_calls() {
     local dir="$1"
     set -- "$dir"/*.tf
@@ -64,7 +50,6 @@ module_calls() {
         sort -u
 }
 
-# Every module a stack root reaches, one per line.
 stack_modules() {
     local seen="" queue next name
     queue="$(module_calls "$1")"
@@ -81,8 +66,6 @@ stack_modules() {
     printf '%s\n' $seen
 }
 
-# Stack names, one per line, that paths under <root>/<name>/ name but that
-# have no directory under <root>.
 removed_stacks() {
     local root="$1" path name
     while IFS= read -r path; do

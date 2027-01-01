@@ -1,21 +1,15 @@
 #!/usr/bin/env bash
+# Attaches GEMINI_API_KEY to a Cloud Run service, sourced from Secret Manager.
 #
-# Attach GEMINI_API_KEY to a Cloud Run service, sourced from Secret Manager.
+# infra/stacks/dcp/dfo.tf calls it after the Data Commons stack module deploys
+# the service, since the module builds the secret env vars from a hard-coded
+# list. It is idempotent, so it is safe to run by hand with the same arguments.
 #
-# Called from infra/stacks/dcp/dfo.tf after the Data Commons stack module
-# deploys the service — the module builds that service's secret env vars from a
-# hard-coded list and takes no input for adding more, so the key has to go on
-# afterwards. Safe to run by hand with the same arguments; it is idempotent.
-#
-# Talks to the Cloud Run Admin v2 API directly rather than shelling out to
-# `gcloud run services update`. gcloud validates every entry in the service's
-# existing run.googleapis.com/secrets annotation against a pattern requiring a
-# NUMERIC project ("^projects/[0-9]{1,19}/secrets/..."), while Terraform writes
-# those paths with the project ID. gcloud therefore rejects a service Terraform
-# manages, with "Invalid secret path ... in annotation", before it does any
-# work. The v2 API applies no such constraint.
-#
-# Usage: set-search-api-gemini-key.sh PROJECT REGION SERVICE SECRET_NAME
+# It calls the Cloud Run Admin v2 API because `gcloud run services update`
+# rejects a service Terraform manages, with "Invalid secret path ... in
+# annotation". gcloud accepts only a numeric project in the
+# run.googleapis.com/secrets annotation, and Terraform writes the project ID
+# there.
 set -euo pipefail
 
 if [ "$#" -ne 4 ]; then
@@ -39,15 +33,13 @@ done
 token=$(gcloud auth print-access-token)
 auth="Authorization: Bearer ${token}"
 
-# Read-modify-write, so it has to tolerate a concurrent writer — the ingestion
-# workflow also updates this service. The etag makes a racing PATCH fail with
-# 409/412 instead of silently clobbering the other write; retry re-reads.
+# The ingestion workflow also updates this service. The etag makes a racing
+# PATCH fail with 409 or 412, and the retry reads the service again.
 for attempt in 1 2 3; do
   service_json=$(curl -sS -f -H "$auth" "$api")
 
-  # Replace any existing entry for this var rather than appending a duplicate,
-  # and send the whole template back: updateMask=template swaps the template
-  # wholesale, so anything dropped here would be dropped on the service.
+  # updateMask=template replaces the whole template, so anything dropped here
+  # would be dropped on the service.
   body=$(printf '%s' "$service_json" | jq -c \
     --arg name "$env_var" \
     --arg secret "$secret_path" '
@@ -92,9 +84,8 @@ for attempt in 1 2 3; do
   exit 1
 done
 
-# Wait for the rollout. Returning before the revision is serving would report
-# success while the service still runs the revision without the key, or while
-# a revision that cannot read the secret is failing to start.
+# Until the rollout ends, the service may still run the revision without the
+# key, or a revision that cannot read the secret may be failing to start.
 if [ -n "${operation:-}" ]; then
   for _ in $(seq 1 60); do
     op_json=$(curl -sS -f -H "$auth" "https://run.googleapis.com/v2/${operation}")
@@ -110,7 +101,6 @@ if [ -n "${operation:-}" ]; then
   done
 fi
 
-# Confirm the key is actually on the service, so a silent no-op can't pass.
 if ! curl -sS -f -H "$auth" "$api" \
   | jq -e --arg name "$env_var" \
       '.template.containers[0].env | map(select(.name == $name)) | length > 0' >/dev/null; then

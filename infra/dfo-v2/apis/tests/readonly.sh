@@ -5,12 +5,11 @@ cd "$(dirname "$0")/.."
 terraform test -test-directory=tests/readonly -var-file=readonly.tfvars -json -verbose |
     jq -n -e --argjson runs '["readonly", "readonly_memo"]' -f tests/readonly/check.jq
 
-# With every /v2 group and component writes on, the plan holds the same dev
-# grants, all read-only, and names no other dev resource.
+# The plan has the same dev grants with every /v2 group on.
 terraform test -test-directory=tests/consumers -var-file=readonly.tfvars -var-file=consumers.tfvars -json -verbose |
     jq -n -e --argjson runs '["consumers"]' -f tests/readonly/check.jq
 
-# The drain keeps the overlay, so the plan still holds the takedown Job.
+# The drain keeps the overlay, so the plan still has the takedown Job.
 terraform test -test-directory=tests/drain -var-file=readonly.tfvars -var-file=consumers.tfvars -var-file=drain.tfvars -json -verbose |
     jq -ne '
       [inputs | select(.type == "test_plan") | .test_plan.resource_changes
@@ -22,9 +21,8 @@ terraform test -test-directory=tests/drain -var-file=readonly.tfvars -var-file=c
          all(.[] | select(.type == "google_cloud_scheduler_job"); .paused)]
       == [true, true]'
 
-# catalogue-schedule.tfvars unpauses the origin catalogue schedule and changes
-# nothing else in the replay plan. The mock provider fills computed strings
-# with eight random characters, which differ between runs, so those are masked.
+# The mock provider fills computed strings with eight random characters, which
+# differ between runs, so those are masked.
 replay_plan() {
     terraform test -test-directory=tests/readonly -var-file=readonly.tfvars "$@" -json -verbose |
         jq -n '[inputs | select(.type == "test_plan" and ."@testrun" == "readonly") | .test_plan

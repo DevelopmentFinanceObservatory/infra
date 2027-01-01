@@ -1,19 +1,14 @@
-# The Data Commons workshop backend runs on Cloud Run as the service
-# dc-workshop-backend, under its own identity, and calls this environment's
-# private Data Commons service. The service is deployed by hand with `just
-# deploy-backend` from the dc-workshop repository and sits outside Terraform,
-# so this file holds only what it needs from the project: the account, its
-# three secrets, its grants and the repository its images push to. The
-# account holds no project-level role.
+# `just deploy-backend` in the dc-workshop repository deploys the service
+# dc-workshop-backend by hand, outside Terraform. This file has only what it
+# needs from the project. The account has no project-level role.
 resource "google_service_account" "dc_workshop_backend" {
   project      = var.project_id
   account_id   = "${var.namespace}-dc-workshop"
   display_name = "Data Commons workshop backend"
 }
 
-# Declared with no version, as the telemetry stack's hand-supplied API keys
-# are: a project owner adds each value by hand with
-# `gcloud secrets versions add`, and the backend reads its latest version.
+# Created with no version. A project owner adds each value with `gcloud secrets
+# versions add`, and the backend reads the latest.
 resource "google_secret_manager_secret" "dc_workshop_passcode" {
   secret_id = "${var.namespace}-dc-workshop-passcode"
 
@@ -30,9 +25,8 @@ resource "google_secret_manager_secret" "dc_workshop_dfo_api_key" {
   }
 }
 
-# The workshop's Gemini key has a secret of its own, so it can change without
-# touching other services. Gemini limits requests and tokens per Google Cloud
-# project, so only a key from a project the workshop alone uses has its own quota.
+# Gemini limits requests and tokens per Google Cloud project, so only a key from
+# a project that the workshop alone uses has a separate quota.
 resource "google_secret_manager_secret" "dc_workshop_gemini_api_key" {
   secret_id = "${var.namespace}-dc-workshop-gemini-api-key"
 
@@ -41,7 +35,6 @@ resource "google_secret_manager_secret" "dc_workshop_gemini_api_key" {
   }
 }
 
-# Each grant is scoped to one secret.
 resource "google_secret_manager_secret_iam_member" "dc_workshop_passcode_accessor" {
   secret_id = google_secret_manager_secret.dc_workshop_passcode.secret_id
   role      = "roles/secretmanager.secretAccessor"
@@ -80,8 +73,7 @@ output "dc_workshop_gemini_api_key_secret_id" {
   value       = google_secret_manager_secret.dc_workshop_gemini_api_key.secret_id
 }
 
-# The backend's images, pushed by the person deploying it. Ten versions stay
-# for a Cloud Run rollback, as in the website's repository.
+# Ten versions stay for a Cloud Run rollback.
 resource "google_artifact_registry_repository" "dc_workshop" {
   location      = var.region
   repository_id = "dc-workshop"

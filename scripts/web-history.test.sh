@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
-# End-to-end tests for load-ga4-history.sh, load-search-console-history.sh,
-# load-cloudflare-history.sh, load-cloudflare-pages-history.sh and
-# load-website-page-history.sh against stub
-# `curl`, `gcloud`, `terraform` and `sleep` commands, so nothing reaches
-# Google. The curl stub answers the GA4 and Search Console calls with
-# the hand-written responses in testdata/web-history, written to the shape the
-# APIs document, and answers every BigQuery call with a job. It keeps each
-# request body and each staged upload, so the cases assert what was asked
-# for and what would land in BigQuery. checks.yml runs it on every pull request
-# through scripts/run-tests.sh. To run it by hand:
-#   scripts/web-history.test.sh
+# Tests for the load-*-history.sh loaders against stub `curl`, `gcloud`,
+# `terraform` and `sleep`. testdata/web-history has hand-written responses in
+# the shape the APIs document.
 # shellcheck disable=SC2016 # backticks in expected SQL quote BigQuery table names
 set -euo pipefail
 
@@ -27,17 +19,11 @@ cp "$SCRIPT_DIR"/web-history-lib.sh "$SCRIPT_DIR"/load-ga4-history.sh "$SCRIPT_D
 export STUB_LOG="$WORK/calls.log" STUB_STATE="$WORK/state" STUB_FIXTURES="$FIXTURES"
 export WEB_HISTORY_PAGE_SIZE=2
 
-# curl: logs `curl <method> <url>`, keeps its arguments in $STUB_STATE/argv
-# and the contents of any `-H @file` in $STUB_STATE/headers. A GA4 runReport or
-# Search Console query answers with testdata/web-history/<api>-<dimensions>-<offset>.json, and its
-# body is kept as $STUB_STATE/requests/<n>.json in call order. A BigQuery
-# upload keeps its rows as $STUB_STATE/staged/<table>.json and answers with a
-# running job; a job GET answers done. A BigQuery job insert keeps its query
-# as $STUB_STATE/query.sql and answers done, or failed when
-# $STUB_QUERY_FAILS is set. A URL containing $STUB_HTTP_ERROR answers 403. A
-# report whose dimensions, joined by _, are listed in $STUB_EMPTY answers with
-# the recorded empty page instead, and with $STUB_VARIANT set, a report whose
-# fixture has a <name>-$STUB_VARIANT.json variant answers with that.
+# curl: keeps its arguments, headers, request bodies, staged rows and query
+# under $STUB_STATE. A report answers with
+# testdata/web-history/<api>-<dimensions>-<offset>.json, or its -$STUB_VARIANT
+# variant. Dimensions listed in $STUB_EMPTY answer with an empty page, and a URL
+# containing $STUB_HTTP_ERROR answers 403.
 cat >"$WORK/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 method="" out="" body="" url=""
@@ -100,15 +86,11 @@ case "$url" in
 *) answer 404 "{\"error\": \"stub has no route for $url\"}" ;;
 esac
 STUB
-# gcloud: logs its arguments and prints a token.
 cat >"$WORK/bin/gcloud" <<'STUB'
 #!/usr/bin/env bash
 echo "gcloud $*" >>"$STUB_LOG"
 echo stub-token
 STUB
-# terraform: `output -json NAME` prints the three web_history outputs as an
-# applied prod telemetry stack would, naming the root it ran in. With
-# $STUB_UNAPPLIED set, every output is missing.
 cat >"$WORK/bin/terraform" <<'STUB'
 #!/usr/bin/env bash
 echo "terraform ${PWD#*/repo/} $*" >>"$STUB_LOG"
@@ -134,8 +116,6 @@ done
 failures=0
 checked=0
 
-# run <script> <args...>: runs a loader with a fresh log and state, leaving
-# its status in $status, its output in $out and the log in $calls.
 run() {
     local script="$1"
     shift
@@ -149,8 +129,6 @@ run() {
     calls="$(cat "$STUB_LOG")"
 }
 
-# check <label> <true|false>: records a pass or failure, showing the last
-# run's output and calls on failure.
 check() {
     local label="$1" ok="$2"
     checked=$((checked + 1))
@@ -168,14 +146,10 @@ says() { [[ "$out" == *"$1"* ]] && echo true || echo false; }
 has() { [[ "$calls" == *"$1"* ]] && echo true || echo false; }
 lacks() { [[ "$calls" != *"$1"* ]] && echo true || echo false; }
 is() { [ "$1" = "$2" ] && echo true || echo false; }
-# staged <table>: the rows the last run uploaded for <table>, sorted.
 staged() { jq -cS . "$STUB_STATE/staged/_staging_$1.json" | LC_ALL=C sort; }
-# request <n> <jq>: a field of the last run's nth API request.
 request() { jq -c "$2" "$STUB_STATE/requests/$1.json"; }
 query_has() { grep -qF -- "$1" "$STUB_STATE/query.sql" && echo true || echo false; }
 
-# 1. GA4: pages are paged by offset until a short page, page rows are staged
-# as returned, and the day totals come from their own report.
 run load-ga4-history.sh 123456789 2026-10-05 2026-10-07
 check "ga4 load exits 0" "$(is "$status" 0)"
 check "ga4 reads the outputs from the prod telemetry root" "$(has "terraform infra/dfo-prod/telemetry output -json web_history_service_account")"
@@ -203,10 +177,7 @@ check "ga4 inserts the staged totals" "$(query_has "INSERT INTO \`test-project.w
 check "ga4 replaces inside one transaction and drops staging after" "$(is "$(grep -E '^(BEGIN|DELETE|COMMIT|DROP)' "$STUB_STATE/query.sql" | cut -d' ' -f1 | tr '\n' ' ')" "BEGIN DELETE DELETE COMMIT DROP DROP ")"
 check "ga4 prints rows per day, with 0 for an empty day" "$(says "$(printf 'date\tga4_pages_daily\tga4_daily\n2026-10-05\t3\t1\n2026-10-06\t1\t1\n2026-10-07\t0\t0')")"
 
-# 2. Search Console: paged by startRow, final web data by date and page and
-# by date alone, with no query dimension, query strings and fragments stripped
-# and their rows summed, and position on the bulk export's scale (top is 0)
-# weighted by impressions.
+# Position is on the bulk export's scale (top is 0), weighted by impressions.
 run load-search-console-history.sh sc-domain:developmentfinance.org 2026-10-05 2026-10-07
 check "search console load exits 0" "$(is "$status" 0)"
 check "search console impersonates with the webmasters scope" "$(has "--scopes=https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/bigquery")"
@@ -225,9 +196,8 @@ check "search console deletes the range from the page table" "$(query_has "DELET
 check "search console deletes the range from the totals table" "$(query_has "DELETE FROM \`test-project.web_history.search_console_daily\` WHERE date BETWEEN DATE '2026-10-05' AND DATE '2026-10-07';")"
 check "search console prints rows per day" "$(says "$(printf 'date\tsearch_console_pages_daily\tsearch_console_daily\n2026-10-05\t2\t1\n2026-10-06\t0\t0\n2026-10-07\t0\t1')")"
 
-# 3. A table with no rows in the range uploads nothing and still has its
-# range deleted, so a rerun clears stale rows. Its CREATE still runs, before
-# the transaction.
+# A table with no rows still has its range deleted, so a rerun clears stale
+# rows.
 STUB_EMPTY=date_pagePath run load-ga4-history.sh 123456789 2026-10-05 2026-10-07
 check "one empty table exits 0" "$(is "$status" 0)"
 check "one empty table uploads only the other" "$(is "$(ls "$STUB_STATE/staged")" _staging_ga4_daily.json)"
@@ -242,15 +212,13 @@ check "empty range deletes both ranges in one transaction, with no insert or dro
 check "empty range deletes the range from the page table" "$(query_has "DELETE FROM \`test-project.web_history.search_console_pages_daily\` WHERE date BETWEEN DATE '2026-10-05' AND DATE '2026-10-07';")"
 check "empty range prints 0 for every day" "$(says "$(printf '2026-10-05\t0\t0\n2026-10-06\t0\t0\n2026-10-07\t0\t0')")"
 
-# 4. GA4 rows repeating a day and page path stop the run before BigQuery, since
-# users and sessions do not sum across rows.
+# Users and sessions do not sum across rows, so a repeated day and path stops
+# the run.
 STUB_VARIANT=duplicate run load-ga4-history.sh 123456789 2026-10-05 2026-10-07
 check "ga4 duplicate exits 1" "$(is "$status" 1)"
 check "ga4 duplicate names the day and path" "$(says "$(printf 'more than one row for these days and page paths:\n2026-10-05 /data')")"
 check "ga4 duplicate loads nothing" "$(lacks "bigquery.googleapis.com")"
 
-# 5. An end date less than 4 days old (UTC) is refused, and one exactly 4
-# days old loads.
 latest="$(jq -rn 'now - 4 * 86400 | todate[0:10]')"
 too_late="$(jq -rn 'now - 3 * 86400 | todate[0:10]')"
 run load-search-console-history.sh sc-domain:developmentfinance.org 2026-10-05 "$too_late"
@@ -261,7 +229,6 @@ check "ga4 refuses an end date 3 days old with no calls" "$(is "$status/$calls" 
 run load-ga4-history.sh 123456789 2026-10-05 "$latest"
 check "ga4 loads an end date 4 days old" "$(is "$status" 0)"
 
-# 6. Bad arguments are refused before any Terraform, gcloud or API call.
 for args in "" "123456789 2026-10-05" "12345abc 2026-10-05 2026-10-07" "123456789 2026-02-30 2026-03-01" "123456789 2026-10-07 2026-10-05" "123456789 05/10/2026 2026-10-07"; do
     # shellcheck disable=SC2086 # split the case into its arguments
     run load-ga4-history.sh $args
@@ -273,29 +240,22 @@ for args in "sc-domain:developmentfinance.org 2026-10-05" "https://developmentfi
     check "search console refuses [$args] with no calls" "$(is "$status/$calls" "2/")"
 done
 
-# 7. An unapplied stack stops the run before a token is minted.
 STUB_UNAPPLIED=1 run load-ga4-history.sh 123456789 2026-10-05 2026-10-07
 check "unapplied stack exits 1" "$(is "$status" 1)"
 check "unapplied stack names the output" "$(says "Terraform output web_history_service_account not found")"
 check "unapplied stack mints no token" "$(lacks "gcloud")"
 
-# 8. An API error stops the run with its status and body, before BigQuery.
 STUB_HTTP_ERROR=searchAnalytics run load-search-console-history.sh https://developmentfinance.org/ 2026-10-05 2026-10-07
 check "api error exits non-zero" "$(is "$status" 1)"
 check "api error prints the status" "$(says "answered HTTP 403:")"
 check "api error prints the body" "$(says "User does not have sufficient permissions")"
 check "api error loads nothing" "$(lacks "bigquery.googleapis.com")"
 
-# 9. A failed BigQuery job stops the run with its errors, and prints no days.
 STUB_QUERY_FAILS=1 run load-ga4-history.sh 123456789 2026-10-05 2026-10-07
 check "failed job exits non-zero" "$(is "$status" 1)"
 check "failed job prints its errors" "$(says "Syntax error")"
 check "failed job prints no rows per day" "$(is "$(says "Rows per day")" false)"
 
-# 10. Cloudflare: the file's rows are staged sorted and cut to the table's
-# three fields, with a BigQuery-only token. Cloudflare's figures are final once
-# the UTC day ends, so an end date of yesterday loads and one of today is
-# refused.
 run load-cloudflare-history.sh "$FIXTURES/cloudflare.jsonl" 2026-10-05 2026-10-07
 check "cloudflare load exits 0" "$(is "$status" 0)"
 check "cloudflare impersonates with the BigQuery scope alone" "$(has "--impersonate-service-account=web-history@test-project.iam.gserviceaccount.com --scopes=https://www.googleapis.com/auth/bigquery")"
@@ -316,8 +276,6 @@ run load-cloudflare-history.sh "$WORK/today.jsonl" "$today" "$today"
 check "cloudflare refuses an end date of today with no calls" "$(is "$status/$calls" "2/")"
 check "the refusal names yesterday as the latest end date" "$(says "the latest end date today is $yesterday")"
 
-# 11. A file that cannot load as given is refused before any Terraform,
-# gcloud or BigQuery call, naming what is wrong.
 bad_file() { printf '%s\n' "$@" >"$WORK/bad.jsonl"; }
 day5='{"date":"2026-10-05","page_loads":1,"verified_bot_page_loads":0}'
 bad_file "$day5" '{"date":"2026-10-08","page_loads":1,"verified_bot_page_loads":0}'
@@ -348,10 +306,6 @@ for args in "$FIXTURES/cloudflare.jsonl 2026-10-05" "$WORK/missing.jsonl 2026-10
     check "cloudflare refuses [${args#"$WORK"/}] with no calls" "$(is "$status/$calls" "2/")"
 done
 
-# 12. Cloudflare per page: the file's rows are staged sorted and cut to the
-# table's four fields, with a BigQuery-only token. One day may hold several
-# paths, and a repeated day and path, a path that does not start with / and
-# the daily loader's bad rows are refused before any call.
 run load-cloudflare-pages-history.sh "$FIXTURES/cloudflare-pages.jsonl" 2026-10-05 2026-10-07
 check "cloudflare pages load exits 0" "$(is "$status" 0)"
 check "cloudflare pages impersonate with the BigQuery scope alone" "$(has "--impersonate-service-account=web-history@test-project.iam.gserviceaccount.com --scopes=https://www.googleapis.com/auth/bigquery")"
@@ -400,10 +354,6 @@ for args in "$FIXTURES/cloudflare-pages.jsonl 2026-10-05" "$WORK/missing.jsonl 2
     check "cloudflare pages refuse [${args#"$WORK"/}] with no calls" "$(is "$status/$calls" "2/")"
 done
 
-# 13. Website page views. The file's rows are staged sorted and cut to the
-# table's three fields, with a BigQuery-only token. The start may not be before
-# the day the public domain reached the service, and yesterday is the latest
-# end date.
 run load-website-page-history.sh "$FIXTURES/website-page-history.jsonl" 2026-10-14 2026-10-16
 check "website page views load exits 0" "$(is "$status" 0)"
 check "website page views impersonate with the BigQuery scope alone" "$(has "--impersonate-service-account=web-history@test-project.iam.gserviceaccount.com --scopes=https://www.googleapis.com/auth/bigquery")"

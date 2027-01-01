@@ -1,6 +1,3 @@
-// Tests for redact-principals.js. checks.yml runs them on every pull request
-// through scripts/run-tests.sh. To run them by hand:
-//   node --test .github/scripts/redact-principals.test.js
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -18,8 +15,7 @@ const listFile = (lines) => {
 };
 
 test("replaces every occurrence, the longer value whole", () => {
-  // The file is sorted, as mask-principals.sh writes it, so the shorter
-  // address comes first.
+  // Sorted, as mask-principals.sh writes it, so the shorter address comes first.
   const redact = redactor(
     listFile(["devs@example.org", "group:devs@example.org"]),
   );

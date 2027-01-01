@@ -1,9 +1,7 @@
-# The stored-reference collector (dfo-website's
-# `node dist/collect-identity-references.cjs`) runs as an execution of the
-# Library share check Job and writes its part as the runtime account. The
-# account creates objects under this prefix of the Datasets working bucket
-# (the dcp stack) and nowhere else, and cannot read, list, overwrite or delete
-# them. The bucket deletes each part after 30 days.
+# For dfo-website's `node dist/collect-identity-references.cjs`, which runs as
+# an execution of the Library share check Job. The runtime account creates
+# objects under this prefix and nowhere else, and cannot read, list, overwrite
+# or delete them. The bucket deletes each part after 30 days.
 locals {
   reference_parts_bucket = "${var.project_id}-datasets-working"
   reference_parts_prefix = "website-identity-references/"

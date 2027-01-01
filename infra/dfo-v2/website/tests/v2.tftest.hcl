@@ -70,7 +70,6 @@ run "private_service_without_extras" {
     error_message = "The website mounts the signing key the API root creates, at the pinned version."
   }
 
-  # The switch set follows the API overlay's mounts (env.auto.tfvars).
   assert {
     condition     = alltrue(values(var.website_v2))
     error_message = "v2 turns on every website switch."

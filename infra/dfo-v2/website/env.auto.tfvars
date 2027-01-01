@@ -1,6 +1,5 @@
 # Pass the platform root's psc_service_attachment_uri and dns_name outputs as
-# TF_VAR_platform_psc_service_attachment_uri and TF_VAR_platform_dns_name, as
-# for ../apis.
+# TF_VAR_platform_psc_service_attachment_uri and TF_VAR_platform_dns_name.
 project_id                        = "v2-fin-observatory"
 region                            = "northamerica-northeast1"
 namespace                         = "dfo-v2"
@@ -24,9 +23,8 @@ posthog_key = ""
 
 stateless_deletion_protection = true
 
-# No OAuth client is registered for v2, so the service mounts none and /login
-# offers no social sign-in. No SES role or Turnstile widget either, so no email
-# sign-in.
+# No OAuth client, SES role or Turnstile widget exists for v2, so /login offers
+# no sign-in.
 sign_in_providers = []
 
 graph_explorer_placeholder_email_domains = ["one.org", "ods.coop", "ode.partners"]
@@ -37,11 +35,10 @@ api_key_tag_secrets_version              = "1"
 # The `none` placeholder, which admits nobody.
 admin_emails_version = "1"
 
-# The website's v2 switches follow the API overlay's mounts
-# (../apis/consumers.tfvars). README.md, "Website v2 switches", says what each
-# needs. The visitor token and download citation switches sign with a key, so
-# the plan fails until the operator supplies its version as
-# TF_VAR_token_signing_key_version.
+# The switches follow the mounts of ../apis/consumers.tfvars. README.md,
+# "Website v2 switches", says what each needs. The visitor token and download
+# citation switches sign with a key, so the plan fails until the operator
+# supplies its version as TF_VAR_token_signing_key_version.
 website_v2 = {
   versions_enabled                  = true
   search_enabled                    = true
@@ -55,8 +52,7 @@ website_v2 = {
   visitor_tokens_enabled            = true
 }
 
-# v2 has no sign-in, so every tester is a guest and most share one address.
-# These give one address 500 new guests and 500 Studio prompts a UTC day, where
-# production gives 50 and 5.
+# v2 has no sign-in, so every tester is a guest, and most share one address.
+# Production gives one address 50 new guests and 5 Studio prompts a UTC day.
 guest_issue_daily_max = 500
 studio_guest_prompts  = 500

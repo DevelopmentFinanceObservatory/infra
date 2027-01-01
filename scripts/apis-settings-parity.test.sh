@@ -1,58 +1,30 @@
 #!/usr/bin/env bash
-# Five checks on the apis v2 settings.
+# Five checks on the apis v2 settings. Only the last needs terraform.
 #
-# Overlay keys, with no terraform needed: every tfvars file under
-# infra/dfo-*/apis that sets v2_settings names exactly the keys of
-# dfo-v2/apis/env.auto.tfvars, so an overlay that restates the map cannot drop
-# a key added later.
+# Overlay keys: every tfvars file under infra/dfo-*/apis that sets v2_settings
+# names exactly the keys of dfo-v2/apis/env.auto.tfvars, so an overlay that
+# restates the map cannot drop a key added later.
 #
-# Off values, with no terraform needed: each environment's env.auto.tfvars
-# sets every key to its value in OFF below, the value the application reads
-# when the variable is unset, or, in a root with a v2-on.tfvars, to one of the
-# states a turn-on passes through on the way to that file's map. The state must
-# follow from the one at the revision before the edit, so no edit skips a step.
-# OFF is this repository's record of those defaults, and the container check
-# below makes each tfvars value the one every container renders.
+# Off values: each environment's env.auto.tfvars has OFF below or, in a root
+# with a v2-on.tfvars, one of the states a turn-on passes through on the way to
+# that file's map. The state must follow from the one at the revision before the
+# edit, so no edit skips a step.
 #
-# The maps agree, with no terraform needed: dfo-dev/apis/v2-on.tfvars holds
-# production's v2_settings, and dfo-v2/apis/consumers.tfvars sets every key to its value in dfo-prod/apis/v2-on.tfvars, apart from the keys
-# V2_DIFFERS below names with a reason, so v2 tests what production runs.
+# The maps agree: dfo-dev/apis/v2-on.tfvars and dfo-v2/apis/consumers.tfvars
+# have the v2_settings of dfo-prod/apis/v2-on.tfvars, the second apart from the
+# keys V2_DIFFERS names with a reason, so v2 tests what production runs.
 #
-# Website origin, with no terraform needed: a tfvars file that mounts /v2
-# search or datasets lists its environment's website origin in
-# dfo_cors_origins.
+# Website origin: see the comment above mount_on.
 #
-# Container parity, with terraform: every Cloud Run container in the apis
-# stack that runs the application image carries every entry of the plan's
-# v2_settings input, read from the stack's v2_settings output, and of the
-# principal group in its v2_container_env output: each key present, each value
-# equal to the input's. No container may set a DFO_V2_* variable the map does
-# not name. In a plan whose principal source is account, every container must
-# also carry a non-empty DATASETS_SERVICE_TOKEN_AUDIENCE. It plans each apis root with mocked providers
-# (tests/settings in dfo-dev, dfo-prod and dfo-v2, where dfo-v2 adds an
-# account-mode run) and reads every
-# google_cloud_run_v2_service and google_cloud_run_v2_job from the plan, so a
-# new Job is covered without being named here. The dfo-v2 root also plans
-# readonly.tfvars with consumers.tfvars, the overlay it runs with
-# (tests/consumers), and the dfo-dev and dfo-prod roots plan v2-on.tfvars with
-# stand-in owner values (tests/v2on), production's also in the two states with
-# settings off, so the takedown Job and the values those overlays turn on are
-# covered too.
+# Container parity: every Cloud Run container in the apis stack that runs the
+# application image has every entry of v2_settings and of the principal group in
+# v2_container_env, with equal values, and sets no DFO_V2_* variable the map
+# does not name. The containers come from a plan with mocked providers, so a new
+# Job is covered without being named here. The rehearsal root
+# (infra/dfo-v2/rehearsal) runs the image on code defaults by design and is left
+# out.
 #
-# The search query parser service runs another repository's image and is the
-# one container left out (EXCLUDED below). The rehearsal root
-# (infra/dfo-v2/rehearsal) runs the application image on code defaults by
-# design and sits outside the apis stack, so no plan here reads it.
-#
-# It prints how many containers each plan covered and fails when a plan
-# covers none or no plan renders the map. A run that expects a validation
-# failure renders no map and is not counted. Init downloads the google
-# provider, so set TF_PLUGIN_CACHE_DIR to reuse one.
-#
-# checks.yml runs it whole on every pull request through scripts/run-tests.sh,
-# with terraform installed. Without terraform on PATH only the first four
-# checks run. To run it by hand:
-#   scripts/apis-settings-parity.test.sh
+# Init downloads the google provider, so set TF_PLUGIN_CACHE_DIR to reuse one.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -60,7 +32,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT/scripts/v2-settings-lib.sh"
 EXCLUDED='["google_cloud_run_v2_service.parser"]'
 
-# The keys of the v2_settings block in one tfvars file, sorted, one per line.
 map_keys() {
     awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 } inside { print $1 }' "$1" | sort
 }
@@ -114,8 +85,7 @@ off_values() {
         inside { gsub(/"/, "", $3); print $1 "=" $3 }' "$1" | sort
 }
 # A root with a v2-on.tfvars turns v2 on in steps, so its map is in one of five
-# states, each made from OFF or from v2-on.tfvars here, so no copy can fall
-# behind:
+# states:
 #   off      every setting off
 #   mounted  v2-on.tfvars with the settings in LAST and LINKS off
 #   unlinked v2-on.tfvars with LINKS off
@@ -139,9 +109,9 @@ with_off() {
     done
     echo "$values"
 }
-# The state of a map: $1 holds its KEY=value lines, $2 those of the root's
-# v2-on.tfvars or nothing. A key the map lacks is off, as the application reads
-# it, so a map from before a setting existed is still off.
+# $1 is the map's KEY=value lines, $2 those of the root's v2-on.tfvars or
+# nothing. A key the map lacks is off, as the application reads it, so a map
+# from before a setting existed is still off.
 state_of() {
     local mounted unlinked closed
     [ -z "$(comm -23 <(sort <<<"$1") <(echo "$OFF" | sort) | sed '/^$/d')" ] && { echo off; return; }
@@ -186,7 +156,6 @@ for f in "$ROOT"/infra/dfo-*/apis/env.auto.tfvars; do
         off_failed=1
         continue
     fi
-    # Off is open to every state, so only the others need the state before.
     [ "$state" != off ] || continue
     env="$(basename "$(dirname "$(dirname "$f")")")"
     start="$(start_of "$env")" || {
@@ -229,13 +198,10 @@ diff <(off_values "$ROOT/infra/dfo-prod/apis/v2-on.tfvars") <(off_values "$ROOT/
 }
 echo "production's map: dev turns on the same, and v2 differs in $(grep -c . <<<"$V2_DIFFERS") listed settings"
 
-# The website's origin, with no terraform needed: a tfvars file under
-# infra/dfo-*/apis whose v2_settings turns DFO_V2_MOUNT_SEARCH or
-# DFO_V2_MOUNT_DATASETS on must set dfo_cors_origins, in the same file, to a
-# list holding the website_url of its environment's website root. The
-# website's v2 pages post to /v2 through its gateway, which forwards the
-# browser's Origin, and the API refuses a /v2 POST from an Origin that list
-# lacks.
+# The website's v2 pages post to /v2 through its gateway, which forwards the
+# browser's Origin, and the API refuses a /v2 POST from an Origin that
+# dfo_cors_origins lacks. So a file that turns either mount on must list its
+# environment's website_url, in the same file.
 mount_on() {
     awk '/^v2_settings = \{/ { inside = 1; next } inside && /^\}/ { inside = 0 }
         inside && ($1 == "DFO_V2_MOUNT_SEARCH" || $1 == "DFO_V2_MOUNT_DATASETS") && $3 == "\"true\"" { found = 1 }
@@ -266,8 +232,6 @@ if ! command -v terraform >/dev/null; then
     exit 0
 fi
 
-# Reads `terraform test -json -verbose` output on stdin. Prints one line per
-# plan and exits non-zero on any mismatch or on a plan with no containers.
 check='
   [inputs | select(.type == "test_plan") | .test_plan
    | select(.output_changes.v2_container_env != null)
@@ -299,13 +263,10 @@ check='
 '
 
 
-# Each root initialises into a data directory of this run's own, so a
-# parallel script initialising the same root cannot leave this one a
-# half-written .terraform. The directories go when the script exits.
+# A data directory per run, so a parallel script initialising the same root
+# cannot leave this one a half-written .terraform.
 DATA="$(mktemp -d)"
 trap 'rm -rf "$DATA"' EXIT
-# Run in the root's directory: point TF_DATA_DIR at the root's data directory,
-# initialising it on first use.
 use_data_dir() {
     TF_DATA_DIR="$DATA/$(basename "$(dirname "$PWD")")-$(basename "$PWD")"
     export TF_DATA_DIR
@@ -329,7 +290,6 @@ run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/settings
 run "$ROOT/infra/dfo-dev/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
 run "$ROOT/infra/dfo-prod/apis" -test-directory=tests/v2on -var-file=v2-on.tfvars
-# The states between, as v2-on.tfvars with those lines off.
 for state in mounted unlinked closed; do
     case "$state" in
         mounted) names="$LAST $LINKS" ;;
@@ -345,7 +305,7 @@ for state in mounted unlinked closed; do
 done
 run "$ROOT/infra/dfo-v2/apis" -test-directory=tests/consumers -var-file=readonly.tfvars -var-file=consumers.tfvars
 
-# Each v2-on.tfvars holds placeholders for the values only the owner supplies.
+# Each v2-on.tfvars has placeholders for the values only the owner supplies.
 # Planned as committed, each one must fail its own validation.
 placeholders() {
     local env="$1"

@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end tests for setup-github-apps.sh against a stub `gh`, so nothing
-# reaches GitHub. The stub logs every call and answers environment reads as
-# setup-github-repos.sh leaves them. checks.yml runs it on every pull request
-# through scripts/run-tests.sh. To run it by hand:
-#   scripts/setup-github-apps.test.sh
+# Tests for setup-github-apps.sh against a stub `gh`.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,12 +18,10 @@ for app in pin release; do
 done
 printf '%s\n' "not a key" >"$WORK/keys/bad.pem"
 
-# gh: logs its arguments. A `secret set` also logs the stdin it was fed, as
-# `stdin=<second line>`, so a case can check which key reached which
-# secret. An environment GET answers with custom branch policies, and a
-# policy listing with `main` for production and `dev` otherwise, as
-# setup-github-repos.sh leaves them. The environment path in
-# $STUB_MISSING_ENV answers 404.
+# gh: a `secret set` also logs the second line of its stdin, so a case can check
+# which key reached which secret. An environment GET answers as
+# setup-github-repos.sh leaves it, and the path in $STUB_MISSING_ENV answers
+# 404.
 cat >"$WORK/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1 $2" = "secret set" ]; then
@@ -57,8 +51,6 @@ export PATH="$WORK/bin:$PATH"
 
 failures=0
 
-# run <args...>: runs the script with a fresh log, stdin closed, leaving
-# $status, $out and $calls.
 run() {
     : >"$STUB_LOG"
     set +e
@@ -89,8 +81,6 @@ no_key_in_output() { [[ "$out" != *SECRETBODY* ]] && echo true || echo false; }
 pin_args=(--pin-key "$WORK/keys/pin.pem" --pin-client-id Iv23liPin)
 release_args=(--release-key "$WORK/keys/release.pem" --release-client-id Iv23liRelease)
 
-# 1. Both Apps: each pair lands in its one environment, and nowhere
-# else.
 run "${pin_args[@]}" "${release_args[@]}"
 check "all exits 0" "$(is "$status" 0)"
 covered=0
@@ -109,22 +99,17 @@ check "sets no reader value" "$(lacks READER_APP)"
 check "touches no ONEcampaign repo" "$(lacks ONEcampaign)"
 check "prints no key" "$(no_key_in_output)"
 
-# 2. One App alone, as for a key rotation.
 run "${release_args[@]}"
 check "release alone exits 0" "$(is "$status" 0)"
 check "release alone writes 2 values" "$(is "$(count '^gh (variable|secret) set ')" 2)"
 check "release alone leaves pin alone" "$(lacks PIN_APP)"
 
-# 3. --dry-run reads but writes nothing, naming the key file in place of
-# its contents.
 run --dry-run "${pin_args[@]}"
 check "dry run exits 0" "$(is "$status" 0)"
 check "dry run makes no write" "$(is "$(count '^gh (variable set|secret set)')" 0)"
 check "dry run prints the key file" "$(says "DRY-RUN: gh secret set PIN_APP_PRIVATE_KEY --env dev --repo DevelopmentFinanceObservatory/dcp < $WORK/keys/pin.pem")"
 check "dry run prints no key" "$(no_key_in_output)"
 
-# 4. A missing environment stops a real run before any write. A dry run
-# reports it and goes on.
 export STUB_MISSING_ENV=repos/DevelopmentFinanceObservatory/dcp/environments/production
 run "${pin_args[@]}" "${release_args[@]}"
 check "missing environment exits 1" "$(is "$status" 1)"
@@ -136,7 +121,6 @@ check "dry run with a missing environment exits 0" "$(is "$status" 0)"
 check "dry run with a missing environment says a real run stops" "$(says 'a real run stops here')"
 unset STUB_MISSING_ENV
 
-# 5. Bad or missing input fails before any gh call.
 expect_refused() {
     local label="$1" fragment="$2"
     shift 2

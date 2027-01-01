@@ -27,9 +27,8 @@ provider "google" {
   region  = var.region
 }
 
-# The provider reads its API token from the CLOUDFLARE_API_TOKEN environment
-# variable. CI sets it from the environment secret of the same name for this
-# stack only, and a local run exports it from the keychain.
+# CI sets CLOUDFLARE_API_TOKEN from the environment secret of the same name, for
+# this stack only. A local run exports it from the keychain.
 provider "cloudflare" {}
 
 resource "google_project_service" "apis" {

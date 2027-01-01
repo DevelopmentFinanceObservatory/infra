@@ -1,5 +1,4 @@
-# Weekly advisory scan for SHA-pinned GitHub Actions. Findings appear as
-# code-scanning alerts in the Security tab.
+# Findings appear as code-scanning alerts in the Security tab.
 name: Advisory scan
 
 on:

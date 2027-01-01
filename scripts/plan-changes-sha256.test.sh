@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Scenario tests for plan-changes-sha256.sh against a stub `terraform` that
-# prints $STUB_PLAN as the plan's JSON, or fails when it is empty. checks.yml
-# runs it on every pull request through scripts/run-tests.sh. To run it by
-# hand:
-#   scripts/plan-changes-sha256.test.sh
+# Tests for plan-changes-sha256.sh against a stub `terraform` that prints
+# $STUB_PLAN, or fails when it is empty.
 set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/plan-changes-sha256.sh"
@@ -24,9 +21,8 @@ check() {
 }
 hash_of() { STUB_PLAN="$1" "$SCRIPT" tfplan; }
 
-# plan <job last_complete> <job filter> <ruleset last_updated>: a plan that
-# updates the Logpush job's filter and leaves the custom fields ruleset as it
-# is, with the computed values a refresh moves between two plans.
+# plan <job last_complete> <job filter> <ruleset last_updated>. A refresh moves
+# the first and last between two plans.
 plan() {
     cat <<JSON
 {"resource_changes": [

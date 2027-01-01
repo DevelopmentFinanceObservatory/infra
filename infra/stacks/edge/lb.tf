@@ -1,9 +1,5 @@
-# Global external Application Load Balancer in front of the website's Cloud
-# Run service. Cloudflare's proxied DNS records point at its address.
-#
-# It listens on 443 only. Cloudflare's Always Use HTTPS redirects plain HTTP
-# at the edge and connects to the origin over HTTPS, so a port-80 listener
-# would serve nobody.
+# 443 only. Cloudflare's Always Use HTTPS redirects plain HTTP at the edge and
+# connects to the origin over HTTPS, so a port-80 listener would serve nobody.
 
 resource "google_compute_global_address" "edge" {
   name       = "${var.namespace}-edge"
@@ -24,8 +20,6 @@ resource "google_compute_region_network_endpoint_group" "website" {
   depends_on = [google_project_service.apis]
 }
 
-# A serverless backend takes no timeout or health check. The Cloud Run
-# service's own request timeout applies.
 resource "google_compute_backend_service" "website" {
   name                  = "${var.namespace}-edge-website"
   load_balancing_scheme = "EXTERNAL_MANAGED"

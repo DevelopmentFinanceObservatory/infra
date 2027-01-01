@@ -1,23 +1,16 @@
 #!/usr/bin/env bash
-# Load daily Cloudflare page loads from a captured file into web_history, for
-# the days before the website's request log records status and bot fields.
+# Loads daily Cloudflare page loads from a captured file into
+# web_history.cloudflare_daily, for the days before the website's request log
+# records status and bot fields.
 #
-# Usage: scripts/load-cloudflare-history.sh <rows.jsonl> <start_date> <end_date>
-#   scripts/load-cloudflare-history.sh cloudflare.jsonl 2026-10-05 2026-10-23
+# Example: scripts/load-cloudflare-history.sh cloudflare.jsonl 2026-10-05 2026-10-23
 #
-# <rows.jsonl> holds one JSON object per line and UTC day, with date
-# (YYYY-MM-DD), page_loads and verified_bot_page_loads, as the GraphQL query in
-# infra/dfo-prod/telemetry/README.md ("Cloudflare page loads") gives them.
-# Writes web_history.cloudflare_daily, replacing every day from start to end,
-# both inclusive, so re-running a range with the same file gives the same
-# table. A day in the range that the file leaves out has no row afterwards.
-# The file must hold at least one row, every row's date must fall in the range,
-# and no date may repeat. Cloudflare's figures are final once the UTC day ends,
-# so the end date may be as late as yesterday (UTC), in place of the 4-day rule
-# of the GA4 and Search Console loaders. Today is refused, since a run replaces
-# its whole range and today's figures are still partial.
-# Runs as the telemetry stack's web_history_service_account
-# (infra/dfo-prod/telemetry/README.md, "Web history before the exports").
+# <rows.jsonl> comes from the GraphQL query in
+# infra/dfo-prod/telemetry/README.md ("Cloudflare page loads"): one JSON object
+# per UTC day, with date, page_loads and verified_bot_page_loads. A run replaces
+# every day from start to end, both inclusive, so a day that the file leaves out
+# has no row afterwards. Cloudflare's figures are final once the UTC day ends,
+# so the end date may be as late as yesterday (UTC).
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/web-history-lib.sh

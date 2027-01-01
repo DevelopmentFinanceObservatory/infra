@@ -1,6 +1,5 @@
-# The v2 testers are the API's invokers: each member of the invokers object in
-# dfo-v2-apis-principals (../apis) gets roles/run.invoker and roles/run.viewer
-# on this service too, and reaches it with `gcloud run services proxy`.
+# The API's invokers (dfo-v2-apis-principals, ../apis) are the v2 testers, and
+# reach this service with `gcloud run services proxy`.
 module "testers" {
   source = "../../modules/principals-secret"
 
@@ -18,8 +17,8 @@ resource "google_cloud_run_v2_service_iam_member" "website_tester_invoker" {
   member   = module.testers.principals.invokers[each.key]
 }
 
-# `gcloud run services proxy` reads the service before it proxies, which
-# roles/run.invoker does not allow.
+# `gcloud run services proxy` reads the service first, which roles/run.invoker
+# does not allow.
 resource "google_cloud_run_v2_service_iam_member" "website_tester_viewer" {
   for_each = toset(nonsensitive(keys(module.testers.principals.invokers)))
   project  = var.project_id
@@ -29,8 +28,8 @@ resource "google_cloud_run_v2_service_iam_member" "website_tester_viewer" {
   member   = module.testers.principals.invokers[each.key]
 }
 
-# The website's images, in their own repository so the website deployer
-# (../deploy-identity) writes nothing else, as in dev and prod's foundation.
+# In their own repository so the website deployer (../deploy-identity) writes
+# nothing else.
 resource "google_artifact_registry_repository" "website" {
   project       = var.project_id
   location      = var.region

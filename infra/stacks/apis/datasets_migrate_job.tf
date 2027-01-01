@@ -1,31 +1,14 @@
-# The Cloud Run Job that applies the Datasets API's schema migrations. It runs
-# the same image as the service, overriding the entrypoint to
-# `python -m dataset_store.migrate up`, so the migrations it applies are always
-# the ones packaged with the image being deployed.
-#
-# A Job rather than a step in the service: migrations run to completion and
-# exit, and they must land before the image that expects the new schema
-# serves traffic. The owning repo's deploy workflow refuses a push-triggered
-# deploy while HEAD carries migration files the deployed image predates.
+# Applies the Datasets API's migrations from the image being deployed. They must
+# land before the image that expects the new schema serves traffic.
 
-# The migrator's Postgres username, a plain value in env.auto.tfvars rather
-# than a remote-state read, the same rationale variables.tf records for this stack's other
-# cross-stack values. The `dcp` stack builds it as
-# "${var.namespace}-datasets-migrator" and publishes no output for it, so this
-# is a copy of the resulting name.
+# A copy: the `dcp` stack builds the name and publishes no output for it.
 variable "datasets_migrator_db_user" {
   description = "Postgres username of the built-in migrator role declared as google_sql_user.datasets_migrator in the `dcp` stack."
   type        = string
 }
 
-# Bootstrap only. The deploy pipeline moves this with `gcloud run jobs update
-# --image` before each execution, and lifecycle.ignore_changes below keeps
-# that from reading as drift.
-#
-# A real application image rather than a placeholder like the service module's
-# `gcr.io/cloudrun/hello`: a placeholder exits 0 without touching the
-# database, so an execution against a Job whose image was never updated would
-# report success having applied nothing.
+# A real dfo-apis image, since a placeholder exits 0 without touching the
+# database, and its execution would report success with nothing applied.
 variable "datasets_migrate_bootstrap_image" {
   description = "Overrides the image the migration Job is created with. The deploy pipeline replaces it per execution; null (the default) bootstraps from local.live_apis_image, the tag the apis service is currently running — always a real dfo-apis image that carries the migration runner."
   type        = string
@@ -43,9 +26,8 @@ resource "google_cloud_run_v2_job" "datasets_migrate" {
     template {
       service_account = google_service_account.datasets_migration_runner.email
 
-      # Forward-only migrations with no rollback command: a retry of a failed
-      # run would re-enter a database whose state the failure left unknown.
-      # An operator reads the logs and decides instead.
+      # Migrations go forward only, with no rollback. A retry would re-enter a
+      # database in an unknown state, so an operator reads the logs and decides.
       max_retries = 0
       timeout     = "600s"
 
@@ -54,7 +36,6 @@ resource "google_cloud_run_v2_job" "datasets_migrate" {
         command = ["python"]
         args    = ["-m", "dataset_store.migrate", "up"]
 
-        # Every v2 setting and the principal group, identical to the API service's.
         dynamic "env" {
           for_each = local.v2_container_env
           content {
@@ -62,11 +43,9 @@ resource "google_cloud_run_v2_job" "datasets_migrate" {
             value = env.value
           }
         }
-        # Plain TCP straight to the PSC endpoint address, deliberately without
-        # DATASET_STORE_INSTANCE_CONNECTION_NAME. Setting it would route the
-        # connection through the Cloud SQL Python Connector instead, which
-        # buys nothing here. The migrator is a BUILT_IN password user, so
-        # there's no IAM token for the connector to mint.
+        # DATASET_STORE_INSTANCE_CONNECTION_NAME is left out on purpose: it
+        # would route through the Cloud SQL connector, which does nothing for a
+        # password user.
         env {
           name  = "DATASET_STORE_HOST"
           value = module.psc_network.endpoint_ip_address
@@ -87,17 +66,14 @@ resource "google_cloud_run_v2_job" "datasets_migrate" {
           value = var.datasets_migrator_db_user
         }
 
-        # The runner substitutes this into 0001's GRANT statements. It names
-        # the role the grants target, and is not the identity this Job
-        # authenticates as.
+        # The role that the migrations grant to. The Job logs in as the
+        # migrator.
         env {
           name  = "DATASET_STORE_RUNTIME_DB_USER"
           value = google_sql_user.datasets_runtime.name
         }
 
-        # The runner substitutes this into 0012's `GRANT ... TO
-        # "{{WORKER_DB_USER}}"` statement, making the worker's IAM database
-        # user a member of the runtime role.
+        # Migration 0012 makes this user a member of the runtime role.
         env {
           name  = "DATASET_STORE_WORKER_DB_USER"
           value = google_sql_user.datasets_worker_runtime.name
@@ -114,9 +90,6 @@ resource "google_cloud_run_v2_job" "datasets_migrate" {
         }
       }
 
-      # Direct VPC egress onto this stack's PSC subnet, the same path the
-      # service uses. PRIVATE_RANGES_ONLY keeps everything else on the
-      # default internet route: the Job needs no outbound public access.
       vpc_access {
         network_interfaces {
           network    = module.psc_network.network_id
@@ -143,9 +116,6 @@ resource "google_cloud_run_v2_job" "datasets_migrate" {
   ]
 }
 
-# The deployer updates this Job's image and executes it with `--wait`. Cloud
-# Run Developer supplies that Job-scoped access. The deployer's actAs grant on
-# the runner is in datasets_access.tf.
 resource "google_cloud_run_v2_job_iam_member" "datasets_migrate_deployer_run_developer" {
   project  = google_cloud_run_v2_job.datasets_migrate.project
   location = google_cloud_run_v2_job.datasets_migrate.location

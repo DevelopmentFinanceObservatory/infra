@@ -25,9 +25,7 @@ override_resource {
   }
 }
 
-# Every setting off and no owner value, so each run tests the stack from the
-# off state whatever env.auto.tfvars holds. A run that needs another value
-# sets it.
+# The off state, whatever env.auto.tfvars sets.
 variables {
   v2_settings = {
     DFO_V2_MOUNT_SERVICE      = "false"

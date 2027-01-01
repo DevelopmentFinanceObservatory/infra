@@ -1,109 +1,32 @@
-# Terraform apply on merge to dev or main (issue #10).
+# Applies the stacks a push to dev or main changed: `infra/dfo-dev` from dev
+# and `infra/dfo-prod` from main. apply-stack.yml applies each one.
 #
-# What this does
-# ---------------
-# On every push to `dev` or `main` that touches `infra/**`, this workflow:
-#   1. Detects which of this repo's environment stacks changed since the
-#      branch's previous commit, with the same `scripts/terraform-stacks.sh`
-#      rules plan.yml uses.
-#   2. Applies the changed stacks in three tiers (see "Tiered ordering"
-#      below): `foundation`, then the changed producer stacks, then every
-#      other changed stack. Each call delegates the actual
-#      init/validate/plan/apply to apply-stack.yml, a reusable workflow, so
-#      the three call sites share one body instead of duplicating it.
-#   3. Each apply-stack.yml call upserts its own apply-result comment on the
-#      PR associated with the merged commit (if one can be found).
+# dcp: every apply shows a diff, from timestamp-based triggers in the stack.
+# That is expected, not drift.
 #
-# Environment
-# -----------
-# `scripts/terraform-stacks.sh environment` maps the pushed branch to its
-# environment: `dev` applies `infra/dfo-dev`, `main` applies `infra/dfo-prod`,
-# and any other branch fails `Detect changed stacks` before anything applies.
-# A dispatch applies from the branch it was dispatched on, by the same rule.
-# apply-stack.yml runs each dfo-dev apply in the `dev` GitHub environment and
-# each dfo-prod apply in `production`. Each holds its own environment's
-# `WIF_PROVIDER` and `WIF_APPLY_SA`, and the repo holds none.
+# Merge gate: each applier's WIF trust names a branch and a GitHub environment
+# (the foundation stack's `applier_wif_ref` and `applier_wif_environment`):
+# `refs/heads/dev` with `dev`, and `refs/heads/main` with `production`. Each
+# environment admits only its branch, so only a workflow running on merged code
+# can impersonate an applier. `dev` requires no approval. In `production` the
+# `release` reviewers approve each apply job before it starts, and edge-logs
+# takes two approvals (apply-stack.yml, "Reviewed stacks").
 #
-# dcp
-# ---
-# `dcp`'s non-secret config is committed in `dfo.auto.tfvars`, and its Data
-# Commons API key is sourced from Secret Manager via a data source and merged
-# into `module.stack.auth_config` by an override file — the value is
-# provider-marked `sensitive` and renders as `(sensitive value)` in apply
-# output. The applier needs no new grant — it already holds project-wide
-# `roles/secretmanager.admin`. Note dcp applies always show a diff
-# (timestamp-based triggers in the stack), so the comment never says "No
-# changes" for dcp — that's expected, not drift.
+# Tiered ordering: each tier starts once the tiers before it have succeeded or
+# been skipped.
+#   1. `foundation`, which grants the applier the project roles that other
+#      stacks' resources need.
+#   2. Producers, which create resources other stacks read. `apis` creates the
+#      principals that the website and ai services mount, and a Cloud Run
+#      revision that mounts a secret that does not exist fails to start. Add a
+#      stack to this tier in `PRODUCER_STACKS`.
+#   3. Every other changed stack.
 #
-# No standalone fmt job
-# ----------------------
-# Formatting is already enforced pre-merge: the plan workflow's `fmt` job is
-# a required status check for merging to `dev` and `main`, so anything
-# landing here is already `fmt`-clean. apply.yml stays lean and skips
-# re-checking it.
-#
-# Privileged applier / with locking
-# -----------------------------------
-# Auth uses the `dfo-infra-applier` service account (WIF), which (unlike the
-# planner) can write the GCS state lock object, so every apply below runs
-# with normal locking — no `-lock=false`.
-#
-# Merge gate
-# -----------
-# Each applier's WIF trust names a branch and a GitHub environment (the
-# foundation stack's `applier_wif_ref` and `applier_wif_environment`):
-# `refs/heads/dev` with `dev` for dfo-dev, `refs/heads/main` with
-# `production` for dfo-prod. Each environment admits
-# only its branch, so only a workflow running on merged code can impersonate
-# an applier. `dev` requires no approval. Its ruleset requires
-# `Changed stacks planned`, `terraform fmt check`, and
-# `Prod pin placeholder unchanged`. `main` requires one approval, and the
-# `production` environment's `release` reviewers approve each prod apply job
-# before it starts. edge-logs takes two approvals, one for its plan and one
-# for its apply (apply-stack.yml, "Reviewed stacks").
-#
-# Tiered ordering
-# ---------------
-# Changed stacks apply in three tiers, each starting once the tiers before it
-# have succeeded or been skipped:
-#   1. `foundation`. foundation.tf's applier_project_roles grants the applier
-#      SA itself whatever project-level IAM other stacks' resources need, so a
-#      stack that needs a role foundation just added (e.g. apis's
-#      google_cloud_tasks_queue needing roles/cloudtasks.queueAdmin) has to
-#      run after foundation's apply lands the grant.
-#   2. Producers: stacks that create resources other stacks read. `apis`
-#      creates the datasets pin principal the website mounts and the
-#      live-refresh principal the ai and website services mount, and a Cloud
-#      Run revision that mounts a secret that does not exist yet fails to
-#      start. The list is `PRODUCER_STACKS` in `detect`'s split step, the one
-#      place to add a stack to this tier.
-#   3. Consumers: every other changed stack.
-# `detect` splits the changed stacks into one output per tier.
-# `apply-foundation` applies foundation alone; `apply-producers` and `apply`
-# are matrices over the producer and consumer outputs. A tier is skipped when
-# none of its stacks changed. A failure in any tier skips every later tier,
-# and within a matrix `fail-fast: false` lets the other stacks of the same
-# tier finish.
-#
-# Shared concurrency group
-# -------------------------
-# Each apply-stack.yml call uses `concurrency: terraform-<env>-<stack>`, the
-# same group name plan.yml uses, so a plan and an apply for the same stack
-# can never run concurrently and race on state. `cancel-in-progress: false`
-# so a queued apply is never cancelled mid-run.
-#
-# Destroy guard + saved-plan apply (#18)
-# --------------------------------------
-# apply-stack.yml runs `plan -out=tfplan` -> `scripts/check-destroys.sh` ->
-# `apply tfplan`, so the plan that clears the destroy guard is exactly what
-# gets applied (not a fresh re-plan). The guard blocks a delete/replace of a
-# data-bearing resource (Spanner, GCS bucket, BigQuery reservation, secret)
-# unless the merged PR carries the `allow-destroy` label — a backstop to
-# plan.yml's and plan-prod.yml's pre-merge checks, since drift can surface a
-# destroy at merge time. A dispatched run resolves that label from the PR
-# associated with the head of the dispatched branch, which is the same
-# commit and the same label the push-triggered apply saw, so dispatching
-# cannot clear a destroy the merge could not.
+# Destroy guard: scripts/check-destroys.sh runs again on the plan that is
+# applied, since drift can surface a destroy at merge time. It blocks unless
+# the merged PR has the `allow-destroy` label. A dispatched run reads the label
+# from the PR of the branch's head commit, so dispatching cannot clear a
+# destroy the merge could not.
 name: Terraform Apply
 
 on:
@@ -111,24 +34,20 @@ on:
     branches: [dev, main]
     paths:
       - "infra/**"
-  # Re-apply one stack from dev or main without a commit that touches it.
-  # Needed when a stack has to be applied but nothing in it changed:
-  # confirming a WIF binding still authenticates, recovering from drift, or
-  # re-running an apply that failed on a transient error. Without this the
-  # only way to ask for an apply is to manufacture a commit under infra/**.
+  # Re-applies one stack without a commit that touches it: to confirm a WIF
+  # binding still authenticates, to recover from drift, or to retry an apply
+  # that failed on a transient error.
   workflow_dispatch:
     inputs:
-      # A free string, checked against the directories under this repo's
-      # environment in `detect`, since the two environments hold different
-      # stacks.
+      # A free string, checked in `detect`, since the two environments have
+      # different stacks.
       stack:
         description: "Stack to apply, from the head of the chosen branch (dev or main): a directory under infra/<env>"
         required: true
         type: string
 
-# Each job names the permissions it uses. The three `uses:` caller jobs
-# grant apply-stack.yml the three its jobs use, since a called workflow can
-# only narrow what its caller grants.
+# The three `uses:` jobs grant the permissions apply-stack.yml's jobs use, since
+# a called workflow can only narrow what its caller grants.
 permissions: {}
 
 jobs:
@@ -139,14 +58,11 @@ jobs:
     permissions:
       contents: read
     outputs:
-      # A skipped step's outputs are empty, so exactly one of these two is
-      # ever set and the fallback picks it. A push that changed no stack
-      # yields the literal '[]', which is truthy here and correctly stops the
-      # apply jobs below rather than falling through to the dispatch branch.
+      # Exactly one of the two is set. A push that changed no stack yields '[]',
+      # which is truthy, so it stops the apply jobs and does not fall through to
+      # the dispatch output.
       env: ${{ steps.env.outputs.env }}
       stacks: ${{ steps.changed.outputs.stacks || steps.dispatch.outputs.stacks }}
-      # `stacks` split into the second and third tiers, applied by the
-      # `apply-producers` and `apply` matrices below; see "Tiered ordering".
       producer_stacks: ${{ steps.split.outputs.producer_stacks }}
       consumer_stacks: ${{ steps.split.outputs.consumer_stacks }}
     steps:
@@ -179,14 +95,11 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
         with:
-          # Naming the pushed branch as the base makes paths-filter diff
-          # against the branch's previous commit. Without it a push to a
-          # non-default branch diffs against its merge-base with the default
-          # branch, which re-applies every stack changed since the last release.
-          # On a push paths-filter runs `git fetch` for the previous commit.
-          # Checkout persists no credentials, so that fetch is anonymous and
-          # works only because this repository is public. If it goes
-          # private, pass `token: ${{ github.token }}` here.
+          # Without `base`, a push to a non-default branch diffs against its
+          # merge base with the default branch, which re-applies every stack
+          # changed since the last release. paths-filter fetches the previous
+          # commit anonymously, since checkout persists no credentials. If this
+          # repository goes private, pass `token: ${{ github.token }}` here.
           base: ${{ github.ref_name }}
           list-files: json
           filters: |
@@ -200,8 +113,8 @@ jobs:
           ENV_DIR: ${{ steps.env.outputs.env }}
           FILES: ${{ steps.filter.outputs.infra_files }}
         # --allow-removed: the PR's plan already failed a removed stack root
-        # unless it carried allow-destroy, and a root that no longer exists
-        # has nothing to apply. The removal still shows as a warning.
+        # unless it carried allow-destroy, and a removed root has nothing to
+        # apply.
         run: |
           stacks="$(jq -r '.[]' <<<"${FILES:-[]}" | scripts/terraform-stacks.sh changed "$ENV_DIR" --allow-removed)"
           echo "Changed stacks in infra/$ENV_DIR: $stacks"
@@ -211,8 +124,7 @@ jobs:
         id: split
         env:
           STACKS: ${{ steps.changed.outputs.stacks || steps.dispatch.outputs.stacks }}
-          # Stacks that create resources other stacks read; see "Tiered
-          # ordering".
+          # See "Tiered ordering".
           PRODUCER_STACKS: '["apis"]'
         run: |
           echo "producer_stacks=$(jq -c --argjson p "$PRODUCER_STACKS" '[.[] | select(IN($p[]))]' <<<"$STACKS")" >> "$GITHUB_OUTPUT"
@@ -234,10 +146,8 @@ jobs:
   apply-producers:
     name: apply (${{ matrix.stack }})
     needs: [detect, apply-foundation]
-    # always(): the default `needs`-implied condition is success() on every
-    # needed job, and a skipped apply-foundation (foundation didn't change)
-    # is not a success — so this has to state explicitly that "succeeded or
-    # was skipped" is the pass condition, or a run that only touches, say,
+    # always(): the default condition is success() on every needed job, and a
+    # skipped apply-foundation is not a success, so a run that touches only
     # `apis` would never apply it.
     if: |
       always() &&
@@ -278,10 +188,8 @@ jobs:
     with:
       environment: ${{ needs.detect.outputs.env }}
       stack: ${{ matrix.stack }}
-    # The edge and edge-logs stacks, consumers in dfo-prod only, need the
-    # `production` environment's CLOUDFLARE_API_TOKEN. This job declares no
-    # environment, so this caller cannot name that secret, so `inherit` lets
-    # apply-stack.yml's own `environment: production` job read it.
-    # apply-stack.yml hands it to terraform for those two stacks only. The
-    # foundation and producer calls above run without it.
+    # The edge and edge-logs stacks need the `production` environment's
+    # CLOUDFLARE_API_TOKEN. This job declares no environment and cannot name
+    # that secret, so `inherit` lets apply-stack.yml's `production` jobs read
+    # it. They hand it to terraform for those two stacks only.
     secrets: inherit # zizmor: ignore[secrets-inherit] only apply-stack.yml's environment-scoped jobs read the inherited secret; see above

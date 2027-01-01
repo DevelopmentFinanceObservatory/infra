@@ -1,5 +1,3 @@
-# The API is a child module. Inspect the final container environment alongside
-# the worker and jobs, including resources added outside the root module.
 def check($ok; $message): if $ok then . else error($message) end;
 def dev: "dev-fin-observatory";
 def mixer: "dfo-dev-dc-datacommons-service";
@@ -10,8 +8,7 @@ def api: base + "/core/api";
 def sa($id): "serviceAccount:dfo-v2-\($id)@v2-fin-observatory.iam.gserviceaccount.com";
 def deployer: "serviceAccount:dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com";
 
-# Each dev resource as [role, member, scope]. The scope names the mixer, the
-# Data Commons database, its instance, its BigQuery connection or the project.
+# Each dev resource as [role, member, scope].
 def scope:
   if .type == "google_cloud_run_v2_service_iam_member" then "\(.location)/\(.name)"
   elif .type == "google_spanner_database_iam_member" then "\(.instance)/\(.database)"
@@ -24,8 +21,6 @@ def service: "northamerica-northeast1/\(mixer)";
 def database: "dfo-dev-dc-instance/dfo-dev-dc-db";
 def connection: "northamerica-northeast1/dfo_dev_dc_spanner_connection";
 
-# Every reader invokes the mixer. The serving identities and the graph builder
-# read its revision. Only the two builders read Spanner and BigQuery.
 def grants:
   [(("apis-run", "datasets-worker-run", "search-catalogue-job", "graph-release-job",
      "origin-catalogue-job") | ["roles/run.invoker", sa(.), service]),
@@ -59,10 +54,9 @@ def check_plan($memo):
             | [.name, .paused]] | sort) ==
           [["dfo-v2-graph-release-tick", true], ["dfo-v2-origin-catalogue-tick", true]];
           "Expected paused publication jobs and no search tick")
-  # The takedown account can delete every object in both Datasets buckets, so
-  # no principal, the apis deployer included, may act as it or change its Job.
-  # The account's name must be known in the plan, or a grant on it would not
-  # be seen.
+  # The takedown account can delete every object in both Datasets buckets, so no
+  # principal may act as it or change its Job. Its name must be known in the
+  # plan, or a grant on it would not be seen.
   | check(all(.[] | select(.address == "google_service_account.datasets_takedown[0]");
               (.name // "") | endswith("/dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com")) and
           ([.[] | select((.type | startswith("google_service_account_iam_")) and
@@ -70,11 +64,8 @@ def check_plan($memo):
           all(.[] | select((.type | startswith("google_cloud_run_v2_job_iam_")) and .name == "dfo-v2-datasets-takedown");
               .role == "roles/run.jobsExecutorWithOverrides" and .member == "group:operators@example.invalid");
           "Only the operators may hold a role on the takedown Job, and nobody on its account")
-  # A project-wide role would reach the same account. The deployer holds the
-  # quiesce role alone, with these seven permissions. Every predefined role
-  # granted on a project is listed, and no custom role reaches an account, a
-  # Job or a service. Not seen here: a grant in another root or made by hand,
-  # and one whose target the plan does not know.
+  # A project-wide role would reach the same account. Not seen here: a grant in
+  # another root or made by hand, and one whose target the plan does not know.
   | check([.[] | select((.type | startswith("google_project_iam_")) and .member == deployer) | .address]
             == ["google_project_iam_member.apis_deployer_quiesce"] and
           ([.[] | select(.address == "google_project_iam_custom_role.apis_deployer_quiesce") | .permissions | sort]
@@ -128,7 +119,6 @@ def check_plan($memo):
             "Unexpected dev data or mixer reference")
     | true;
 
-# $runs names the runs whose plans to check, sorted.
 [inputs | if .type == "test_plan" and (."@testrun" as $run | $runs | index($run))
           then ."@testrun" as $run | .test_plan.resource_changes | check_plan($run == "readonly_memo") | $run
           elif .type == "diagnostic" and (.diagnostic.summary != "Invalid value for variable" or

@@ -1,7 +1,6 @@
 # scripts/handoff.sh reads service_name, migrate_job_name, website_url,
-# share_migrate_job_name (share_migrate_job.tf),
-# library_share_check_job_name (library_share_check.tf) and
-# conversation_erase_job_name (conversation_erase.tf).
+# share_migrate_job_name, library_share_check_job_name and
+# conversation_erase_job_name.
 output "service_name" {
   description = "Cloud Run service name. dfo-website's SERVICE_WEBSITE in this environment's GitHub Environment."
   value       = module.website_service.service_name
@@ -27,7 +26,6 @@ output "runtime_service_account" {
   value       = module.website_service.runtime_service_account_email
 }
 
-# Connection details for the app team. The host is the PSC DNS name from variables.tf, resolving to the endpoint below only from inside this stack's VPC, which is why the service carries vpc_access.
 output "database_host" {
   description = "DNS name the service connects to Postgres at, resolvable only through this stack's private zone."
   value       = var.platform_dns_name

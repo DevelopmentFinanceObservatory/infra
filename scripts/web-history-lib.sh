@@ -1,22 +1,18 @@
 # shellcheck shell=bash
-# Shared by load-ga4-history.sh, load-search-console-history.sh,
-# load-cloudflare-history.sh, load-cloudflare-pages-history.sh and
-# load-website-page-history.sh, which source it after setting repo_root. It
-# holds the pieces the loaders use: the date checks, the file checks, the
-# impersonated token, API calls, paging, and the BigQuery load that replaces a
-# date range in web_history.
+# Sourced by the load-*-history.sh loaders and capture-website-page-history.sh,
+# after they set repo_root.
 #
-# Every call runs as the web_history_service_account output of
+# The loaders' calls run as the web_history_service_account output of
 # infra/dfo-prod/telemetry, so the caller needs
-# roles/iam.serviceAccountTokenCreator on that account, and the GA4 and Search
-# Console loaders need the account to have read access there (that README's
-# "Web history before the exports"). BigQuery is driven over its REST API with
-# the same token, since bq has no impersonation flag.
+# roles/iam.serviceAccountTokenCreator on that account, and the account needs
+# read access in GA4 and Search Console (that README's "Web history before the
+# exports"). BigQuery is driven over its REST API, since bq has no impersonation
+# flag.
 
 # shellcheck disable=SC2154 # set by the sourcing loader
 wh_telemetry_root="${repo_root:?set repo_root before sourcing web-history-lib.sh}/infra/dfo-prod/telemetry"
-# Rows per API request. Search Console allows at most 25000. Tests set a small
-# page to exercise paging.
+# Search Console allows at most 25000 rows per request. Tests set a small page
+# to exercise paging.
 wh_page_size="${WEB_HISTORY_PAGE_SIZE:-25000}"
 wh_bigquery="https://bigquery.googleapis.com/bigquery/v2"
 
@@ -27,8 +23,6 @@ wh_require_tools() {
     done
 }
 
-# wh_check_range <start> <end>: exits unless both are real YYYY-MM-DD days and
-# start is not after end.
 wh_check_range() {
     local day
     for day in "$1" "$2"; do
@@ -41,11 +35,10 @@ wh_check_range() {
     [[ ! "$1" > "$2" ]] || { echo "start date $1 is after end date $2" >&2; exit 2; }
 }
 
-# wh_check_dates <start> <end>: wh_check_range, and exits unless end is at
-# least 4 days before today (UTC). The GA4 and Search Console APIs finish a
-# day's figures about 2 to 3 days late, and the fourth day covers Search
-# Console's Pacific Time days. A run replaces its whole range, so an unfinished
-# day would load as partial or empty and clear what the table held for it.
+# The GA4 and Search Console APIs finish a day's figures about 2 to 3 days late,
+# and the fourth day covers Search Console's Pacific Time days. A run replaces
+# its whole range, so an unfinished day would load as partial or empty and clear
+# what the table had for it.
 wh_check_dates() {
     local latest
     wh_check_range "$1" "$2"
@@ -56,10 +49,8 @@ wh_check_dates() {
     }
 }
 
-# wh_check_ended <start> <end>: wh_check_range, and exits unless end is at
-# latest yesterday (UTC), for sources whose figures are final once the UTC day
-# ends. Today is refused, since a run replaces its whole range and today's
-# figures are still partial.
+# For sources whose figures are final once the UTC day ends. A run replaces its
+# whole range, and today's figures are still partial.
 wh_check_ended() {
     local yesterday
     wh_check_range "$1" "$2"
@@ -71,12 +62,8 @@ wh_check_ended() {
 }
 
 # wh_read_rows <file> <start> <end> <path fields> <count fields>: prints the
-# file's JSON lines sorted, each cut to date, the path fields and the count
-# fields, or prints the first problem with the file and exits 2. Both field
-# lists are space-separated names, and the path fields may be empty. Every row
-# needs a real YYYY-MM-DD date from start to end, a string starting with / in
-# each path field and a whole, non-negative number in each count field, and no
-# two rows may share a date and paths. The file must hold at least one row.
+# file's checked rows, sorted and cut to those fields. Both lists are
+# space-separated names, and the path fields may be empty.
 wh_read_rows() {
     local rows
     # A problem comes out on stdout with an "error: " prefix, so one jq run
@@ -102,9 +89,8 @@ wh_read_rows() {
     printf '%s\n' "$rows"
 }
 
-# wh_output <name>: prints a Terraform output of the prod telemetry stack, or
-# exits if the stack has not been applied. `output -raw` on an unapplied stack
-# exits 0 with a warning on stdout, so this reads -json.
+# `output -raw` on an unapplied stack exits 0 with a warning on stdout, so this
+# reads -json.
 wh_output() {
     local value
     value="$(cd "$wh_telemetry_root" && terraform output -json "$1" 2>/dev/null </dev/null |
@@ -116,9 +102,8 @@ wh_output() {
     printf '%s\n' "$value"
 }
 
-# wh_init [<api scope>]: reads the service account, dataset and its location,
-# mints one token for BigQuery and the API, if one is named, and makes the work
-# directory, with the token's header file in it.
+# wh_init [<api scope>]: mints one token for BigQuery and the API, if one is
+# named.
 wh_init() {
     wh_require_tools
     local dataset_ref
@@ -141,8 +126,7 @@ wh_init() {
     : >"$wh_work/tables"
 }
 
-# wh_call <method> <url> [<body file> [<content type>]]: prints the response
-# body, or prints the status and body to stderr and fails on anything but 2xx.
+# wh_call <method> <url> [<body file> [<content type>]]
 wh_call() {
     local code args=(-sS -X "$1" -H "@$wh_work/auth" -o "$wh_work/response" -w '%{http_code}')
     [ $# -lt 3 ] || args+=(-H "Content-Type: ${4:-application/json}" --data-binary "@$3")
@@ -158,9 +142,7 @@ wh_call() {
     esac
 }
 
-# wh_pages <url> <request json> <offset field> <limit field>: posts the request
-# a page at a time and prints every row of .rows as one JSON line. A page
-# shorter than the limit is the last.
+# wh_pages <url> <request json> <offset field> <limit field>
 wh_pages() {
     local offset=0 page count
     while :; do
@@ -174,8 +156,6 @@ wh_pages() {
     done
 }
 
-# wh_wait <job json>: polls a BigQuery job until it is done, and fails with
-# its errors if it failed.
 wh_wait() {
     local job="$1" id location
     id="$(jq -r '.jobReference.jobId' <<<"$job")"
@@ -191,12 +171,10 @@ wh_wait() {
     fi
 }
 
-# wh_stage <table> <schema json> <rows file>: queues <table> for wh_replace,
-# loading the rows into the staging table _staging_<table>, replacing it. A
-# table with no rows in the range has nothing to load, so it gets no staging
-# table and wh_replace only clears its range. <schema json> is a BigQuery
-# fields array, and the table is created from it, partitioned by its date
-# column.
+# wh_stage <table> <schema json> <rows file>: loads the rows into
+# _staging_<table> for wh_replace. A table with no rows gets no staging table,
+# and wh_replace only clears its range. <schema json> is a BigQuery fields
+# array.
 wh_stage() {
     local table="$1" schema="$2" rows="$3" boundary="web_history_boundary" config job
     jq -rn --arg t "$wh_project.$wh_dataset.$table" --argjson fields "$schema" '
@@ -229,12 +207,8 @@ wh_stage() {
     printf '%s staged\n' "$table" >>"$wh_work/tables"
 }
 
-# wh_replace <start> <end>: runs one script that creates any missing table,
-# with each CREATE as its own statement before the transaction, since DDL
-# cannot run inside one. The transaction then deletes every queued table's
-# rows from <start> to <end> and inserts its staged rows, if it has any.
-# The staging tables are dropped after the commit. The dates are checked
-# YYYY-MM-DD days, so they go into the script as literals.
+# DDL cannot run inside a transaction, so each CREATE runs before it. The dates
+# are checked YYYY-MM-DD days, so they go into the script as literals.
 wh_replace() {
     local range="date BETWEEN DATE '$1' AND DATE '$2'" ref="$wh_project.$wh_dataset" table state query job
     query="$(cat "$wh_work/create.sql")
@@ -262,8 +236,7 @@ DROP TABLE \`$ref._staging_$table\`;"
     wh_wait "$job"
 }
 
-# wh_print_days <start> <end> <label> <rows file> <label> <rows file>: prints
-# the rows loaded per day into each of two tables, with 0 for a day with none.
+# wh_print_days <start> <end> <label> <rows file> <label> <rows file>
 wh_print_days() {
     jq -rn --arg s "$1" --arg e "$2" --arg la "$3" --arg lb "$5" \
         --slurpfile a "$4" --slurpfile b "$6" '

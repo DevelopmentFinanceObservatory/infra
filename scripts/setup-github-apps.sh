@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Set the GitHub App credentials the DevelopmentFinanceObservatory workflows
-# read. Each App's client ID goes in a `<PREFIX>_CLIENT_ID` variable and its
-# private key in a `<PREFIX>_PRIVATE_KEY` secret, in one environment only, so
-# only a job that declares that environment, on the one branch it admits,
-# can mint the App's token:
+# Sets the GitHub App credentials the DevelopmentFinanceObservatory workflows
+# read: a `<PREFIX>_CLIENT_ID` variable and a `<PREFIX>_PRIVATE_KEY` secret, in
+# one environment only, so only a job that declares that environment, on the one
+# branch it admits, can mint the App's token.
 #
 #   App           Prefix        Repo  Environment  Workflow that mints it
 #   dfo-pin       PIN_APP       dcp   dev          deploy-dev.yml, pinning
@@ -11,15 +10,13 @@
 #   dfo-release   RELEASE_APP   dcp   production   deploy-prod.yml, pinning
 #                                                  prod images into infra main
 #
-# The environments, their branch policies and their reviewers belong to
-# scripts/setup-github-repos.sh. This script checks each target environment
-# against scripts/deploy-targets.sh before writing, and refuses a missing or
-# mis-restricted one, since a value written to a missing environment would
-# create it unrestricted.
+# scripts/setup-github-repos.sh sets up the environments. This script refuses a
+# missing or mis-restricted one, since a value written to a missing environment
+# would create it unrestricted.
 #
-# Pass the pairs to set. An App left out is left alone, so one App's key can
-# be rotated alone. Every input is checked, and every target environment,
-# before any value is written. A key is sent to gh on stdin and not printed.
+# An App left out is left alone, so one App's key can be rotated alone. Every
+# input and target environment is checked before any value is written. A key is
+# sent to gh on stdin and not printed.
 #
 # Usage: scripts/setup-github-apps.sh [options]
 #   scripts/setup-github-apps.sh --pin-key ~/keys/dfo-pin.pem --pin-client-id Iv23liAbc
@@ -79,8 +76,6 @@ source "$repo_root/scripts/deploy-targets.sh"
 # shellcheck disable=SC1091
 source "$repo_root/scripts/github-environment.sh"
 
-# check_key <path> <option>: prints the path, with a leading ~/ expanded,
-# once it names a readable PEM private key. Reads only the first line.
 check_key() {
     local path="$1" option="$2" first
     # shellcheck disable=SC2088 # matching a literal ~ is the point
@@ -100,9 +95,8 @@ check_key() {
     printf '%s' "$path"
 }
 
-# check_client_id <id> <option>: GitHub App client IDs start with Iv. The
-# numeric App ID is the likeliest wrong paste, and the token action no
-# longer accepts it.
+# The numeric App ID is the likeliest wrong paste, and the token action does not
+# accept it.
 check_client_id() {
     case "$1" in
     Iv*) ;;
@@ -120,8 +114,7 @@ check_client_id() {
     printf '%s' "$1"
 }
 
-# The pairs to write, as <prefix> <owner/repo> <environment> <branch>
-# <client-id> <key-path> lines. A pair given by half is refused.
+# Lines of <prefix> <owner/repo> <environment> <branch> <client-id> <key-path>.
 writes=""
 while read -r app prefix name env; do
     [ -z "$app" ] && continue

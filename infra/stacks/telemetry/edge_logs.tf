@@ -1,16 +1,10 @@
-# The bucket Cloudflare Logpush writes the edge's dataset-read request lines
-# to. The job itself lives in the edge-logs stack (cloudflare_logpush.tf),
-# which reads this bucket's name from its own edge_logpush_bucket variable,
-# copied from the edge_logs_bucket output below. The lines carry raw client IPs, so
-# the bucket keeps them for three days: long enough to find and repair a
-# fault in the job that loads them into BigQuery before they expire.
+# The lines contain raw client IPs, so the bucket keeps them for three days:
+# long enough to find and repair a fault in the job that loads them into
+# BigQuery.
 #
-# Cloudflare names each batch <start>_<end>_<hash>.log.gz and writes its
-# ownership challenge as ownership-challenge-<random>.txt
-# (https://developers.cloudflare.com/logs/logpush/logpush-job/logpush-ownership-challenge/).
-# The delete rule matches the .log.gz suffix only, so the challenge file, a
-# token bound to this zone and bucket with no request data in it, stays for
-# the edge-logs stack's plan to read.
+# The delete rule matches the .log.gz suffix only, so Cloudflare's
+# ownership-challenge-<random>.txt, which has no request data, stays for the
+# edge-logs stack's plan to read.
 resource "google_storage_bucket" "edge_logs" {
   name     = "${var.namespace}-edge-logs-${var.project_id}"
   project  = var.project_id
@@ -24,8 +18,8 @@ resource "google_storage_bucket" "edge_logs" {
     enabled = false
   }
 
-  # GCS deletes an object some time after it reaches the age, usually within
-  # a day, so a line lives three to four days
+  # GCS deletes an object some time after it reaches the age, usually within a
+  # day, so a line lives three to four days
   # (https://cloud.google.com/storage/docs/lifecycle#behavior).
   lifecycle_rule {
     condition {
@@ -37,8 +31,7 @@ resource "google_storage_bucket" "edge_logs" {
     }
   }
 
-  # A soft-deleted object can be restored, raw IPs included, so nothing is
-  # kept past the lifecycle delete.
+  # A soft-deleted object can be restored, raw IPs included.
   soft_delete_policy {
     retention_duration_seconds = 0
   }
@@ -46,7 +39,6 @@ resource "google_storage_bucket" "edge_logs" {
 
 # The role Cloudflare's GCS destination page asks for
 # (https://developers.cloudflare.com/logs/logpush/logpush-job/enable-destinations/google-cloud-storage/).
-# Logpush writes batches and the ownership challenge file with it.
 resource "google_storage_bucket_iam_member" "edge_logs_cloudflare_logpush" {
   bucket = google_storage_bucket.edge_logs.name
   role   = "roles/storage.objectAdmin"

@@ -1,12 +1,5 @@
-# Alerting on a refused docs corpus version. The website polls the bucket's
-# `current.json` pointer (docs_corpus.tf) and loads the archive it names. When
-# it refuses a version, a running instance keeps serving the one it has, a new
-# instance loads the pointer's previous version, and either logs one line at
-# ERROR whose `message` is `docs_corpus_refused`, with `stage`, `bucket`,
-# `version`, `live_version` and `reason`. The site stays up, so this metric is
-# the only alert that a published corpus is not reaching readers.
-# Cloud Run parses the service's JSON log lines, so the fields land in
-# jsonPayload.
+# The site stays up when it refuses a corpus version, so this metric is the only
+# alert that a published corpus is not reaching readers.
 
 resource "google_logging_metric" "docs_corpus_refused" {
   name    = "${local.website_name}-docs-corpus-refused"
@@ -25,9 +18,8 @@ resource "google_logging_metric" "docs_corpus_refused" {
   }
 }
 
-# Waits out the log-based metric's propagation to Cloud Monitoring before the
-# alert policy names it. The apis stack's graph_release.tf explains the 404
-# a plain depends_on leaves open.
+# Waits out the metric's propagation to Cloud Monitoring. The apis stack's
+# graph_release.tf explains the 404 a plain depends_on leaves open.
 resource "time_sleep" "docs_corpus_metric_propagation" {
   depends_on = [google_logging_metric.docs_corpus_refused]
   triggers = {
@@ -36,10 +28,9 @@ resource "time_sleep" "docs_corpus_metric_propagation" {
   create_duration = "120s"
 }
 
-# Any one line opens the incident. While current.json names a version the
-# website refused, every pointer check logs the refusal again, so a bad publish
-# keeps the incident open until a good version replaces it. The incident closes
-# an hour after the last line.
+# Every pointer check logs the refusal again while current.json names the
+# refused version, so a bad publish keeps the incident open until a good version
+# replaces it.
 resource "google_monitoring_alert_policy" "docs_corpus_refused" {
   project      = var.project_id
   display_name = "Docs corpus version refused on ${local.website_name}"
@@ -47,8 +38,8 @@ resource "google_monitoring_alert_policy" "docs_corpus_refused" {
 
   depends_on = [time_sleep.docs_corpus_metric_propagation]
 
-  # ALIGN_SUM, since Cloud Logging writes a zero sample in the interval
-  # beside each non-zero one, which ALIGN_COUNT would count as a failure.
+  # ALIGN_COUNT would count the zero sample Cloud Logging writes beside each
+  # non-zero one.
   conditions {
     display_name = "docs_corpus_refused logged"
 
@@ -85,14 +76,12 @@ resource "google_monitoring_alert_policy" "docs_corpus_refused" {
   }
 }
 
-# The website checks the pointer on a docs request at most once a minute, so a
-# site without visitors runs no checks: it would neither load a new version nor
-# repeat a refusal line. A docs page runs its check beside the response, and
-# with request-based CPU (cpu_idle) the instance may be throttled before the
-# check finishes. /api/docs/corpus awaits a due check before it answers, so
-# this request every five minutes from the public origin keeps both going. The
-# route answers 503 while the live version differs from the pointer's, so the
-# check also fails while a refused version is named.
+# The website checks the pointer only on a docs request, so a site without
+# visitors would neither load a new version nor repeat a refusal line.
+# /api/docs/corpus awaits the check before it answers, while a docs page's check
+# may be throttled with the instance (cpu_idle). The route answers 503 while the
+# live version differs from the pointer's, so this check also fails while a
+# refused version is named.
 resource "google_monitoring_uptime_check_config" "docs" {
   project      = var.project_id
   display_name = "${local.website_name} docs corpus"

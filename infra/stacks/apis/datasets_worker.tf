@@ -1,117 +1,64 @@
-# The async worker: a second Cloud Run service that runs one over-budget
-# Datasets mint per instance, dispatched by Cloud Tasks with an OIDC token.
-# A mint over the synchronous budget returns 202 with an operation id
-# instead of running inline; the mint door enqueues a task naming that id,
-# and the worker claims the corresponding leased row in `datasets.operation`
-# before running the same materialisation path the synchronous door runs.
-#
-# Declared directly rather than through ../../modules/cloud-run-service: that
-# module always mints a dedicated runtime service account and has no ingress
-# input, and this service needs restricted ingress — the same divergence
-# datasets_migrate_job.tf and presentation_migrate_job.tf already have from
-# the module for Jobs, which the module doesn't model at all. The service
-# resource below mirrors the module's shape (dedicated deployer actAs and
-# run.developer, the same image-ownership lifecycle.ignore_changes) by hand.
+# Runs Datasets mints over the synchronous budget, one per instance, which Cloud
+# Tasks dispatches with an OIDC token. Declared directly because
+# ../../modules/cloud-run-service has no ingress input and always creates its
+# own runtime account.
 
-# Project number for the deterministic Cloud Run URL local below —
-# google_cloud_run_v2_service.datasets_worker.uri is a project-id-based
-# random-hash URL that only resolves after the service exists, not the
-# project-number form this stack builds by hand.
 data "google_project" "current" {
   project_id = var.project_id
 }
 
-# The worker's own service needs DFO_WORKER_URL on itself (env block below),
-# but google_cloud_run_v2_service.datasets_worker.uri is an attribute of
-# this same resource — referencing it from within the resource's own
-# configuration is a dependency cycle Terraform refuses to plan. Cloud Run
-# publishes a second, deterministic URL form that can be computed without
-# waiting on the resource to exist:
-# "https://[TAG---]SERVICE_NAME-PROJECT_NUMBER.REGION.run.app" ("Invoke with
-# an HTTPS request", https://cloud.google.com/run/docs/triggering/https-request).
-# No traffic tag applies here, so the TAG--- segment is omitted. The DNS
-# segment (service name + project number) has a 63-character ceiling per
-# that same page; "dfo-dev-datasets-worker" plus a 12-digit project number
-# is 36 characters, well clear of it. main.tf's DFO_WORKER_URL reads this
-# same local rather than google_cloud_run_v2_service.datasets_worker.uri, so
-# the value the worker sees on itself and the value the apis service
-# dispatches to can never disagree.
+# Cloud Run's deterministic URL. The worker needs its own URL in its env, and
+# reading `uri` there is a dependency cycle. main.tf reads this local too, so
+# the two services agree on the URL. Its DNS segment, service name and project
+# number, has a limit of 63 characters.
 locals {
   datasets_worker_service_name = "${var.namespace}-datasets-worker"
   datasets_worker_url          = "https://${local.datasets_worker_service_name}-${data.google_project.current.number}.${var.region}.run.app"
 
-  # Read by the Cloud Tasks queue's rate_limits.max_concurrent_dispatches
-  # below.
   datasets_worker_dispatch_concurrency = 4
 
-  # dfo-apis gives each claimed operation a static lease of
-  # run_deadline_seconds from claimed_at: a 1,500 s work deadline plus 120 s
-  # of grace for the tail of the run. A delivery inside the lease answers 409;
-  # only a delivery after claimed_at + this many seconds can re-claim. The
-  # retry_config below derives its bounds from this value.
+  # dfo-apis's lease on a claimed operation, counted from claimed_at: a 1,500 s
+  # work deadline plus 120 s of grace. A delivery inside the lease answers 409,
+  # and only a later one can claim again.
   datasets_operation_run_deadline_seconds = 1620
 
-  # The dispatch_deadline dfo-apis sets on every task, Cloud Tasks' ceiling
-  # for an HTTP target.
+  # What dfo-apis sets on every task, and Cloud Tasks' limit for an HTTP target.
   datasets_dispatch_deadline_seconds = 1800
 
-  # Slack added to the lease in min_backoff, so clock skew between Cloud
-  # Tasks and Postgres cannot put the first retry inside the lease.
+  # Allows for clock skew between Cloud Tasks and Postgres, so that the first
+  # retry falls outside the lease.
   datasets_retry_margin_seconds = 60
 
   datasets_retry_max_attempts = 3
 
-  # Gap between attempts: the lease plus the margin, constant (max_backoff
-  # equals min_backoff, max_doublings is 0).
   datasets_retry_backoff_seconds = local.datasets_operation_run_deadline_seconds + local.datasets_retry_margin_seconds
 
-  # The most operations dfo-apis admits as queued or running at once. It
-  # refuses a mint over this backlog.
+  # dfo-apis refuses a mint over this many queued or running operations.
   datasets_operation_backlog_max = 20
 
-  # Wait of one delivery for a dispatch slot behind a full backlog, which
-  # drains max_concurrent_dispatches at a time, each batch taking up to a
-  # dispatch deadline. Retries of other tasks compete for the same slots, so
-  # every delivery of a task can meet this wait, not only the first.
+  # The wait for a dispatch slot behind a full backlog. Retries of other tasks
+  # compete for the slots, so every delivery can meet it.
   datasets_queue_wait_seconds = ceil(local.datasets_operation_backlog_max / local.datasets_worker_dispatch_concurrency) * local.datasets_dispatch_deadline_seconds
 
-  # dfo-apis's own deadline for one submission of an operation, read as
-  # DATASETS_OPERATION_DEADLINE_SECONDS and counted from the dispatch. An
-  # operation still unfinished after it fails retryable at the next poll, a
-  # delivery that arrives later answers the failed row without running, and
-  # the backlog stops counting the row. It is an application deadline and says
-  # nothing about what the queue still holds. The value lets every delivery
-  # wait behind a full backlog and then run to its dispatch deadline, with the
-  # backoff between deliveries and a margin:
+  # dfo-apis's deadline for one submission, counted from the dispatch. After it
+  # the operation fails retryable at the next poll, a later delivery does not
+  # run, and the backlog stops counting the row. The queue can still have the
+  # task. The value lets every delivery wait behind a full backlog and run to
+  # its dispatch deadline:
   # 3 * (9,000 + 1,800) + 2 * 1,680 + 240 = 36,000 s.
   datasets_operation_deadline_seconds = (local.datasets_retry_max_attempts * (local.datasets_queue_wait_seconds + local.datasets_dispatch_deadline_seconds)
   + (local.datasets_retry_max_attempts - 1) * local.datasets_retry_backoff_seconds + 240)
 }
 
-# A dedicated runtime identity for the worker, distinct from the apis runtime
-# identity above. The apis runtime SA holds roles/secretmanager.secretAccessor
-# on GEMINI_API_KEY, DATASETS_FIRST_PARTY_PRINCIPAL and
-# DATASETS_PIN_FIRST_PARTY_PRINCIPAL (main.tf's module.apis_service
-# secret_env_vars grants these automatically), none of which the worker's own
-# env sets or has a reason to read — the worker mounts only
-# POST /internal/datasets/operations/{id}/run, never a public door. This
-# account carries only what that one path needs: Cloud SQL login, the
-# datasets working/pinned buckets, and signBlob on itself; see
-# the grants declared below.
+# Separate from the apis runtime account, which can read the Gemini key and the
+# publish and pin principals. The worker needs none of them.
 resource "google_service_account" "datasets_worker" {
   project      = var.project_id
   account_id   = "${var.namespace}-datasets-worker-run"
   display_name = "Datasets async worker runtime"
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Worker identity access
-# ─────────────────────────────────────────────────────────────────────────────
-
-# Bucket access, mirroring datasets_access.tf's grants for the apis runtime
-# identity exactly: the worker runs the same mint path (fetch, store,
-# promote) that the synchronous door runs, so it needs the same
-# create/view — never delete — on both buckets.
+# The same create and view as the synchronous door, and no delete.
 resource "google_storage_bucket_iam_member" "datasets_worker_working_creator" {
   bucket = var.datasets_working_bucket_name
   role   = "roles/storage.objectCreator"
@@ -136,11 +83,7 @@ resource "google_storage_bucket_iam_member" "datasets_worker_pinned_viewer" {
   member = google_service_account.datasets_worker.member
 }
 
-# Cloud SQL IAM access, mirroring datasets_access.tf's
-# datasets_cloudsql_client/datasets_cloudsql_instance_user grants exactly —
-# same rationale (cloudsql.client to open a connection, the login-only custom
-# role rather than roles/cloudsql.instanceUser to keep the Cloud SQL Data
-# API's executeSql permission off this identity too).
+# Without the Data API's executeSql, as in datasets_access.tf.
 resource "google_project_iam_member" "datasets_worker_cloudsql_client" {
   project = var.project_id
   role    = "roles/cloudsql.client"
@@ -153,9 +96,6 @@ resource "google_project_iam_member" "datasets_worker_cloudsql_instance_user" {
   member  = google_service_account.datasets_worker.member
 }
 
-# Database user, mirroring datasets_access.tf's google_sql_user.datasets_runtime
-# exactly — the worker's own identity, authenticating over IAM rather than a
-# stored password.
 resource "google_sql_user" "datasets_worker_runtime" {
   name     = trimsuffix(google_service_account.datasets_worker.email, ".gserviceaccount.com")
   instance = var.platform_postgres_instance_name
@@ -164,30 +104,16 @@ resource "google_sql_user" "datasets_worker_runtime" {
   deletion_policy = "ABANDON"
 }
 
-# This account's schema access comes from dataset_store migration
-# 0012_worker_role.sql, which grants it membership in the runtime role
-# ({{RUNTIME_DB_USER}}) so it inherits that role's schema privileges --
-# 0001_bootstrap.sql's USAGE/SELECT/INSERT/UPDATE/DELETE/sequence grants
-# and anything a future migration grants the runtime role via
-# ALTER DEFAULT PRIVILEGES. No separate schema-level grant is declared
-# here: Postgres privileges are dataset_store's own migration's concern,
-# not this stack's.
+# dataset_store migration 0012_worker_role.sql makes this user a member of the
+# runtime role, whose schema privileges it inherits, so this stack grants none.
 
-# signBlob on itself, mirroring datasets_access.tf's datasets_token_creator
-# grant: worker.py::run_operation calls the same
-# datasets_api.serve.serve_definition/serve_collection entry the synchronous
-# mint door calls, which calls render.py::_store_artifact, which calls
-# artifact_store.signed_get_url — a Cloud Run SA has no downloadable key, so
-# V4 signed URLs go through the IAM signBlob API instead.
+# V4 signed URLs go through IAM signBlob, as in datasets_access.tf.
 resource "google_service_account_iam_member" "datasets_worker_token_creator" {
   service_account_id = "projects/${var.project_id}/serviceAccounts/${google_service_account.datasets_worker.email}"
   role               = "roles/iam.serviceAccountTokenCreator"
   member             = "serviceAccount:${google_service_account.datasets_worker.email}"
 }
 
-# actAs so the deployer can attach this identity to the service below, the
-# same grant graph_release.tf and datasets_access.tf make for their own dedicated
-# identities.
 resource "google_service_account_iam_member" "datasets_worker_deployer_act_as" {
   service_account_id = google_service_account.datasets_worker.name
   role               = "roles/iam.serviceAccountUser"
@@ -199,42 +125,21 @@ output "datasets_worker_runtime_service_account_email" {
   value       = google_service_account.datasets_worker.email
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# APIs
-# ─────────────────────────────────────────────────────────────────────────────
-
 resource "google_project_service" "cloudtasks" {
   project            = var.project_id
   service            = "cloudtasks.googleapis.com"
   disable_on_destroy = false
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Service
-# ─────────────────────────────────────────────────────────────────────────────
-
-# Bootstrap only, the same placeholder module.apis_service itself bootstraps
-# from (main.tf), not local.live_apis_image: unlike the migrate
-# Jobs, creating this Service starts a revision that has to actually serve
-# traffic immediately, and local.live_apis_image can be an image that
-# predates the worker surface entirely -- one that doesn't listen on 8080
-# under this container's env at all, rather than one that merely lacks a
-# Python module a Job would only hit on execution. gcr.io/cloudrun/hello
-# answers any request with a fixed 200, which is enough until the deploy
-# pipeline's image-only `gcloud run services update --image` call points
-# this at a real dfo-apis image.
+# A placeholder, not local.live_apis_image: creating the service starts a
+# revision that must serve at once, and the live image can predate the worker
+# surface. The deploy pipeline then sets a dfo-apis image.
 variable "datasets_worker_bootstrap_image" {
   description = "Image the worker service is created with. The deploy pipeline replaces it with an image-only `gcloud run services update --image` call before it starts routing tasks."
   type        = string
   default     = "gcr.io/cloudrun/hello"
 }
 
-# Runs as google_service_account.datasets_worker, a dedicated identity
-# distinct from module.apis_service.runtime_service_account_email: this
-# workload's access shape (Cloud SQL write to the datasets schema,
-# working/pinned bucket access, signBlob on itself) is not the shape the
-# public, unauthenticated serving identity needs to also carry via inherited
-# grants like the secrets above.
 resource "google_cloud_run_v2_service" "datasets_worker" {
   name     = local.datasets_worker_service_name
   location = var.region
@@ -242,19 +147,14 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
 
   deletion_protection = var.stateless_deletion_protection
 
-  # Combined cap across old and new revisions during a rollout, so the
-  # platform stack's max_connections budget holds at the cap. The template's
-  # max_instance_count below bounds each revision on its own.
+  # Across old and new revisions in a rollout, so that the platform stack's
+  # max_connections budget covers it. The limit in the template is per revision.
   scaling {
     max_instance_count = 4
   }
 
-  # Ingress restricted to internal traffic: Cloud Tasks dispatching from the
-  # same project counts as internal, and there is no allUsers invoker below
-  # — see google_cloud_run_v2_service_iam_member.datasets_worker_invoker.
-  # This is the second, network-level layer; the app itself verifies the
-  # OIDC token's audience and email as well, and a test asserts the API app
-  # never mounts /internal/* while the worker app mounts nothing else.
+  # Cloud Tasks in the same project counts as internal. The app also checks the
+  # OIDC token's audience and email.
   ingress = "INGRESS_TRAFFIC_INTERNAL_ONLY"
 
   template {
@@ -262,23 +162,17 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
 
     scaling {
       min_instance_count = var.datasets_worker_min_instances
-      # Matches the Cloud Tasks queue's max_concurrent_dispatches below: one
-      # operation per instance (concurrency 1), so four concurrent
-      # dispatches need four instances to avoid queueing behind Cloud Run
-      # rather than Cloud Tasks.
+      # Equal to the queue's max_concurrent_dispatches at one operation per
+      # instance, so tasks wait in Cloud Tasks and not at Cloud Run.
       max_instance_count = 4
     }
 
-    # One in-flight mint per instance. A materialise run holds Frame chunks,
-    # writer buffers and an SDMX fetch in memory for the lifetime of the
-    # operation; a second concurrent request on the same instance would
-    # double every one of those budgets.
+    # A run keeps frame chunks, writer buffers and an SDMX fetch in memory, and
+    # a second one would double them.
     max_instance_request_concurrency = 1
 
-    # Cloud Tasks' own HTTP dispatch_deadline caps at 1800s (30 minutes);
-    # the app sets that per task, not here. This is the container-side
-    # timeout, set just above it so Cloud Run never cancels a request Cloud
-    # Tasks is still willing to wait on.
+    # Just above Cloud Tasks' dispatch deadline of 1,800 s, so Cloud Run never
+    # cancels a request that Cloud Tasks still waits on.
     timeout = "1860s"
 
     containers {
@@ -291,20 +185,16 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
       resources {
         limits = {
           cpu = "2"
-          # The datasets API prices a worker operation's render at up to
-          # 3,358 MiB (a 2,000,000-row groupby fold), and the process idles
-          # near 1,190 MiB, so 4 GiB cannot hold the largest fold.
+          # dfo-apis prices a render at up to 3,358 MiB and the idle process
+          # uses about 1,190 MiB, so 4 GiB is too little.
           memory = "6Gi"
         }
         cpu_idle          = true
         startup_cpu_boost = true
       }
 
-      # Mounts only POST /internal/datasets/operations/{id}/run — no
-      # Search, Datasets-public, Graph or Presentation surface, and no
-      # GEMINI_API_KEY or DATASETS_FIRST_PARTY_PRINCIPAL/PIN secret: the
-      # worker is driven by Cloud Tasks and Postgres state, never by a
-      # public-facing door.
+      # Mounts only POST /internal/datasets/operations/{id}/run, so the worker
+      # needs no Gemini key and no door principal.
       env {
         name  = "DFO_WORKER_SURFACE"
         value = "1"
@@ -318,27 +208,21 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         }
       }
 
-      # The project Cloud Logging's trace field names, as on the apis service
-      # (main.tf). Cloud Run does not set it; without it the worker's log
-      # lines carry no trace field.
+      # Cloud Run does not set it, and without it log lines have no trace field.
       env {
         name  = "GOOGLE_CLOUD_PROJECT"
         value = var.project_id
       }
 
-      # Full Cloud Run resource name of the DC service, whose serving
-      # revision the worker's graph-derived caches key on, as on the apis
-      # service (main.tf). The worker's runtime account reads it under the
-      # grant in graph_generation_access.tf; without the variable every cache
-      # runs under the unknown generation.
+      # The graph-derived caches key on this service's serving revision. Without
+      # it every cache runs under the unknown generation.
       env {
         name  = "DFO_GRAPH_GENERATION_SERVICE"
         value = local.datacommons_service_resource
       }
 
-      # The same datasets env the service reads (main.tf), so a mint that
-      # runs on the worker fetches, stores and prices identically to one
-      # that ran synchronously.
+      # The same values as the apis service, so a mint gives the same result on
+      # either.
       env {
         name  = "DATASETS_GRAPH_BASE_URL"
         value = var.datasets_graph_base_url
@@ -354,9 +238,8 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = var.un_graph_base_url
       }
 
-      # The worker runs the same app factory as the service, and
-      # dfo_apis.app imports the search engine, whose settings refuse to
-      # load without this value. The worker never serves search.
+      # dfo_apis.app imports the search engine, whose settings refuse to load
+      # without this value. The worker serves no search.
       env {
         name  = "SEARCH_GRAPH_BASE"
         value = var.search_graph_base
@@ -382,15 +265,9 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = google_sql_user.datasets_worker_runtime.name
       }
 
-      # A v2 `pass` job moves live share slots to a dataset's new head
-      # (dfo-apis presentation/shares/slot_pass.py): it reads shares and card
-      # revisions and writes presentation.share_slot_check and
-      # presentation.served_frame. The worker logs in as its own user. That
-      # user's membership in the runtime role (dataset_store migration
-      # 0012_worker_role.sql; roles span the instance) carries CONNECT on the
-      # Presentation database (datasets_access.tf's runtime_connect) and the
-      # DML presentation_store migration 0001 grants the runtime role on every
-      # Presentation table, so no further grant.
+      # A v2 `pass` job moves live share slots to a dataset's new head, in the
+      # Presentation database. The worker's membership in the runtime role
+      # covers CONNECT and DML there, so it needs no further grant.
       env {
         name  = "PRESENTATION_STORE_INSTANCE_CONNECTION_NAME"
         value = var.platform_postgres_connection_name
@@ -406,7 +283,6 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = "gs://${google_storage_bucket.origin_catalogue.name}/"
       }
 
-      # The graph release main.tf mounts, under the same switch.
       dynamic "env" {
         for_each = var.graph_release_serving ? [1] : []
         content {
@@ -431,7 +307,6 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         }
       }
 
-      # Every v2 setting and the principal group, identical to the API service's.
       dynamic "env" {
         for_each = local.v2_container_env
         content {
@@ -440,7 +315,6 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         }
       }
 
-      # Render the same public links as the API service.
       dynamic "env" {
         for_each = local.datasets_runtime_env
         content {
@@ -449,12 +323,7 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         }
       }
 
-      # The same two values main.tf mounts on the apis service so the mint
-      # door can enqueue a task — the worker's shared config module reads
-      # both unconditionally regardless of which surface is running, so
-      # DFO_WORKER_SURFACE alone does not exempt this service from setting
-      # them. local.datasets_worker_url avoids the self-reference cycle
-      # documented above this resource.
+      # The shared config module reads both values on every surface, also here.
       env {
         name  = "DFO_WORKER_URL"
         value = local.datasets_worker_url
@@ -465,32 +334,25 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
         value = google_service_account.datasets_worker_invoker.email
       }
 
-      # The queue the worker schedules a retry onto after a run fails
-      # transiently and releases its row: a new task 60 s ahead, so the retry
-      # skips the queue's 1,680 s backoff, which exists for a worker that died
-      # holding its lease. Without it the worker answers 503 and the queue's
-      # backoff applies.
+      # A run that fails transiently releases its row, and the worker queues a
+      # new task 60 s ahead. Without this value it answers 503, and the retry
+      # waits out the queue's backoff of 1,680 s, which is meant for a worker
+      # that died with its lease.
       env {
         name  = "DFO_TASKS_QUEUE"
         value = google_cloud_tasks_queue.datasets_worker.id
       }
 
-      # The queue the worker's dispatch of a v2 build asked at
-      # priority=background goes to (datasets_worker_background below).
       env {
         name  = "DFO_TASKS_BACKGROUND_QUEUE"
         value = google_cloud_tasks_queue.datasets_worker_background.id
       }
 
-      # dfo-apis's deadline for one submission of an operation, the same value
-      # the apis service reads.
       env {
         name  = "DATASETS_OPERATION_DEADLINE_SECONDS"
         value = tostring(local.datasets_operation_deadline_seconds)
       }
 
-      # The queue's max_attempts, so the worker's attempt ceiling and the
-      # queue's cannot drift.
       env {
         name  = "DATASETS_OPERATION_MAX_ATTEMPTS"
         value = tostring(local.datasets_retry_max_attempts)
@@ -502,9 +364,6 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
       }
     }
 
-    # Same PSC subnet and egress the apis service uses (network.tf) — the
-    # worker opens the identical Cloud SQL IAM session as the same runtime
-    # identity, so it needs the identical network path.
     vpc_access {
       egress = "PRIVATE_RANGES_ONLY"
       network_interfaces {
@@ -522,12 +381,9 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
     ]
   }
 
-  # Every grant the container's own startup path needs, named explicitly:
-  # without an ordering edge into them, Terraform's DAG could create the
-  # revision before the bucket/Cloud SQL/self-signBlob grants existed. A revision
-  # started with a real (non-placeholder) image and a missing grant fails
-  # its startup probe the same way a missing worker surface does. The queue
-  # and actAs grants let the worker enqueue a retry and a v2 job's next task.
+  # The grants that startup, a retry and a v2 job's next task need. Without this
+  # order Terraform can create the revision first, and a revision on a real
+  # image fails its startup probe when a grant is missing.
   depends_on = [
     google_storage_bucket_iam_member.datasets_worker_working_creator,
     google_storage_bucket_iam_member.datasets_worker_working_viewer,
@@ -544,8 +400,7 @@ resource "google_cloud_run_v2_service" "datasets_worker" {
   ]
 }
 
-# No allUsers invoker. The only caller is the invoker identity below, which
-# Cloud Tasks mints an OIDC token as.
+# No allUsers: Cloud Tasks is the only caller, as the invoker identity.
 resource "google_cloud_run_v2_service_iam_member" "datasets_worker_invoker" {
   project  = google_cloud_run_v2_service.datasets_worker.project
   location = google_cloud_run_v2_service.datasets_worker.location
@@ -572,34 +427,23 @@ output "datasets_worker_service_url" {
   value       = google_cloud_run_v2_service.datasets_worker.uri
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Invoker identity (Cloud Tasks OIDC)
-# ─────────────────────────────────────────────────────────────────────────────
-
-# Purely a bearer identity: Cloud Tasks mints an OIDC token as this account
-# when it dispatches a task, and Cloud Run IAM verifies that token against
-# the run.invoker grant above. It never runs as anything itself and holds no
-# other grant, unlike the migration runner's identity.
+# Cloud Tasks mints its OIDC tokens as this account. Nothing runs as it, and it
+# has no other grant.
 resource "google_service_account" "datasets_worker_invoker" {
   project      = var.project_id
   account_id   = "${var.namespace}-worker-invoker"
   display_name = "Datasets async worker Cloud Tasks invoker"
 }
 
-# The apis runtime identity is the one enqueuing tasks (the mint door, over
-# budget), so it needs to name this account as the task's OIDC service
-# account. Scoped to this one service account resource, not the project —
-# iam.serviceAccountUser at the project level would let the apis runtime
-# identity impersonate every service account in the project, including its
-# own deployer-facing grants.
+# The apis runtime account names the invoker as the task's OIDC account. Scoped
+# to this one account: at project level the role would let it impersonate every
+# service account in the project.
 resource "google_service_account_iam_member" "datasets_worker_invoker_act_as" {
   service_account_id = google_service_account.datasets_worker_invoker.name
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${module.apis_service.runtime_service_account_email}"
 }
 
-# The worker schedules its own retry after a transient failure, so it names
-# the same account as that task's OIDC identity.
 resource "google_service_account_iam_member" "datasets_worker_invoker_act_as_worker" {
   service_account_id = google_service_account.datasets_worker_invoker.name
   role               = "roles/iam.serviceAccountUser"
@@ -611,52 +455,30 @@ output "datasets_worker_invoker_service_account_email" {
   value       = google_service_account.datasets_worker_invoker.email
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Cloud Tasks queue
-# ─────────────────────────────────────────────────────────────────────────────
-
-# dispatch_deadline is not a queue-level field on google_cloud_tasks_queue —
-# it is set per task, by the app, when it creates each task
-# (CreateTaskRequest.task.http_request.dispatch_deadline), at 1800s. That is
-# also Cloud Tasks' own ceiling for an HTTP target's dispatch_deadline.
+# dfo-apis sets dispatch_deadline on each task, since a queue has no such field.
 resource "google_cloud_tasks_queue" "datasets_worker" {
   name     = "${var.namespace}-datasets-worker"
   project  = var.project_id
   location = var.region
 
   rate_limits {
-    # Bounds the worker's concurrent load on the shared mixer, and matches
-    # the service's max_instance_count above.
+    # Also bounds the worker's load on the shared mixer.
     max_concurrent_dispatches = local.datasets_worker_dispatch_concurrency
     max_dispatches_per_second = 4
   }
 
   retry_config {
-    # The worker's lease/state-machine handling (claim by conditional
-    # UPDATE, 409 on a live lease, re-claim after claimed_at +
-    # run_deadline_seconds) makes a retry safe; these bounds keep a
-    # permanently-failing operation from retrying forever rather than
-    # surfacing as a failed operation.
-    #
-    # Invariant with the worker's lease: min_backoff exceeds dfo-apis's
-    # run_deadline_seconds (1,620 s, local.datasets_operation_run_deadline_seconds).
-    # A worker that dies the instant it claims fails the delivery at or after
-    # claimed_at, and the retry lands min_backoff later, so the first retry
-    # always arrives after claimed_at + 1,620 s and re-claims. A shorter
-    # min_backoff meets the live lease, gets a 409 and burns an attempt.
-    # min_backoff is 1,680 s: the lease plus 60 s of slack for clock skew.
-    # max_backoff equals min_backoff, which caps every doubling, so every
-    # retry is spaced the same and meets an expired lease. max_doublings is
-    # Cloud Tasks' default of 16: the provider sends no zero, so a 0 here
-    # leaves the queue at 16 and shows as a change in every plan.
-    #
-    # Cloud Tasks stops only once max_attempts is reached and
-    # max_retry_duration has passed, so a duration longer than the fastest
-    # run of attempts adds attempts beyond max_attempts. max_retry_duration
-    # is the fastest start of the last attempt, (max_attempts - 1) *
-    # min_backoff = 3,360 s, which makes max_attempts the exact bound. The
-    # slowest run, where every attempt lasts the 1,800 s dispatch_deadline,
-    # takes 3 * 1,800 + 2 * 1,680 = 8,760 s.
+    # The worker's lease makes a retry safe, and these bounds stop an operation
+    # that always fails from retrying forever.
+    # min_backoff must exceed dfo-apis's lease (1,620 s). A worker can die the
+    # instant it claims, and a retry inside the lease gets a 409 and uses up an
+    # attempt. max_backoff equals min_backoff, so every retry has the same gap.
+    # max_doublings is Cloud Tasks' default: the provider sends no zero, so a 0
+    # here would show as a change in every plan.
+    # Cloud Tasks stops only when max_attempts is reached and max_retry_duration
+    # has passed. The duration is therefore the earliest start of the last
+    # attempt, (max_attempts - 1) * min_backoff = 3,360 s. A longer one would
+    # add attempts.
     max_attempts       = local.datasets_retry_max_attempts
     max_retry_duration = "${(local.datasets_retry_max_attempts - 1) * local.datasets_retry_backoff_seconds}s"
     min_backoff        = "${local.datasets_retry_backoff_seconds}s"
@@ -667,8 +489,6 @@ resource "google_cloud_tasks_queue" "datasets_worker" {
   depends_on = [google_project_service.cloudtasks]
 }
 
-# The apis runtime identity enqueues tasks onto this one queue, never
-# project-wide.
 resource "google_cloud_tasks_queue_iam_member" "datasets_worker_queue_enqueuer" {
   project  = google_cloud_tasks_queue.datasets_worker.project
   location = google_cloud_tasks_queue.datasets_worker.location
@@ -677,8 +497,6 @@ resource "google_cloud_tasks_queue_iam_member" "datasets_worker_queue_enqueuer" 
   member   = "serviceAccount:${module.apis_service.runtime_service_account_email}"
 }
 
-# The worker enqueues onto this queue only to schedule the retry of a run
-# that failed transiently.
 resource "google_cloud_tasks_queue_iam_member" "datasets_worker_queue_enqueuer_worker" {
   project  = google_cloud_tasks_queue.datasets_worker.project
   location = google_cloud_tasks_queue.datasets_worker.location
@@ -687,12 +505,11 @@ resource "google_cloud_tasks_queue_iam_member" "datasets_worker_queue_enqueuer_w
   member   = "serviceAccount:${google_service_account.datasets_worker.email}"
 }
 
-# The background queue takes the tasks of v2 builds asked at
-# priority=background, one at a time, so the Studio harness's early builds
-# never hold more than one worker instance. File jobs, foreground builds and a
-# background build a foreground request joins go to the queue above. The retry
-# settings are the queue above's, since the same worker lease bounds a retry
-# here. A worker that hangs holds this queue for the 1,800 s dispatch deadline.
+# Takes the v2 builds asked at priority=background, one at a time, so that the
+# Studio harness's early builds never use more than one worker instance. A
+# background build that a foreground request joins goes to the queue above. The
+# same worker lease bounds a retry here. A worker that hangs blocks this queue
+# for the dispatch deadline of 1,800 s.
 resource "google_cloud_tasks_queue" "datasets_worker_background" {
   name     = "${var.namespace}-datasets-worker-background"
   project  = var.project_id
@@ -714,8 +531,8 @@ resource "google_cloud_tasks_queue" "datasets_worker_background" {
   depends_on = [google_project_service.cloudtasks]
 }
 
-# The apis runtime identity, which the maintenance job also runs as, enqueues
-# background builds and recover re-dispatches them.
+# The maintenance Job also runs as this account, and its recover task dispatches
+# background builds again.
 resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue_enqueuer" {
   project  = google_cloud_tasks_queue.datasets_worker_background.project
   location = google_cloud_tasks_queue.datasets_worker_background.location
@@ -724,7 +541,6 @@ resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue
   member   = "serviceAccount:${module.apis_service.runtime_service_account_email}"
 }
 
-# The worker dispatches through the same rule as the apis service.
 resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue_enqueuer_worker" {
   project  = google_cloud_tasks_queue.datasets_worker_background.project
   location = google_cloud_tasks_queue.datasets_worker_background.location
@@ -734,9 +550,8 @@ resource "google_cloud_tasks_queue_iam_member" "datasets_worker_background_queue
 }
 
 # The maintenance Job's recover task asks each queue whether a v2 job's task
-# still exists (cloudtasks.tasks.get) before it dispatches the job again, and a
-# denied lookup fails the run. The Job runs as the apis runtime
-# identity. The service and the worker never look a task up.
+# still exists before it dispatches the job again. A denied lookup fails the
+# run. The Job runs as the apis runtime account.
 resource "google_cloud_tasks_queue_iam_member" "datasets_worker_queue_viewer" {
   project  = google_cloud_tasks_queue.datasets_worker.project
   location = google_cloud_tasks_queue.datasets_worker.location

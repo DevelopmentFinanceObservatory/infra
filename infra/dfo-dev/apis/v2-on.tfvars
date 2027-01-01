@@ -1,9 +1,9 @@
 # The values that turn v2 on in dev. No workflow loads this file: the turn-on
-# copies every value below into env.auto.tfvars, in place of its off values,
-# with the owner's value for each OWNER placeholder, and merges that edit to
-# dev. docs/switch-to-v2.md gives the edits and their order, and
-# scripts/apis-settings-parity.test.sh refuses an edit that skips a step. The
-# map is production's (dfo-prod/apis/v2-on.tfvars), which that script checks.
+# copies every value into env.auto.tfvars, in place of its off value, with the
+# owner's value for each OWNER placeholder, and merges that edit to dev.
+# docs/switch-to-v2.md gives the edits and their order, and
+# scripts/apis-settings-parity.test.sh refuses an edit that skips a step and a
+# map that differs from dfo-prod/apis/v2-on.tfvars.
 v2_settings = {
   DFO_V2_MOUNT_SERVICE      = "true"
   DFO_V2_MOUNT_DATASETS     = "true"
@@ -29,20 +29,20 @@ v2_settings = {
 datasets_recover_schedule_enabled              = true
 datasets_reconcile_slot_holds_schedule_enabled = true
 
-# The website's origin (../website website_url), which its /v2 gateway
-# forwards. The API refuses a /v2 POST from an Origin this list lacks.
+# The website's origin (../website website_url). The API refuses a /v2 POST from
+# an Origin this list lacks.
 dfo_cors_origins = "https://dfo-dev-website-staging-zms5lj4zhq-nn.a.run.app"
 
-# The published Secret Manager version of dfo-dev-token-verify-keys, the
-# public ES256 JWKS. DFO_V2_MOUNT_COMPONENTS needs it.
+# The published Secret Manager version of dfo-dev-token-verify-keys, the public
+# ES256 JWKS. DFO_V2_MOUNT_COMPONENTS needs it.
 token_verify_keys_version = "OWNER: numeric version"
 
-# The API service's bare Cloud Run origin, the audience callers mint their
-# Google ID token for. DATASETS_PRINCIPAL_SOURCE = "account" needs it.
+# The audience callers mint their Google ID token for. DATASETS_PRINCIPAL_SOURCE
+# = "account" needs it.
 datasets_service_token_audience = "OWNER: bare https Cloud Run origin of the API"
 
-# DFO_TAKEDOWN_COMPONENTS needs the digest-pinned dfo-apis image with the takedown
-# commands. Dev has no edge cache, so it needs no Cloudflare token. The people
-# or groups who run takedowns go in the takedown_operators object of the
+# DFO_TAKEDOWN_COMPONENTS needs the dfo-apis image with the takedown commands.
+# Dev has no edge cache, so it needs no Cloudflare token. The people or groups
+# who run takedowns go in the takedown_operators object of the
 # dfo-dev-apis-principals secret, since this repository is public.
 datasets_takedown_image = "OWNER: image@sha256 digest"

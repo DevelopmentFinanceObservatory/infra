@@ -1,13 +1,6 @@
 # The datasets and identities of the DevelopmentFinanceObservatory/analytics
-# repository, a dbt project that builds its models from the source datasets
-# below. The metric logic lives in that repository. This stack holds
-# only the datasets dbt writes and the grants that let it read and write.
-#
-# Each dbt target writes one dataset: prod (the scheduled job's service
-# account) writes analytics, ci (the CI service account) writes analytics_ci,
-# and dev (a developer's own credentials) writes analytics_dev. The CI and
-# dev datasets expire their tables, so a model that was renamed or dropped
-# leaves nothing behind for long.
+# repository's dbt project. The CI and dev datasets expire their tables, so a
+# model that was renamed or dropped leaves nothing behind for long.
 locals {
   analytics_datasets = {
     analytics = {
@@ -24,13 +17,10 @@ locals {
     }
   }
 
-  # The datasets the analytics repository's Python jobs write. Each account in
-  # analytics_job_accounts below holds WRITER on the one dataset it names, so
-  # the three topics accounts share topics.
-  # The grader, the topics Jobs and the call-specs Job create their own
-  # tables. Every other job's tables are declared below. Every dataset exists
-  # whatever var.analytics_jobs_enabled says (analytics_jobs.tf), since the
-  # analytics changes that write them need them before the jobs run.
+  # The grader, the topics Jobs and the call-specs Job create their own tables.
+  # Every other job's tables are declared below. The datasets exist whatever
+  # var.analytics_jobs_enabled says, since the analytics changes that write them
+  # need them before the jobs run.
   analytics_job_datasets = {
     edge_export = {
       description = "Dataset reads Cloudflare's edge answered, loaded hourly from the edge logs bucket by the ${var.namespace}-analytics-edge Job as ${var.namespace}-analytics-edge."
@@ -59,12 +49,8 @@ locals {
   }
 
   # The datasets dbt/models/sources.yml in the analytics repository declares.
-  # website_export and langfuse_export are created by the website and ai
-  # stacks, and the GA4 export dataset by the GA4 BigQuery link. billing_dfo
-  # holds the DFO projects' billing lines (billing_dfo_costs below), so no
-  # account here reads the billing export itself. dfo_logs holds
-  # request IPs and user agents, and both accounts and every analytics
-  # developer below read it, as README "Logs" lists.
+  # billing_dfo stands in for the billing export, which no account here reads.
+  # dfo_logs contains request IPs and user agents (README "Logs").
   analytics_source_datasets = [
     google_logging_linked_dataset.telemetry.link_id,
     "website_export",
@@ -83,9 +69,7 @@ locals {
     google_bigquery_dataset.analytics_job["langfuse_specs"].dataset_id,
   ]
 
-  # The service accounts, each with the one dataset it writes. The runner
-  # also writes dfo_reporting (analytics_runner_reporting in reporting.tf). A
-  # model the analytics repository places in any other dataset with +schema
+  # A model the analytics repository places in any other dataset with +schema
   # needs a WRITER grant on that dataset here first.
   analytics_accounts = {
     ci = {
@@ -105,9 +89,6 @@ locals {
     "${pair[0]} ${pair[1]}" => { account = pair[0], dataset = pair[1] }
   }
 
-  # The developers, from the principals secret's analytics_developers object
-  # (main.tf), split by member kind as reporting.tf splits the readers. Each
-  # grant is keyed by the developer's label, and the member stays sensitive.
   analytics_developer_principals = {
     for label in nonsensitive(keys(local.principals.analytics_developers)) : label => {
       member  = local.principals.analytics_developers[label]
@@ -136,9 +117,8 @@ resource "google_bigquery_dataset" "analytics" {
   depends_on = [google_project_service.apis]
 }
 
-# The service accounts hold no keys. CI reaches its account through Workload
-# Identity Federation (analytics_ci_wif below), and the runner is the identity
-# of the dbt Job in analytics_jobs.tf.
+# The service accounts have no keys: CI uses Workload Identity Federation
+# (analytics_ci_wif below), and the runner is the dbt Job's identity.
 resource "google_service_account" "analytics" {
   for_each = local.analytics_accounts
 
@@ -163,17 +143,15 @@ resource "google_bigquery_dataset_access" "analytics_writer" {
   user_by_email = google_service_account.analytics[each.key].email
 }
 
-# The billing account also bills projects outside DFO, so the analytics
-# accounts and developers read the billing export through this view, which
-# keeps only the projects in var.spend_callers, each labelled with its caller.
-# The view is authorised on the export, and nothing in this stack grants the
-# export itself to anyone who reads billing_dfo.
+# The billing account also bills projects outside DFO, so the analytics accounts
+# and developers read the billing export through this view, which keeps only the
+# projects in var.spend_callers. Grant them nothing on the export itself.
 resource "google_bigquery_dataset" "billing_dfo" {
   dataset_id  = "billing_dfo"
   location    = local.bigquery_location
   description = "Cloud Billing cost lines of the DFO projects named in spend_callers, for the analytics repository's dbt build."
 
-  # Every grant on this dataset is a google_bigquery_dataset_access.
+  # No access block, as on the dbt datasets above.
 
   depends_on = [google_project_service.apis]
 }
@@ -183,7 +161,6 @@ resource "google_bigquery_table" "billing_dfo_costs" {
   table_id    = "costs"
   description = "One row per Cloud Billing usage cost line of a project in spend_callers, with the caller its spend belongs to and its credits summed."
 
-  # A view holds no data.
   deletion_protection = false
 
   view {
@@ -214,11 +191,8 @@ resource "google_bigquery_dataset_access" "analytics_source_reader" {
   user_by_email = google_service_account.analytics[each.value.account].email
 }
 
-# Developers build in analytics_dev with their own credentials, so each gets
-# the same reads as the service accounts and writes only there. Their
-# roles/bigquery.jobUser is people_job_user in main.tf, shared with the
-# readers. analytics_dev is one dataset for every developer, so the last build
-# of a model replaces anyone else's.
+# One dataset for every developer, so the last build of a model replaces anyone
+# else's.
 resource "google_bigquery_dataset_access" "analytics_developers_writer" {
   for_each = local.analytics_developer_principals
 
@@ -244,21 +218,18 @@ resource "google_bigquery_dataset" "analytics_job" {
   location    = local.bigquery_location
   description = each.value.description
 
-  # Every grant on this dataset is a google_bigquery_dataset_access, as on the
-  # dbt datasets above.
+  # No access block, as on the dbt datasets above.
 
   depends_on = [google_project_service.apis]
 }
 
-# The three tables the edge extract writes (dfo_analytics.extract.edge in the
-# analytics repository), declared here so they exist before the first dbt
-# build, whose sources name them, whatever var.analytics_jobs_enabled says.
-# The extract creates a table only when absent, and refuses to run on an
-# existing table whose columns differ from its own in name, type, mode or
-# order, so each schema copies DELIVERIES_SCHEMA, LOADED_OBJECTS_SCHEMA and
-# RUNS_SCHEMA, and the partitioning and clustering copy _ensure_tables.
-# deletion_protection keeps its default of true, as on the stack's other data
-# tables, since no other table holds these rows.
+# Declared here so the tables exist before the first dbt build, whose sources
+# name them. The extract (dfo_analytics.extract.edge in the analytics
+# repository) refuses to run on a table whose columns differ from its own in
+# name, type, mode or order, so each schema copies DELIVERIES_SCHEMA,
+# LOADED_OBJECTS_SCHEMA and RUNS_SCHEMA, and the partitioning and clustering
+# copy _ensure_tables. deletion_protection keeps its default of true, since no
+# other table has these rows.
 locals {
   analytics_edge_tables = {
     deliveries = {
@@ -337,18 +308,13 @@ resource "google_bigquery_table" "analytics_edge" {
   }
 }
 
-# The tables of the four probe jobs, declared here for the reason the edge
-# tables are: the first dbt build reads them as sources, and the citations
-# job refuses to run on a missing table. Each schema copies its job's schema
-# constant in the analytics repository column for column and in order, with
-# BigQuery's legacy type names (INTEGER, FLOAT, BOOLEAN) for the jobs' INT64,
-# FLOAT64 and BOOL. A job creates a table only when it is absent and appends
-# with its own schema, which a load job refuses where a mode differs, and the
-# replay job refuses to run on a table whose types or modes differ, so a
-# schema change in the analytics repository needs the same change here first.
-# Each table is day-partitioned on its run time column, as the job's own
-# TimePartitioning is, and none is clustered. deletion_protection keeps its
-# default of true, as on the edge tables.
+# Declared here because the first dbt build reads them as sources and the
+# citations job refuses to run on a missing table. Each schema copies its job's
+# schema constant in the analytics repository column for column and in order,
+# with BigQuery's legacy type names (INTEGER, FLOAT, BOOLEAN). A load or a run
+# fails where a mode or type differs, so a schema change there needs the same
+# change here first. deletion_protection keeps its default of true, as on the
+# edge tables.
 #
 #   repo_search.matches, runs       dfo_analytics/repos/job.py SCHEMA, RUNS_SCHEMA
 #   lighthouse.results, runs        dfo_analytics/lighthouse/job.py RESULTS_SCHEMA, RUNS_SCHEMA
@@ -539,22 +505,13 @@ resource "google_bigquery_table" "analytics_probe" {
   }
 }
 
-# One account per Python job, each writing its own dataset and nothing else.
-# The GA4 user ranges account writes web_history, which the history loaders'
-# account also writes.
-# They exist whatever var.analytics_jobs_enabled says, so the dataset grants
-# are in place before a job first runs. What only a running job needs (the
-# edge logs and origin catalogue buckets, the secrets, the replay and topics
-# specs invoker grants on the apis service) is granted in analytics_jobs.tf
-# behind the flag. The grader, the call-specs account and the topic-turns
-# account also read langfuse_export, the turns and observations they read.
-# topic-turns also reads website_export, whose studio_examples table lists the
-# example questions the website offers. topic-specs reads the whole analytics
-# dataset, the only job account that does, for its request paths in
-# stg_log_lines. That table keeps the delivery
-# lines' json_payload, which carries user agents and hashed IP caller ids
-# (ip:<hash>). The four probe accounts, topic-vars and ga4-ranges read no
-# other dataset.
+# These accounts exist whatever var.analytics_jobs_enabled says, so the dataset
+# grants are in place before a job first runs. What only a running job needs is
+# granted in analytics_jobs.tf behind the flag.
+#
+# topic-specs is the only job account that reads the whole analytics dataset,
+# for its request paths in stg_log_lines. That table's json_payload has user
+# agents and hashed IP caller ids (ip:<hash>).
 locals {
   analytics_job_accounts = {
     edge = {
@@ -593,9 +550,8 @@ locals {
       dataset      = "citation_probe"
       readers      = []
     }
-    # The three passes of python -m dfo_analytics.topics, one account each so
-    # a pass holds only its own reads. Account ids allow 30 characters, so the
-    # keys are short.
+    # An account for each topics pass, so a pass has only its own reads. Account
+    # ids allow 30 characters, so the keys are short.
     topic-vars = {
       display_name = "${var.namespace} analytics topics variables pass"
       description  = "Runs the analytics repository's topics variables pass: reads the origin catalogue bucket, calls the TypeSafe API, writes topics."
@@ -620,8 +576,8 @@ locals {
       dataset      = "langfuse_specs"
       readers      = ["langfuse_export"]
     }
-    # GA4 Viewer on the property is granted by hand (README "Web history
-    # before the exports").
+    # GA4 Viewer on the property is granted by hand (README "Web history before
+    # the exports").
     ga4-ranges = {
       display_name = "${var.namespace} analytics GA4 user ranges extract"
       description  = "Runs the analytics repository's GA4 user ranges extract: calls the GA4 Data API, writes web_history.ga4_user_ranges."
@@ -630,8 +586,6 @@ locals {
     }
   }
 
-  # The dataset each account's WRITER grant names: the job datasets above,
-  # and web_history, which history.tf owns.
   analytics_job_writer_datasets = merge(
     { for key, dataset in google_bigquery_dataset.analytics_job : key => dataset.dataset_id },
     { web_history = google_bigquery_dataset.web_history.dataset_id },
@@ -676,13 +630,11 @@ resource "google_bigquery_dataset_access" "analytics_job_reader" {
   user_by_email = google_service_account.analytics_job[each.value.account].email
 }
 
-# The grader's own API keys, one per decision backend and one key per caller as
-# for the ai and apis stacks: TypeSafe's for Jev and a Gemini key. Terraform
-# declares each secret and holds no version: a project owner adds the selected
-# backend's key by hand before var.analytics_jobs_enabled is switched on, since
-# the grade Job reads its latest version (README "Analytics jobs").
-# The TypeSafe key also serves the topics variables and turns passes, so it
-# needs a live version whatever backend analytics_grade_decision_backend selects.
+# Declared without a version: a project owner adds the selected backend's key by
+# hand before var.analytics_jobs_enabled is switched on, since the grade Job
+# reads its latest version (README "Analytics jobs"). The TypeSafe key also
+# serves the topics variables and turns passes, so it needs a live version
+# whatever backend analytics_grade_decision_backend selects.
 resource "google_secret_manager_secret" "analytics_grader_typesafe" {
   secret_id = "${var.namespace}-analytics-grader-typesafe-api-key"
 
@@ -699,11 +651,9 @@ resource "google_secret_manager_secret" "analytics_grader_gemini" {
   }
 }
 
-# The probe jobs' third-party API keys, declared as the grader's key
-# is: no version, a project owner adds each key by hand before
-# var.analytics_jobs_enabled is switched on, and the Job reads its latest
-# version. Each key belongs to one Job, whose account alone may read it
-# (analytics_jobs.tf).
+# Declared without a version: a project owner adds each key by hand before
+# var.analytics_jobs_enabled is switched on. Each key belongs to one Job, whose
+# account alone may read it (analytics_jobs.tf).
 locals {
   analytics_probe_secrets = {
     repos_github_token       = "${var.namespace}-analytics-repos-github-token"
@@ -723,8 +673,6 @@ resource "google_secret_manager_secret" "analytics_probe" {
   }
 }
 
-# Copied from ../foundation's `pool_id` default and its
-# `workload_identity_pool_id` output, as infra/dfo-dev/apis/eval_reader.tf does.
 variable "github_wif_pool_id" {
   description = "Short workload_identity_pool_id of the shared GitHub Actions WIF pool. Copied from the `foundation` stack's `workload_identity_pool_id` output."
   type        = string
@@ -732,9 +680,8 @@ variable "github_wif_pool_id" {
 }
 
 # Copied from ../foundation's `github_repositories["analytics"].id`. The pool's
-# attribute condition admits only the ids in that map, so a value here that
-# disagrees with it binds a member no token can match. Null leaves CI with no
-# binding, until both stacks carry its id (README "Analytics repo").
+# attribute condition admits only the ids in that map, so a value that disagrees
+# with it binds a member no token can match.
 variable "analytics_repository_id" {
   description = "Immutable numeric GitHub id of DevelopmentFinanceObservatory/analytics (GET /repos/DevelopmentFinanceObservatory/analytics -> id). Copied from the `foundation` stack's `github_repositories` variable. Null makes no WIF binding for the CI account."
   type        = string
@@ -748,11 +695,7 @@ variable "analytics_repository_id" {
 
 # Only a run on the analytics repository's main branch may impersonate the CI
 # account. The account reads `dfo_logs`, request IPs and user agents included,
-# so a pull request or a feature branch must not mint a token for it. The
-# repository's dbt-build job queries BigQuery only on pushes to main. The member
-# keys on `attribute.repo_ref`, which the pool's mapping composes from the
-# repository id and the ref, for the reason ../foundation/main.tf gives for
-# composing from ids.
+# so a pull request or a feature branch must not mint a token for it.
 resource "google_service_account_iam_member" "analytics_ci_wif" {
   count = var.analytics_repository_id == null ? 0 : 1
 
@@ -761,8 +704,8 @@ resource "google_service_account_iam_member" "analytics_ci_wif" {
   member             = "principalSet://iam.googleapis.com/projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/${var.github_wif_pool_id}/attribute.repo_ref/${var.analytics_repository_id}:refs/heads/main"
 
   lifecycle {
-    # member identifies the binding, so a new repository id replaces it.
-    # Creating the new member first keeps CI authenticating through the swap.
+    # A new repository id replaces the binding. Creating the new one first keeps
+    # CI authenticating through the swap.
     create_before_destroy = true
   }
 }
@@ -772,12 +715,8 @@ output "analytics_ci_service_account_email" {
   value       = google_service_account.analytics["ci"].email
 }
 
-# The analytics repository's job images. Its deploy workflow pushes one image
-# per commit on main, tagged with the commit sha, and only
-# dfo-prod-analytics-deployer may write here. The project's Artifact Registry
-# API is enabled by the foundation stack. The cleanup policy matches
-# ../foundation's `datacommons` repository: a keep rule wins over a delete rule,
-# so the ten newest images survive for rollback whatever their age.
+# A keep rule wins over a delete rule, so the ten newest images survive for
+# rollback whatever their age.
 resource "google_artifact_registry_repository" "analytics" {
   location      = var.region
   repository_id = "analytics"
@@ -818,21 +757,16 @@ resource "google_artifact_registry_repository_iam_member" "analytics_deployer_wr
   member     = google_service_account.analytics_deployer.member
 }
 
-# The GitHub Environment and git ref the deployer's binding admits. The
-# analytics repository's deploy workflow declares this Environment on its push
-# from main, and the Environment's deployment branch policy there admits main
-# alone.
+# The Environment's deployment branch policy in the analytics repository admits
+# main alone.
 locals {
   analytics_deploy_environment = "production"
   analytics_deploy_ref         = "refs/heads/main"
 }
 
 # Only a job on main that declares the production Environment may impersonate
-# the deployer, as for dfo-ai-deployer (../foundation's `ai_deployer`): the
-# member keys on `attribute.repo_env_ref`, which the pool maps to
-# <repository_id>:<environment>:<ref>. A pull request run carries neither
-# claim, so it cannot push an image the scheduled jobs would then run. Null
-# analytics_repository_id makes no binding.
+# the deployer. A pull request run has neither claim, so it cannot push an image
+# the scheduled jobs would then run.
 resource "google_service_account_iam_member" "analytics_deployer_wif" {
   count = var.analytics_repository_id == null ? 0 : 1
 
@@ -841,9 +775,8 @@ resource "google_service_account_iam_member" "analytics_deployer_wif" {
   member             = "principalSet://iam.googleapis.com/projects/${data.google_project.this.number}/locations/global/workloadIdentityPools/${var.github_wif_pool_id}/attribute.repo_env_ref/${var.analytics_repository_id}:${local.analytics_deploy_environment}:${local.analytics_deploy_ref}"
 
   lifecycle {
-    # member identifies the binding, so a new repository id replaces it.
-    # Creating the new member first keeps deploys authenticating through the
-    # swap.
+    # A new repository id replaces the binding. Creating the new one first keeps
+    # deploys authenticating through the swap.
     create_before_destroy = true
   }
 }

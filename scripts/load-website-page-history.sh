@@ -1,27 +1,16 @@
 #!/usr/bin/env bash
-# Load daily website page views, rebuilt from Cloud Run request logs, into
-# web_history, for the days before the website's own request log starts.
+# Loads daily website page views, rebuilt from Cloud Run request logs, into
+# web_history.website_page_history, for the days before the website's own
+# request log starts.
 #
-# Usage: scripts/load-website-page-history.sh <rows.jsonl> <start_date> <end_date>
-#   scripts/load-website-page-history.sh page-views.jsonl 2026-10-14 2026-10-23
+# Example: scripts/load-website-page-history.sh page-views.jsonl 2026-10-14 2026-10-23
 #
-# <rows.jsonl> holds one JSON object per line and UTC day, with date
-# (YYYY-MM-DD), page_views and bot_page_views, as
-# scripts/capture-website-page-history.sh prints them.
-# Writes web_history.website_page_history, replacing every day from start to
-# end, both inclusive, so re-running a range with the same file gives the same
-# table. A day in the range that the file leaves out has no row afterwards.
-# The file must hold at least one row, every row's date must fall in the range,
-# and no date may repeat. The start may not be before 2026-10-14, since the
-# public domain first reached the service at 06:21 UTC that day and earlier
-# requests are preview-host traffic. A day's figures are final once the UTC day
-# ends, so the end date may be as late as yesterday (UTC). Today is refused,
-# since a run replaces its whole range and today's figures are still partial.
-# Which of these days the dashboard reads, against the request log, is the
-# decision of the analytics repository's website_page_views_daily model, so
-# this loader does not check the range against the log.
-# Runs as the telemetry stack's web_history_service_account
-# (infra/dfo-prod/telemetry/README.md, "Web history before the exports").
+# <rows.jsonl> is the output of scripts/capture-website-page-history.sh. A run
+# replaces every day from start to end, both inclusive, so a day that the file
+# leaves out has no row afterwards. The end date may be as late as yesterday
+# (UTC). The analytics repository's website_page_views_daily model decides which
+# of these days the dashboard reads, so this loader does not check the range
+# against the request log.
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/web-history-lib.sh
