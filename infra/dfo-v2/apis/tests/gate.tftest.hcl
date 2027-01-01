@@ -59,6 +59,40 @@ run "bootstrap" {
   }
 }
 
+run "worker_retry_with_v1_operations" {
+  command = plan
+  assert {
+    condition     = google_cloud_tasks_queue.datasets_worker.retry_config[0].min_backoff == "1680s" && local.datasets_operation_deadline_seconds == 36000
+    error_message = "By default the retry must wait out the lease of a v1 operation."
+  }
+}
+
+run "worker_retry_without_v1_operations" {
+  command = plan
+  variables {
+    datasets_job_lease_seconds = 120
+  }
+  assert {
+    condition = alltrue([
+      for queue in [google_cloud_tasks_queue.datasets_worker, google_cloud_tasks_queue.datasets_worker_background] :
+      queue.retry_config[0].min_backoff == "180s" && queue.retry_config[0].max_backoff == "180s" && queue.retry_config[0].max_retry_duration == "360s"
+    ])
+    error_message = "A 120 s lease must give both queues a 180 s retry."
+  }
+  assert {
+    condition     = local.datasets_operation_deadline_seconds == 33000
+    error_message = "The operation deadline must follow the retry."
+  }
+}
+
+run "worker_retry_rejects_other_leases" {
+  command = plan
+  variables {
+    datasets_job_lease_seconds = 600
+  }
+  expect_failures = [var.datasets_job_lease_seconds]
+}
+
 run "origin_catalogue_schedule" {
   variables {
     datasets_maintenance_bootstrap_image = "example.invalid/apis:deployed"

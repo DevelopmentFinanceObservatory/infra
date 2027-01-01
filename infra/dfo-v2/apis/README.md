@@ -221,6 +221,16 @@ Supply fresh v2 credentials in Secret Manager. The API and search catalogue read
 3. Review `terraform plan -var-file=gate.tfvars` after publication and before the weekly sample. This starts the graph, origin and render-ahead schedules. Search catalogue builds follow graph publication. Add `-var-file=memo.tfvars` after it for the memo run, and omit it for the comparison with the same schedules. Configuration changes can serve a new revision without running the image deployment probe. Before sending the sample, verify each serving revision with an authenticated probe and check the maintenance image after any failed deploy. Require the deployed lookup p95, per-instance hit and miss counts, and release changes from `scripts/step_one_weekly.sql` in the APIs repository.
 4. To end the sample, plan without the gate file. This pauses publication and render-ahead and disables the memo while preserving release access. Drain enabled revisions and verify scheduled cleanup continues until rows and claims are gone. Check the expired row count directly because the job can succeed even when memo cleanup fails. Empty the memo before reverting to an image without cleanup. Keep the migration history intact.
 
+## Datasets job lease
+
+`datasets_job_lease_seconds` sets how long the worker's queues wait before they retry a failed delivery. Its default of 1,620 fits the lease of a v1 operation, and a v2 job whose worker died then waits 28 minutes for the queue. It is set once in this environment, after an API image without v1's operations takes all the traffic:
+
+1. In the Datasets Postgres, check that no v1 operation is left: `SELECT count(*) FROM datasets.operation WHERE kind IS NULL AND state IN ('pending', 'running')` must return 0.
+1. Set `datasets_job_lease_seconds = 120` in `env.auto.tfvars` and apply. The plan changes the retry settings of the two queues and `DATASETS_OPERATION_DEADLINE_SECONDS`, from 36,000 to 33,000.
+1. Start a build that the worker runs, stop the worker's instance during it, and measure the time until the job runs again. No test covers this on a deployed worker.
+
+Before a rollback to an image that runs v1 operations, set it back to 1,620 and apply. With 120, all three deliveries of a v1 operation land inside its lease, and an operation whose worker died is not retried. "The async worker" in `infra/dfo-dev/apis/README.md` explains the numbers.
+
 ## Origin catalogue schedule
 
 The origin catalogue job, when scheduled, runs every 15 minutes and builds only when its inputs have changed. To schedule it during a test period, add `-var-file=catalogue-schedule.tfvars` last to the files the environment runs with, and plan without it afterwards to pause the schedule again. The graph release, search catalogue and render-ahead schedules stay paused. The job's two alert policies are always enabled, and `alert_notification_channel` is unset here, so a failed build opens an incident in Cloud Monitoring and notifies nobody. The "Origin catalogue job not running" policy also opens an incident 2.5 hours after the last run once the schedule is paused.

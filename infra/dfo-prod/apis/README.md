@@ -26,6 +26,16 @@ It also creates `dfo-prod-share-import-principal`, which the `website` stack's s
 
 `scripts/handoff.sh dfo-prod apis` sets every variable and secret dfo-apis's `production` GitHub Environment reads: the project, region and registry from `foundation`, the WIF secrets from `foundation`, and the service, worker and job names from this stack's outputs (`service_name`, `datasets_worker_service_name`, `datasets_migrate_job_name`, `datasets_maintenance_job_name`, `presentation_migrate_job_name`, `origin_catalogue_job_name`, `origin_catalogue_candidate_job_name`, `graph_release_job_name`, `search_catalogue_job_name`). `deploy_values` in `scripts/deploy-targets.sh` maps each name to its output.
 
+## Datasets job lease
+
+`datasets_job_lease_seconds` sets how long the worker's queues wait before they retry a failed delivery. Its default of 1,620 fits the lease of a v1 operation, and a v2 job whose worker died then waits 28 minutes for the queue. It is set once in this environment, after an API image without v1's operations takes all the traffic:
+
+1. Measure the restart in the v2 environment first (the same section in `infra/dfo-v2/apis/README.md`). Go on only once it has passed there.
+1. In the Datasets Postgres, check that no v1 operation is left: `SELECT count(*) FROM datasets.operation WHERE kind IS NULL AND state IN ('pending', 'running')` must return 0.
+1. Set `datasets_job_lease_seconds = 120` in `env.auto.tfvars` and apply. The plan changes the retry settings of the two queues and `DATASETS_OPERATION_DEADLINE_SECONDS`, from 36,000 to 33,000.
+
+Before a rollback to an image that runs v1 operations, set it back to 1,620 and apply. With 120, all three deliveries of a v1 operation land inside its lease, and an operation whose worker died is not retried. "The async worker" in `infra/dfo-dev/apis/README.md` explains the numbers.
+
 ## Alerts
 
 Every alert policy in the stack notifies `one-data-platform-alerts`, a Cloud Monitoring Slack channel that posts to the private Slack channel #one-data-platform-alerts. `env.auto.tfvars` names it in `alert_notification_channel`, and the `website` and `telemetry` stacks name the same channel. Slack needs an OAuth grant, so the channel is made by hand in the console and Terraform only looks it up. In Slack, invite the Google Cloud Monitoring app to #one-data-platform-alerts. In the Google Cloud console for `prod-fin-observatory`, open Monitoring, Alerting, Edit notification channels, add a Slack channel, authorise the workspace, pick #one-data-platform-alerts, and set the display name to `one-data-platform-alerts`. Plan fails in all three stacks until the channel exists, and while two channels share the name. `search_alert.tf`'s policy, `Search failing on the apis service`, opens when `dfo-prod-apis` logs three or more engine infrastructure errors, or answers three or more 5xx on `/api/search/resolve`, in 5 minutes. Two more policies in that file open on one line each: `withholding_failed`, an answer that could not be rebuilt without withdrawn figures, and `withdrawn_datasets_stale`, a service that cannot read which datasets are withdrawn. `v2_alerts.tf` adds five for `/v2`. "Alert notifications", "Search failure alert", "Alerts on `/v2`" and "Withheld figures alerts" in `infra/dfo-dev/apis/README.md` describe the lookup, the signals and the thresholds.
