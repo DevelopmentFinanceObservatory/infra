@@ -72,16 +72,17 @@ Account moves and deletions can record a fence even without component writes, an
 
 `env.auto.tfvars` lists every v2 setting this stack renders for the API in `v2_settings`, each with its value. The API service, the worker and every apis Job that runs the application image carry the map as their environment. Each off value equals what the application reads when the variable is unset, so the all-off map changes no behaviour. It does add the 18 variables to each of those containers, so the first apply that carries the map rolls one new revision of the API and of the worker and updates every Job template. `scripts/apis-settings-parity.test.sh` guards the off map here: it checks `env.auto.tfvars` against its `OFF` table of those defaults, and checks that every container renders each `v2_settings` entry with its value, as `tests/settings` asserts for the API, worker and maintenance Job. Turning v2 on is an edit to `env.auto.tfvars` merged to `main`, since the apply workflow plans with no `-var-file` and would undo an apply made any other way. `v2-on.tfvars` is the reference the edit copies from: its `v2_settings` map, the recover and reconcile schedules, and a placeholder for each value the owner supplies, which fails its validation until replaced. The plan's validations refuse an on map without the owner's values.
 
-The turn-on takes two edits, and the parity script accepts the map in these states alone:
+The turn-on takes three edits, and the parity script accepts the map in these states alone:
 
 | State | The map | May go to |
 | --- | --- | --- |
 | off | every setting off | mounted |
-| mounted | `v2-on.tfvars` with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY` and `DFO_V2_LIVE_SLOT_PASS` `"false"` | on, off |
-| on | `v2-on.tfvars` whole | closed, off |
-| closed | `v2-on.tfvars` with `DFO_V2_IDENTITY` `"false"` | on, off |
+| mounted | `v2-on.tfvars` with `DFO_V2_DEFINITION_ROWS`, `DFO_V2_IDENTITY`, `DFO_V2_LIVE_SLOT_PASS` and `DFO_EMIT_V2_PATHS` `"false"` | unlinked, off |
+| unlinked | `v2-on.tfvars` with `DFO_EMIT_V2_PATHS` `"false"` | on, closed, off |
+| on | `v2-on.tfvars` whole | unlinked, closed, off |
+| closed | `v2-on.tfvars` with `DFO_V2_IDENTITY` `"false"`, and `DFO_EMIT_V2_PATHS` either way | unlinked, on, off |
 
-The three settings that stay off in the first edit each wait for a maintenance run on the image that serves, with the rest of v2 on. The closed state stops new version 2 definitions and leaves stored datasets served. The off state is the way below `/v2`, which dfo-apis's compatibility check refuses once the store holds v2 state. The script reads the state before the edit from the commit a pull request merges into, or by hand from where the branch left the one the environment applies from, and `V2_SETTINGS_BASE` names another commit. It refuses an edit that skips a step.
+Three of the settings that stay off in the first edit each wait for a maintenance run on the image that serves, with the rest of v2 on. `DFO_EMIT_V2_PATHS` waits for the website to serve `/v2`, and `scripts/v2-switch-order.test.sh` refuses it before. The closed state stops new version 2 definitions and leaves stored datasets served. The off state is the way below `/v2`, which dfo-apis's compatibility check refuses once the store holds v2 state. The script reads the state before the edit from the commit a pull request merges into, or by hand from where the branch left the one the environment applies from, and `V2_SETTINGS_BASE` names another commit. It refuses an edit that skips a step.
 
 `DFO_EMIT_V2_PATHS` reaches the API service, worker and maintenance Job together so the same version's artifacts agree on their links. `dfo_cors_origins` must list the website's origin before the website's v2 switches go on: the site's pages post to `/v2/search/resolve` and `/v2/datasets/{id}/versions` through its `/v2` gateway, which forwards the browser's `Origin`, and the API refuses a `/v2` POST from an `Origin` the list lacks. The same list is the CORS allow-list the API's middleware answers every mounted surface with, so each origin on it can call every surface from a browser, not only `/v2`. `v2-on.tfvars` sets it to `https://developmentfinance.org`, the website root's `website_url`, and `scripts/apis-settings-parity.test.sh` fails any apis tfvars file that mounts `/v2` search or datasets without its environment's website origin on the list.
 
