@@ -215,8 +215,8 @@ module "website_service" {
 
   min_instances = var.min_instances
   max_instances = 5
-  # Combined cap across old and new revisions during a rollout, so the platform
-  # stack's max_connections budget is kept.
+  # Combined cap across the revisions that receive traffic, the number the
+  # platform stack's max_connections budget counts.
   service_max_instances = 5
   cpu                   = "1"
   # A burst of large docs pages pushes a 512Mi instance past its limit.

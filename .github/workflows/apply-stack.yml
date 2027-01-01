@@ -53,9 +53,11 @@ jobs:
     environment: ${{ inputs.environment == 'dfo-prod' && 'production' || inputs.environment == 'dfo-dev' && 'dev' || '' }}
     concurrency:
       # plan.yml's per-stack job uses the same group, so a plan and an apply of
-      # one stack cannot race on state.
+      # one stack cannot race on state. `queue: max` keeps every waiting job.
+      # By default a newer one, a plan included, cancels the apply that waits.
       group: terraform-${{ inputs.environment }}-${{ inputs.stack }}
       cancel-in-progress: false
+      queue: max
     defaults:
       run:
         working-directory: infra/${{ inputs.environment }}/${{ inputs.stack }}
@@ -197,6 +199,7 @@ jobs:
     concurrency:
       group: terraform-${{ inputs.environment }}-${{ inputs.stack }}
       cancel-in-progress: false
+      queue: max
     outputs:
       changes_sha256: ${{ steps.digest.outputs.sha256 }}
     defaults:
@@ -283,6 +286,7 @@ jobs:
     concurrency:
       group: terraform-${{ inputs.environment }}-${{ inputs.stack }}
       cancel-in-progress: false
+      queue: max
     defaults:
       run:
         working-directory: infra/${{ inputs.environment }}/${{ inputs.stack }}

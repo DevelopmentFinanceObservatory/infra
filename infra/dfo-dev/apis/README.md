@@ -188,7 +188,7 @@ Readers, rotation and the `latest` mounts in `ai` and `website` work as for the 
 
 The key moved here from the `website` stack, whose `dfo-dev-website-staging-caller-hmac-key` that move destroyed. The new key is a fresh value, so every visitor's `ip:` caller id changed once on that apply, and allowance rows keyed by the old digest stopped matching anyone.
 
-Rotation changes every visitor's caller id the same way. Bump `caller_hmac_key_version` in `caller_hmac_key.tf`. This stack's pinned mount rolls `dfo-dev-apis` onto the new key in the same apply. The website's mount reads `latest`, so it keeps the old key until a new revision: run a `dfo-website` deploy of the `staging` branch, or `gcloud run services update dfo-dev-website-staging --region northamerica-northeast1 --update-labels=caller-hmac-key-rotated=<n>`. Until then the two services name the same visitor by different digests. Humans who need the value read it through `var.caller_hmac_key_readers`, empty by default.
+Rotation changes every visitor's caller id the same way. Bump `caller_hmac_key_version` in `caller_hmac_key.tf`. This stack's pinned mount rolls `dfo-dev-apis` onto the new key in the same apply. The website's mount reads `latest`, so it keeps the old key until a new revision: run a `dfo-website` deploy, or `gcloud run services update dfo-dev-website-staging --region northamerica-northeast1 --update-labels=caller-hmac-key-rotated=<n>`. Until then the two services name the same visitor by different digests. Humans who need the value read it through `var.caller_hmac_key_readers`, empty by default.
 
 ## Search query HMAC key
 

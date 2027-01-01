@@ -159,6 +159,7 @@ jobs:
     concurrency:
       group: terraform-${{ needs.detect.outputs.env }}-${{ matrix.stack }}
       cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
