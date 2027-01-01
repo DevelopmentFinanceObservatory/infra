@@ -15,7 +15,7 @@
 #
 # Together the three must be at one of these stages, and an edit moves one
 # service, so each apply finishes before the next service depends on it, apart
-# from the two edits in JOINED below:
+# from the edits in JOINED below:
 #   1. the API off or mounted, the rest off
 #   2. the API serving
 #   3. and the website kept
@@ -80,9 +80,11 @@ state() {
 
 # The edits that may move two services. In the first, the assistant that serves
 # ignores its switches until the v2 release, so it does not depend on the
-# website's apply. In the second, apply.yml applies apis before the website.
+# website's apply. The other two are one edit and its revert: apply.yml applies
+# apis before the website, and the API may stop linking first.
 JOINED='serving off off>serving on kept
-serving on kept>linking on on'
+serving on kept>linking on on
+linking on on>serving on kept'
 
 # refusal "<apis> <ai> <website>" ["<the same before the edit>"]: why the
 # states are out of order, or nothing.
@@ -133,7 +135,7 @@ refuse|off off off|linking off off
 refuse|serving off off|linking off kept
 refuse|linking off kept|linking off off
 pass|serving on kept|linking on on
-refuse|linking on on|serving on kept
+pass|linking on on|serving on kept
 refuse|off off off|off off kept
 refuse|serving off off|serving on off
 refuse|serving off kept|serving off on
