@@ -14,13 +14,14 @@
 #            version 1 pages, so accounts, tokens and v2 links go on working.
 #
 # Together the three must be at one of these stages, and an edit moves one
-# service, so each apply finishes before the next service depends on it:
+# service, so each apply finishes before the next service depends on it, apart
+# from the two edits in JOINED below:
 #   1. the API off or mounted, the rest off
 #   2. the API serving
 #   3. and the website kept
 #   4. and the assistant on
 #   5. and the website on
-# The API may be linking from stage 3 on, in an edit of its own.
+# The API may be linking from stage 3 on.
 #
 # An assistant on before the API serves fails every chart. A website on before
 # the assistant posts v2 requests to an assistant that stores version 1 charts.
@@ -77,6 +78,12 @@ state() {
     esac
 }
 
+# The edits that may move two services. In the first, the assistant that serves
+# ignores its switches until the v2 release, so it does not depend on the
+# website's apply. In the second, apply.yml applies apis before the website.
+JOINED='serving off off>serving on kept
+serving on kept>linking on on'
+
 # refusal "<apis> <ai> <website>" ["<the same before the edit>"]: why the
 # states are out of order, or nothing.
 refusal() {
@@ -89,6 +96,7 @@ refusal() {
             ;;
     esac
     [ -n "${2:-}" ] || return 0
+    ! grep -qxF "$2>$1" <<<"$JOINED" || return 0
     local after before moved=0 i
     read -ra after <<<"$1"
     read -ra before <<<"$2"
@@ -124,14 +132,16 @@ refuse|off off off|off on off
 refuse|off off off|linking off off
 refuse|serving off off|linking off kept
 refuse|linking off kept|linking off off
-refuse|serving on kept|linking on on
+pass|serving on kept|linking on on
+refuse|linking on on|serving on kept
 refuse|off off off|off off kept
 refuse|serving off off|serving on off
 refuse|serving off kept|serving off on
 refuse|serving on on|serving off on
 refuse|serving on kept|serving on off
 refuse|serving on on|off on on
-refuse|serving off off|serving on kept
+pass|serving off off|serving on kept
+refuse|serving on kept|serving off off
 refuse|serving on on|serving off kept
 refuse|serving off kept|serving [graph_enabled] kept
 TABLE
