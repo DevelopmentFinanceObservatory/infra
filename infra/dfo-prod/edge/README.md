@@ -57,6 +57,13 @@ A plan with the read-only token, as CI runs, prints `failed to make http request
 
 With `edge_v2_cache_enabled` set, which requires `edge_cache_enabled`, a second rule makes every `/v2` GET cache-eligible and follows the API's `Cache-Control`. It never stores a `302`, since the file redirect points to a signed storage URL. A `/v2/components` read with `Authorization` or `X-API-Key` goes to the origin. Every other `/v2` read is served from the cache whatever credential it has.
 
+`edge_v2_cache_enabled` is off. Before it is turned on:
+
+- A takedown, a withdrawal, an unpublish and a delete must purge the copies of components and pages too. dfo-apis purges the tags of dataset files alone.
+- A `/v2/components` read with the website's session cookie must go to the origin, since the website answers it for the signed-in owner.
+- The Logpush filter must cover every `/v2` path that the rule caches. It covers `/v2/datasets/`.
+- A cached read with an API key is not counted against the key's account, so decide whether keyed reads go to the origin.
+
 ### Before the first apply of the cache rule
 
 The rule is live in prod, and this matters only when it is created again. Creating the ruleset fails when the zone already has one for `http_request_cache_settings`. List it with a token that has Cache Rules Read:

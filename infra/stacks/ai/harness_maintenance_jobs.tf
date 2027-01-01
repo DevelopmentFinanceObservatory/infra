@@ -188,6 +188,6 @@ output "harness_maintenance_job_names" {
 }
 
 output "harness_maintenance_job_list" {
-  description = "Names of the harness maintenance Jobs, separated by spaces. dfo-ai's JOBS_HARNESS_MAINTENANCE in the production GitHub Environment."
+  description = "Names of the harness maintenance Jobs, separated by spaces. dfo-ai's JOBS_HARNESS_MAINTENANCE in its `dev` and `production` GitHub Environments."
   value       = join(" ", [for job in google_cloud_run_v2_job.harness_maintenance : job.name])
 }

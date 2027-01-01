@@ -13,8 +13,8 @@ locals {
       condition = "3 or more questions refused in an hour"
       threshold = 2
       filter    = <<-EOT
-        jsonPayload.message=~"^resolve .*(\"error_code\": \"model_unavailable\"|\"spend_refused_by\": \"share\")"
-        NOT jsonPayload.message=~"\"spend_refused_by\": \"caller\""
+        jsonPayload.message=~"^resolve .*(\"error_code\": ?\"model_unavailable\"|\"spend_refused_by\": ?\"share\")"
+        NOT jsonPayload.message=~"\"spend_refused_by\": ?\"caller\""
       EOT
       doc       = <<-EOT
         ${module.apis_service.service_name} refuses new questions on `/v2` because the model spend that callers share is used up, or cannot be recorded. Stored answers, datasets, files and charts are still served. One caller at its own part of the spend does not count here.
@@ -48,7 +48,7 @@ locals {
       threshold = 4
       filter    = <<-EOT
         log_id("run.googleapis.com/requests")
-        httpRequest.requestUrl=~"^(https?://[^/?#]+)?/(v2|v|internal/(components|datasets|graph|presentation))/"
+        httpRequest.requestUrl=~"^(https?://[^/?#]+)?/(v2([/?]|$)|v/|internal/(components|datasets|graph|presentation)/)"
         NOT httpRequest.requestUrl=~"^(https?://[^/?#]+)?/v2/search/resolve([?]|$)"
         httpRequest.status>=500
       EOT

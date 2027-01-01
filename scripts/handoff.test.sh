@@ -144,10 +144,10 @@ secret WIF_SA foundation $1_deployer_service_account"
         printf '%s\n' \
             "var AR_REPO foundation artifact_registry_datacommons_repository_id" \
             "var SERVICE_AI ai service_name" \
-            "var JOB_DATASETS_REFERENCE_GATE apis datasets_reference_gate_job_name"
-        [ "$2" = dfo-prod ] && printf '%s\n' \
-            "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name" \
+            "var JOB_DATASETS_REFERENCE_GATE apis datasets_reference_gate_job_name" \
             "var JOBS_HARNESS_MAINTENANCE ai harness_maintenance_job_list"
+        [ "$2" = dfo-prod ] && printf '%s\n' \
+            "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name"
         ;;
     apis)
         printf '%s\n' \
@@ -296,10 +296,9 @@ while read -r stack output name; do
     prod_only=$((prod_only + 1))
 done <<'ROWS'
 ai langfuse_export_job_name JOB_LANGFUSE_EXPORT
-ai harness_maintenance_job_list JOBS_HARNESS_MAINTENANCE
 website export_job_name EXPORT_JOB_WEBSITE
 ROWS
-check "covered 3 prod-only outputs (covered $prod_only)" "$(is "$prod_only" 3)"
+check "covered 2 prod-only outputs (covered $prod_only)" "$(is "$prod_only" 2)"
 
 export STUB_MISSING_ENV=repos/DevelopmentFinanceObservatory/infra/environments/production
 run handoff.sh dfo-prod infra
