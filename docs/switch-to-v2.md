@@ -22,7 +22,7 @@ Every pull request of the first build is in `v2`, and [Go or no-go](#go-or-no-go
 
 Dev's branches move on before production follows, so three releases need care:
 
-- `apis`: production's step 8 releases the commit that dev served from its step 8 to its step 14, and production's step 14 the later one. The two differ in `uv.lock` alone ([#1188](https://github.com/DevelopmentFinanceObservatory/apis/pull/1188)), and a mend goes into both. Write both down on day 1, and make each release branch from its commit.
+- `apis`: production's step 8 releases the commit that dev served from its step 8 to its step 14, and production's step 14 the later one. The two differ in `uv.lock` alone ([#1188](https://github.com/DevelopmentFinanceObservatory/apis/pull/1188)). Write both down on day 1, and make each release branch from its commit.
 - `ai`: production's step 9 releases a fixed commit of `dev`, the last one before dev's step 17, with `authored` and the service token. From that step `dev` is the v2 assistant, which fails against an API with `/v2` off. Write that commit in the release pull request of dev's step 17, and make the release branch from it. It ships after production's step 8 and not earlier: it sends fields, such as `leave_out` in a sum, that version 1's API in production does not take. Dev proves the pair, since the same commit serves there with the API's first build from step 8 to step 17.
 - `analytics`: release the changes that step 9 names before production's step 9. The replay probe runs in production only, so dev has no proof of it.
 
@@ -35,7 +35,7 @@ Times are estimates, from the deployments and applies of November and December 2
 | Day | Where | Steps |
 | --- | --- | --- |
 | Before | Dev, then production | 6 and 7, and the changes to `analytics` that step 9 names |
-| 1, a Friday | Dev | 8 to 20, about 9 hours. After step 10 and before step 11, [check version 1 with v2 off](#step-10-check-version-1-with-v2-off), and run production's pairing check of step 8, since step 14 replaces the commit that it needs. At the end, open the two pages of line 7 |
+| 1, a Friday | Dev | 8 to 20, about 10 hours. After step 11 and before step 12, take the off map and step 11 again, since production's undo is the same. What does not fit in the day moves to the next, and the tests after it. After step 10 and before step 11, [check version 1 with v2 off](#step-10-check-version-1-with-v2-off), and run production's pairing check of step 8, since step 14 replaces the commit that it needs. At the end, open the two pages of line 7 |
 | 2, Monday | Dev | [Test dev](#test-dev), about 6 hours |
 | | Production | After the tests and the owner's yes: 8 to 10, about 3 hours. The catalogue is built and the log of step 10 runs overnight |
 | 3, Tuesday | Production | 11 to 14, about 5 hours. The public sees no change |
@@ -54,7 +54,7 @@ Nothing shortens the days safely:
 
 ### Where to stop
 
-A stop is a point where the next step waits for a proof. Joining edits removes none of these:
+A stop is a point where the next step waits for a proof. Joining edits removes none of these. The nights are production's, and dev goes on the same day:
 
 | Stop | Why it stays |
 | --- | --- |
@@ -64,7 +64,7 @@ A stop is a point where the next step waits for a proof. Joining edits removes n
 | After step 14, one night | The first scheduled Jobs run on v2 data before the public sees any. The switch can wait here for days |
 | Before step 17 | The way back has been practised on dev with accounts, and step 19 can end the same day |
 | In step 17, at the gate | After the deploy, going back needs the restore of conversations |
-| In the edit of step 19, between the API and the website | The website's apply moves the readers |
+| In the edit of step 19, between the API and the website | The website's apply moves the readers. First check that downloads on the API work. If not, reject the website's apply, merge a revert of the edit, then `main` into `dev` with a merge commit, as in step 21. Apply nothing else to the `website` stack until then, because `main` has its switches |
 | Before step 20, one night | The notice and the libraries reach people outside and cannot be taken back |
 
 Do not stop for a night between steps 11 and 14, or between steps 17 and 19.
@@ -107,7 +107,7 @@ Ready and green, for both environments:
 - The docs corpus, the libraries' release, and the notice.
 - The edit of step 21, as a pull request straight into `main` with the website's line alone. Open and plan it after step 19, and bring it up to date with a new plan after step 20 and every later merge into `main`. Without it, going back waits about 45 minutes for an edit.
 
-In each environment, before step 8, save the addresses and figures of what version 1 made: two conversations, every live share, twenty cards at random, a snapshot, a Library page, a link to a version, and a file address. Line 6 compares them. An address opens its share, so keep the list out of pull requests.
+In each environment, before step 8, ask `/api` the questions of [step 10's check](#step-10-check-version-1-with-v2-off) and keep the figures. Save also the addresses and figures of what version 1 made: two conversations, every live share, twenty cards at random, a snapshot, a Library page, a link to a version, and a file address. Line 6 compares them. An address opens its share, so keep the list out of pull requests.
 
 From the owner, in writing:
 
@@ -176,7 +176,7 @@ Two differences stay, so write them beside the results:
 | --- | --- | --- | --- |
 | 1 | Merge every pull request under "First build" below into `v2`, deploy to the v2 environment once, and run the tests above | No open pull request into `v2` lacks a recorded decision: first build, second build, or closed. No finding marked as blocking the release is open. Every line above passes | |
 | 2 | Convert a fresh copy of production ([Old cards and shares](#old-cards-and-shares)) | The proof in that section | Yes, for the copy and for what stays |
-| 3 | Rehearse the way back and the return, steps 21 to 23 and "To return", in the v2 environment on the commits that will be released, with a clock (`ai` `deploy/README.md`, "Rolling back from `/v2`"). Nobody can sign in there, so dev repeats it with accounts on day 3. Before that, take step 11's off map there and step 11 again | Each direction ends with the recorded settings and an empty Terraform plan. A conversation made without an account opens after each. The copy of step 2 shows that all its conversations can be restored | |
+| 3 | Rehearse the way back and the return, steps 21 to 23 and "To return", in the v2 environment on the commits that will be released, with a clock (`ai` `deploy/README.md`, "Rolling back from `/v2`"). Nobody can sign in there, so dev repeats it with accounts on day 3 | Each direction ends with the recorded settings and an empty Terraform plan. A conversation made without an account opens after each. The copy of step 2 shows that all its conversations can be restored | |
 | 4 | Look for withdrawals that only version 1 knows. In production, read-only: `SELECT subject_id, content_version, reason, revoked_at FROM datasets.version_revocation ORDER BY revoked_at` | The rows are listed. Take each down on `/v2` between steps 14 and 15: `admin takedown DATASET@VERSION --reason ... --serving ...`, then `admin withhold-rows` (`apis` `deploy/takedown.md`). With any row found, step 8 has no way back | Yes |
 | 5 | Finish the website's share import: `<env>-website-share-migrate` has moved every share | Its last execution succeeded, and no execution runs. The API refuses this Job once `DATASETS_PRINCIPAL_SOURCE` is `account` (step 11) | |
 | 6 | Release this repository from `v2` to the environment's branch, with every v2 map off ([Step 6](#step-6-release-this-repository)) | Every root plans and applies, also after the edit of the principals secret. `Checks passed` is a required check on `dev` and `main` | Yes |
@@ -214,7 +214,7 @@ Freeze merges to the released branches of `apis`, `ai`, `website` and this repos
 | 17 | Release the assistant's first build ([Step 17](#step-17-release-the-assistant)). Studio and `/mcp` are closed for as long as the rehearsal took, 30 to 45 minutes. Start with four hours left in the day | The gate exits 0. The new revision holds all traffic. A new chart of a signed-in user logs `POST /v2/components` 201 | Before the deploy: reopen, nothing is lost. After it: "Go back" below |
 | 18 | At once after the reopen: `admin write-names`, then convert the stored conversations and the old cards ([Step 18](#step-18-convert-what-is-stored)). The edit of step 19 follows | `write-names` exits 0, no conversation is `unconverted`, and the proof of [Old cards and shares](#old-cards-and-shares) | None needed: old links keep working at each point |
 | 19 | One edit. API: `datasets_backfill_reads_ai_frames` `false` and `DFO_EMIT_V2_PATHS` `"true"`. Website, on: the other six switches, and `conversation_erase_enabled` `true`. Then the count of [erased conversations](#step-19-count-the-deleted-conversations), `admin migrate-pins`, `admin write-names` and the [owners of old shares](#owners-of-old-shares), for what the website stored since step 17 | A question on the site logs `POST /v2/search/resolve`. A download, a share and the graph explorer work. The commands end as in step 12 | An edit of the website back to kept |
-| 20 | The next morning, once the Jobs of 03:00 to 08:30 UTC have passed: deploy the v2 docs corpus and set the same `v1_route_notices` for all six groups in `infra/<env>/website/env.auto.tfvars` and `infra/<env>/apis/env.auto.tfvars`. In production only, once: publish the libraries and the notice | A call to `/api/v1` carries `Deprecation` and `Sunset`, and `GET /v2` lists the same dates under `deprecations`. The published library answers a question | Notices: an edit. A published library version stays published |
+| 20 | On dev the same day. In production the next morning, once the Jobs of 03:00 to 08:30 UTC have passed. Deploy the v2 docs corpus and set the same `v1_route_notices` for all six groups in `infra/<env>/website/env.auto.tfvars` and `infra/<env>/apis/env.auto.tfvars`. In production only, once: publish the libraries and the notice | A call to `/api/v1` carries `Deprecation` and `Sunset`, and `GET /v2` lists the same dates under `deprecations`. The published library answers a question | Notices: an edit. A published library version stays published |
 
 The website's part of steps 15 and 19, written out:
 
@@ -333,7 +333,7 @@ If a check fails, compare the service's latest revision with the serving one. If
 
 `apis` `deploy/README.md`, "Cited frames", holds the commands. Tell Studio's users beforehand when it closes, and that assistants connected to `/mcp` lose it for the same time.
 
-1. Collect a new snapshot, then run `load-id-map` and `migrate-pins` as in step 12, for what was made since.
+1. For what was made since step 12: collect a new snapshot, run the rehearsal with `--ops-outcomes` over the report of `prove-ops`, then `load-id-map` and `migrate-pins`. Without the outcomes each proven `ops_` id counts as `conflicting`.
 1. First pass, with Studio open. It runs the v2 environment's assistant image, whose commit must have no difference from the release commit.
 1. Close the assistant. Run the second pass and the gate, with the outcomes accepted in step 12. Compare the lines with the accepted list again.
 1. In production, approve the deploy. On dev a merge deploys at once, so merge only when the gate has passed.
@@ -346,7 +346,7 @@ The release pull request deletes `.github/v2-hold`, whose check fails any other 
 Run these at once, in order. Files of the versions that step 17 imported answer 503 until the first ends.
 
 1. `admin write-names`.
-1. `<env>-ai-price-key-rewrite`, a dry run and then `--apply` until it exits 0 (`ai` `deploy/README.md`, "Price decision key rewrite"). Read the line `price_key_rewrite_refusals` after each run: these conversations lose the readings of a dataset and still count as converted, so stop after the dry run when one is not on the accepted list. Without this Job a conversation that takes over 30 seconds to convert is refused when its reader opens it. 2,121 conversations took 15 minutes with `--at-once 10` against 12 API servers, so choose a quiet hour, have one person watch the API's answer times, and lower the number if they rise.
+1. `<env>-ai-price-key-rewrite`, a dry run and then `--apply` until it exits 0 (`ai` `deploy/README.md`, "Price decision key rewrite"). Read the line `price_key_rewrite_refusals` after each run: these conversations lose the readings of a dataset and still count as converted. When the dry run names one that is not on the accepted list, find the cause before `--apply`. A reader who opens it converts it all the same, and no run lists it then. Its earlier state stays stored until step 24. Without this Job a conversation that takes over 30 seconds to convert is refused when its reader opens it. 2,121 conversations took 15 minutes with `--at-once 10` against 12 API servers, so choose a quiet hour, have one person watch the API's answer times, and lower the number if they rise.
 1. A new export of the [owners of old shares](#owners-of-old-shares), then `admin map-components --drain`, dry run first.
 
 The second command starts the seven days in which each conversation can be put back.
@@ -373,12 +373,12 @@ A share already edited on `/v2` is left as it is. The command exits 1 while any 
 
 ### Old cards and shares
 
-`admin map-components` moves version 1's cards and shares to component pages (`apis` `deploy/README.md`, "Map old cards and shares to components"). It exits 1 while any stays, and some stay for good, so read its lines. On the copy of step 2 run the dry run after `load-id-map`, `prove-ops --map`, `migrate-pins` and `backfill-cited-frames`. At steps 18 and 24 do the real run first, then the dry run. It passes when:
+`admin map-components` moves version 1's cards and shares to component pages (`apis` `deploy/README.md`, "Map old cards and shares to components"). It exits 1 while any stays, and some stay for good, so read its lines. On the copy of step 2 run the dry run after `load-id-map`, `prove-ops --map`, `migrate-pins` and `backfill-cited-frames`. At steps 18 and 24 do the dry run first and compare it with the [accepted list](#what-the-owner-approves), then the real run, then the dry run again. It passes when:
 
 - the last `legacy_component_mapping` line has `ids_left` false;
 - `legacy_component_mapping_counts` has no deferred id under `failed`, `version_withdrawn`, `labels_unread`, `frame_unread`, `keep_unfinished`, `changed_during_map`, `version_unavailable` or `calculation_unbuilt`;
-- every `legacy_component_stays_on_v1` line with `mode` `live` is on a list that the owner accepted. These charts stop updating when version 1 goes, and the backfill keeps their last figures. On the last copy of production they were 31 of 62 live shares;
-- the owner has accepted the total of the others (`card` and `snapshot`), which keep opening with their stored figures.
+- every `legacy_component_stays_on_v1` line with `mode` `live` is on the accepted list. These charts stop updating when version 1 goes, and the backfill keeps their last figures. On the last copy of production they were 31 of 62 live shares;
+- every other line (`card` and `snapshot`) is on it too. These keep opening with their stored figures.
 
 The UN's server must be reachable. A copy of production cannot reach it, so count its cards apart there.
 
@@ -406,7 +406,7 @@ Run these in order on dev after step 20. They pass on a commit of each service. 
 
 A line that fails keeps production from starting. Mend the fault in `v2` first, test it on the v2 environment, then release it to dev. Run again the line that failed, lines 1, 2, 5 and 6, and each line that uses the changed part. Production takes the mended commit by service, whether it has started or not. A release that was prepared with the older commit is not used:
 
-- API: the mend goes into both commits. Before step 11, release the first as step 8, and wait for the catalogue, again if step 8 was done. After step 11, finish step 14, then release the mend as step 14 does, with the seven `ok` lines, `write-names`, and the wait for the catalogue.
+- API, before step 11: production's step 8 releases the mended commit that dev serves, after a pairing check on dev, and waits for the catalogue, again if step 8 was done. Step 14 then takes another commit that changes no source file, which dev serves first. After step 11: finish step 14, then release the mend as step 14 does, with the seven `ok` lines, `write-names`, and the wait for the catalogue.
 - Website: release it as step 9, or again before step 15.
 - Assistant: it goes out with step 17. Production keeps the assistant of step 9 until then. The v2 environment must run the mended commit first, because step 17 uses its image.
 
@@ -432,7 +432,7 @@ Versions that nothing keeps expire 30 days after they are made. A week would not
 
 Before step 8 write down who reads these, and who stands in. From step 15 until two days after step 20 read them every hour by day, and once before the night and once after the Jobs of 03:00 to 08:30 UTC. Then read them daily until version 1 goes.
 
-For the first three hours after step 17, and again after step 19, open every ten minutes: three questions whose figures are known, a download, an old live share, and a question in Studio. Two failures in a row mean going back.
+For the first three hours after step 17, and again after step 19, open every ten minutes: three questions whose figures are known, a download, an old live share, and a question in Studio. In these hours two failures in a row count as the 30 minutes below.
 
  For seven days after step 18 the person who can go back is reachable, and no other change is released to `ai` or the website except a fix. Dev has no notification channel, so its alerts reach nobody: open them by hand.
 
@@ -453,7 +453,7 @@ For the first three hours after step 17, and again after step 19, open every ten
 | Library shares | `<env>-website-library-share-check` (its name in dev has `-staging`) | It fails |
 | Who still calls version 1 | `/api/v1` and `/api` calls by route in the analytics, with `/v2` counted beside them | Step 24 has the rule |
 
-Go back (step 21) when a failure of questions, charts, downloads or account deletion lasts 30 minutes and its cause is not known. Go back at once when a wrong figure is shown, unless version 1 shows the same one. Mend forward when the cause is known and a fix can be out within the hour.
+Go back (step 21) when a failure of questions, charts, downloads or account deletion lasts 30 minutes and its cause is not known. Between steps 17 and 19 the site's readers are on version 1, so going back is step 22 alone. Go back at once when a wrong figure is shown, unless version 1 shows the same one. Mend forward when the cause is known and a fix can be out within the hour.
 
 ## Go back
 
@@ -472,7 +472,7 @@ For seven days after its conversion, a conversation that nobody has written to s
 To return:
 
 1. Set `datasets_backfill_reads_ai_frames` to `true`.
-1. Collect a new snapshot, then run `load-id-map` and `migrate-pins` as in step 12, for what was made in between.
+1. Collect a new snapshot, and load it as at the start of step 17, for what was made in between.
 1. Take step 17 again. After the assistant is closed and the gate has passed, put the triggers back (`--create-triggers`), turn the deploy workflow on, and start it by hand, since the release is on the branch already.
 1. Take steps 18 and 19.
 
@@ -563,7 +563,7 @@ Each belongs to the owner and holds the step beside it:
 - The daily ceiling of model spending on `/v2`. `model_spend_ceiling_usd` is $10, of which $4 is for people who are not signed in, at most $0.67 in an hour. One address can use half of that hour, about $0.33, whether its questions come straight to `/v2`, through the public MCP server, or both. Its day is $0.40 for the first and $2 for the second. Two heavy addresses together can still use up an hour, and then new questions are refused for everyone who is not signed in until the next hour. The alert "Model spend on /v2 near its limit" opens at 80% of a shared amount.
 - Erasing the text of version 1 shares that were already taken down, for good (after step 20), and the website's old copy of every imported share (step 26).
 - Erasing the assistant's copy of every deleted Studio conversation, for good (step 24).
-- Old cards and shares that cannot move: whether they may stay, and which live ones may stop updating. Step 2 counts them (steps 2 and 24).
+- Old cards and shares that cannot move: whether they may stay, and which live ones may stop updating. Step 2 lists them (steps 2 and 24).
 
 ## Known faults
 

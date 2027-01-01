@@ -299,7 +299,7 @@ A value passes every refusal it covers at once, so read every `refused` and `unc
 
 To pause durable writes, set `DFO_V2_COMPONENT_WRITES` to `"false"` in `consumers.tfvars` and apply. Leave reads, recovery and takedown on so issued identifiers remain readable and stale work settles. While writes are off, `admin takedown` exits 1 and writes nothing if it would withdraw live share slots that a component pass could move to clean data, or if it cannot count those slots. Turn writes on first, or add `--withdraw-live-slots` to accept the loss of those slots. Use the flag at once when the withdrawal is urgent. Before an incompatible worker downgrade, confirm there are no pending or running `component_pass` operations.
 
-Keep `consumers.tfvars` on every later plan, the drain included. Dropping it removes the takedown Job and turns v2 off.
+Keep `consumers.tfvars` on every later plan, the drain included. Dropping it turns v2 off under the website and the assistant, and removes the takedown Job.
 
 ## Search query parser
 
