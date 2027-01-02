@@ -67,8 +67,17 @@ docs_corpus_promoter_service_account = "dfo-prod-docs-publisher@prod-fin-observa
 token_signing_key_version = "1"
 
 website_v2 = {
-  versions_enabled           = true
-  components_enabled         = true
-  component_accounts_enabled = true
-  visitor_tokens_enabled     = true
+  versions_enabled                  = true
+  components_enabled                = true
+  component_accounts_enabled        = true
+  visitor_tokens_enabled            = true
+  search_enabled                    = true
+  studio_seed_enabled               = true
+  graph_enabled                     = true
+  download_citations_enabled        = true
+  component_share_writes_enabled    = true
+  component_share_redirects_enabled = true
 }
+
+# Counts the deleted Studio conversations that the assistant still stores.
+conversation_erase_enabled = true
