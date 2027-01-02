@@ -30,3 +30,10 @@ gemini_api_key_retained_secret_ids = ["dfo-dev-gemini-api-key"]
 
 # Imports the hand-made Job into harness_maintenance_jobs.tf.
 adopt_hand_made_plan_rewrite_job = true
+
+# The v2 assistant reads these. An image from before it ignores them.
+harness_v2 = {
+  graph_enabled        = true
+  presentation_enabled = true
+  components_enabled   = true
+}

@@ -61,3 +61,14 @@ admin_emails_version = "2"
 # docs_publisher_service_account output. IAM refuses a binding for an account
 # that does not exist, so a dfo-dev apply fails until that stack has created it.
 docs_corpus_promoter_service_account = "dfo-prod-docs-publisher@prod-fin-observatory.iam.gserviceaccount.com"
+
+# The published version of dfo-dev-token-signing-key, whose public key the API
+# reads from dfo-dev-token-verify-keys.
+token_signing_key_version = "1"
+
+website_v2 = {
+  versions_enabled           = true
+  components_enabled         = true
+  component_accounts_enabled = true
+  visitor_tokens_enabled     = true
+}
