@@ -16,7 +16,7 @@ This is the one plan for moving dev and production from version 1 of the API to 
 | Steps 24 to 26 | Dev, then production, once production has served v2 for 30 days | |
 | Steps 27 and 28 | Once, after both. They change every environment | |
 
-Production gets its first release when every line of [Test dev](#test-dev) has passed on the commits that production will end with. Production serves two API commits, and they differ in no source file, so the tests count for both. Merges are frozen until step 20 is done.
+Production gets its first release when every line of [Test dev](#test-dev) and of the [product tests](product-tests.md) has passed on dev, on the commits that production will end with. Production serves two API commits, and they differ in no source file, so the tests count for both. Merges are frozen until step 20 is done.
 
 Every pull request of the first build is in `v2`, and [Go or no-go](#go-or-no-go) has passed, before anything goes to `dev`.
 
@@ -35,13 +35,15 @@ Times are estimates, from the deployments and applies of November and December 2
 | Day | Where | Steps |
 | --- | --- | --- |
 | Before | Dev, then production | 6 and 7, and the changes to `analytics` that step 9 names |
-| 1, a Friday | Dev | 8 to 20, about 10 hours. After step 11 and before step 12, take the off map and step 11 again, since production's undo is the same. What does not fit in the day moves to the next, and the tests after it. After step 10 and before step 11, [check version 1 with v2 off](#step-10-check-version-1-with-v2-off), and run production's pairing check of step 8, since step 14 replaces the commit that it needs. At the end, open the two pages of line 7 |
-| 2, Monday | Dev | [Test dev](#test-dev), about 6 hours |
+| 1, a Friday | Dev | 8 to 20, about 10 hours. After step 11 and before step 12, take the off map and step 11 again, since production's undo is the same. What does not fit in the day moves to the next, and the tests after it. After step 10 and before step 11, [check version 1 with v2 off](#step-10-check-version-1-with-v2-off), and run production's pairing check of step 8, since step 14 replaces the commit that it needs. At the end, open the two pages of line 7, and have a person sign in for the [product tests](product-tests.md). Their scripts run over the weekend |
+| 2, Monday | Dev | [Test dev](#test-dev), about 6 hours. Beside it, a person's part of the product tests, about 2.5 hours |
 | | Production | After the tests and the owner's yes: 8 to 10, about 3 hours. The catalogue is built and the log of step 10 runs overnight |
 | 3, Tuesday | Production | 11 to 14, about 5 hours. The public sees no change |
 | | Dev | The way back and the return, about 4 hours, then lines 1, 5 and 6 of [Test dev](#test-dev) again. Production's step 15 waits for that |
 | 4, Wednesday | Production | 15 to 19, about 6 hours, with step 17 in a quiet hour of the morning |
 | 5, Thursday morning | Production | 20, once the night's Jobs have passed |
+
+A fault that dev's tests find moves production by the time that its repair and the repeated lines take, a day for most. The scripts of the product tests take about 8 hours, so when they cannot run over the weekend, production starts a day later.
 
 Readers are on v2 about two days after dev's tests. Dev serves v2 over a weekend before them, and two working days follow step 19.
 
@@ -58,7 +60,7 @@ A stop is a point where the next step waits for a proof. Joining edits removes n
 
 | Stop | Why it stays |
 | --- | --- |
-| Before production's step 8 | Dev's tests decide whether production starts |
+| Before production's step 8 | Dev's tests, the product tests among them, decide whether production starts |
 | Before step 11 | It ends the way back to the API without `/v2`. Every part of step 10's proof has passed, the new catalogue is there, and the backup is taken. The night before it also shows callers that run on a schedule |
 | In step 12, after each dry run | A fault stops the step, as [What the owner approves](#what-the-owner-approves) defines it |
 | After step 14, one night | The first scheduled Jobs run on v2 data before the public sees any. The switch can wait here for days |
@@ -76,7 +78,7 @@ The owner decides three things, each once and in writing:
 | When | Decision | What the owner looks at |
 | --- | --- | --- |
 | Before day 1 | The money and the limits under [Open decisions](#open-decisions) | The results of step 1 |
-| Before production's step 8 | The go for steps 8 to 19, with the leave to go back at any time | Dev's tests, the list of figures that differ between `/api` and `/v2` with the reason for each, and the list of what stays behind on the copy. From step 11 the API without `/v2` cannot return, and at step 15 `/v2` opens to the public |
+| Before production's step 8 | The go for steps 8 to 19, with the leave to go back at any time | Dev's tests, the product tests with the pictures of both sites, the list of figures that differ between `/api` and `/v2` with the reason for each, and the list of what stays behind on the copy. From step 11 the API without `/v2` cannot return, and at step 15 `/v2` opens to the public |
 | Before production's step 20 | The words of the notice and the date on which version 1 ends | The notice |
 
 Removing version 1, and each erasure of text, are later decisions of their own.
@@ -99,7 +101,7 @@ Pull requests opened under the owner's login need no second person. GitHub takes
 
 On the v2 environment, with the commits that will be released:
 
-- Pass the lines of [Test dev](#test-dev) that it can run, so that dev confirms and does not discover. It has no sign-in, no Library, no release approval, no conversation erasure Job, no schedule for the Library share check, and other limits.
+- Pass the lines of [Test dev](#test-dev) that it can run, so that dev confirms and does not discover. Walk the [product tests](product-tests.md) once too: on its site where their last column says so, and the rest on a local copy. The v2 environment has no sign-in, no Library, no release approval, no conversation erasure Job, no schedule for the Library share check, and other limits.
 - Take the readings of [What a week on dev would show](#what-a-week-on-dev-would-show).
 
 Ready and green, for both environments:
@@ -415,7 +417,9 @@ Run these in order on dev after step 20. They pass on a commit of each service. 
 | 14 | 120 new questions a minute for ten minutes at the API's `/api/search/resolve`, which runs the same engine without a limit for each caller. At the same time, a key asks `/v2` 30 a minute. Servers as production will run them | No refusal and no restart. Memory and answer times are within the values of step 1 | 15 min |
 | 15 | New guests, each in a fresh browser profile, until one is refused. Run it last: the address can register no guest again before midnight UTC | The first after `guest_issue_daily_max` is refused, with a message that says why | 10 min |
 
-A line that fails keeps production from starting. Mend the fault in `v2` first, test it on the v2 environment, then release it to dev. Run again the line that failed, lines 1, 2, 5 and 6, and each line that uses the changed part. Production takes the mended commit by service, whether it has started or not. A release that was prepared with the older commit is not used:
+The [product tests](product-tests.md) are part of this gate. They follow what people do in every product, in a browser beside production at desktop and phone width, where the lines above prove the services. Production's step 8 waits until each of them has passed on dev. Lines 3 to 7, 10, 11 and 13 share steps with them, so do those once and write the result in both. Run line 15 after them.
+
+A line that fails, here or there, keeps production from starting. Mend the fault in `v2` first, test it on the v2 environment, then release it to dev. Run again the line that failed, lines 1, 2, 5 and 6, and each line that uses the changed part. Production takes the mended commit by service, whether it has started or not. A release that was prepared with the older commit is not used:
 
 - API, before step 11: production's step 8 releases the mended commit that dev serves, after a pairing check on dev, and waits for the catalogue, again if step 8 was done. Step 14 then takes another commit that changes `uv.lock` and no source file, which dev serves first. A commit of documents or tests alone is not deployed (`.github/scripts/deploy_decide.sh` in `apis`). After step 11: finish step 14, then release the mend as step 14 does, with the seven `ok` lines, `write-names`, and the wait for the catalogue.
 - Website: release it as step 9, or again before step 15.
