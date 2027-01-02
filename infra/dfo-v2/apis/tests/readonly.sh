@@ -40,6 +40,12 @@ jq -n -e --slurpfile off "$off" --slurpfile on "$on" '
   | ($off[0] | getpath($paused)) == true and $on[0] == ($off[0] | setpath($paused; false))'
 
 # readonly_override.tf replaces the service's minimum, so a chosen one must pass.
-replay_plan -var=apis_min_instances=2 -var=apis_max_instances=10 |
-    jq -e '[.resource_changes[] | .after | select(.name? == "dfo-v2-apis" and .template?[0].scaling?)
-            | .template[0].scaling[0].min_instance_count, .scaling[0].max_instance_count] == [2, 10]'
+# The render budget must reach the API and no other container.
+replay_plan -var=apis_min_instances=2 -var=apis_max_instances=10 \
+    -var=apis_max_request_concurrency=8 -var=datasets_materialise_budget_bytes=1048576000 |
+    jq -e '([.resource_changes[] | .after | select(.name? == "dfo-v2-apis" and .template?[0].scaling?)
+            | .template[0].scaling[0].min_instance_count, .scaling[0].max_instance_count,
+              .template[0].max_instance_request_concurrency] == [2, 10, 8])
+           and ([.resource_changes[].after | .name? as $name | .. | objects
+                 | select(.name? == "DATASETS_MATERIALISE_BUDGET_BYTES") | [$name, .value]]
+                == [["dfo-v2-apis", "1048576000"]])'

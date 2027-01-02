@@ -475,9 +475,20 @@ variable "apis_cpu_always_allocated" {
 }
 
 variable "apis_max_request_concurrency" {
-  description = "Most requests one API instance serves at once. Null leaves the service's live value in place, since the provider keeps a value it is not given. Production's API runs at 160, a value no file in this repository sets."
+  description = "Most requests one API instance serves at once. Null leaves the service's live value in place, since the provider keeps a value it is not given."
   type        = number
   default     = null
+}
+
+variable "datasets_materialise_budget_bytes" {
+  description = "Bytes the frames alive at once on one API instance may reserve (DATASETS_MATERIALISE_BUDGET_BYTES). Callers other than Studio get this less 480 MiB, so a lower value also lowers the most rows their calculations may read. The worker and the Jobs size their own. Null leaves the dfo-apis default, 1,440 MiB."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.datasets_materialise_budget_bytes == null ? true : (var.datasets_materialise_budget_bytes >= 960 * 1024 * 1024 && var.datasets_materialise_budget_bytes == floor(var.datasets_materialise_budget_bytes))
+    error_message = "datasets_materialise_budget_bytes must be null or a whole number of at least 1006632960 (960 MiB): dfo-apis refuses to start when one build and Studio's reserve, 480 MiB each, do not fit."
+  }
 }
 
 variable "apis_liveness_probe" {

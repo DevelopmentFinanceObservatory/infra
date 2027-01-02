@@ -71,7 +71,7 @@ search_catalogue_tick = false
 alert_notification_channel = "one-data-platform-alerts"
 
 # Jev calls per apis process. With one uvicorn worker per instance, the ceiling
-# is 32 x 5 instances = 160 in flight.
+# is 32 x 10 instances = 320 in flight.
 search_jev_max_concurrency = 32
 
 # The publish and recipe routes refuse a version 1 recipe that the rewrite
@@ -128,10 +128,17 @@ parser_service = {
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }
 
-# Two concurrent analysis renders need more than 4 GiB, and Cloud Run allows at
-# most 4 GiB on one vCPU.
-apis_cpu    = "2"
-apis_memory = "8Gi"
+# A server uses about one processor, so more small ones answer more at once than
+# fewer large ones, and eight requests each makes Cloud Run spread them. Leaving
+# the concurrency out later keeps the 8.
+apis_cpu                     = "1"
+apis_memory                  = "4Gi"
+apis_min_instances           = 2
+apis_max_instances           = 10
+apis_max_request_concurrency = 8
+
+# 1,000 MiB. Two renders at once under the default of 1,440 MiB can pass 4 GiB.
+datasets_materialise_budget_bytes = 1048576000
 
 # Cloud Run calls GET /internal/refresh on every API instance each minute, so
 # that release and catalogue swaps run with CPU allocated. Set this to false

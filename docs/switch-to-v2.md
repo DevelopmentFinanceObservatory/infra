@@ -153,8 +153,8 @@ Step 1 passes when each line below does, on the commits that will be released an
 
 The v2 environment differs from production in ways that change these results. Before the tests, with the owner's yes, set there:
 
-- The API servers that the owner chooses for production: `apis_cpu`, `apis_memory`, `apis_min_instances`, `apis_max_instances`, `apis_max_request_concurrency`, `apis_cpu_always_allocated` and `warm_before_ready`. The v2 environment and dev have 1 processor and 4 GiB, production 2 and 8. Two analysis renders at once need more than 4 GiB, so a server of 4 needs a lower memory limit for each render. Before step 8, dev and production take the values that passed, in an edit of their own. Prove it with `gcloud run services describe`, since production's 160 requests for each server stand in no file.
-- `max_connections` of the database, before more API servers. With five servers the connection pools can hold 215 connections at most, and with ten 275 (`infra/stacks/platform/main.tf`). Production and the v2 environment allow 300, dev 200. A rollout under full load can hold up to 120 more with ten, while the old servers finish their requests. A change restarts the database, so make it in an edit of its own before the one that adds servers.
+- The API servers that the owner chooses for production: `apis_cpu`, `apis_memory`, `apis_min_instances`, `apis_max_instances`, `apis_max_request_concurrency`, `apis_cpu_always_allocated` and `warm_before_ready`. Every environment has 1 processor and 4 GiB. Two analysis renders at once need more than 4 GiB, so a server of 4 needs a lower memory limit for each render. Before step 8, dev and production take the values that passed, in an edit of their own. Prove it with `gcloud run services describe`.
+- `max_connections` of the database, before more API servers. With five servers the connection pools can hold 215 connections at most, and with ten 275 (`infra/stacks/platform/main.tf`). Production allows 400, dev and the v2 environment 300. A rollout under full load can hold up to 120 more with ten, while the old servers finish their requests. A change restarts the database, so make it in an edit of its own before the one that adds servers.
 - `DFO_V2_DEFINITION_ROWS` and `DFO_V2_LIVE_SLOT_PASS` on, each after its Job (`infra/dfo-v2/apis/README.md`, "Settings that need a Job run first"). Otherwise dev is the first place that runs them.
 
 Two differences stay, so write them beside the results:
@@ -573,8 +573,6 @@ Each belongs to the owner and holds the step beside it:
 - The date of the switch, and with it the date in the notice (step 20).
 - When `GET /v2` stops saying `stability: preview`. The 180 days' notice of a breaking change starts then (step 20).
 - How many new guests an address may register in a day: `guest_issue_daily_max` is 50 in production, 5 by default in dev and 500 in the v2 environment (step 15).
-- The size and number of the API's servers, a second one that is always on included, and the database's `max_connections`, whose change restarts the database (step 1).
-- The warm instance of the question parser, about $39 a month (step 10).
 - The daily ceiling of model spending on `/v2`. `model_spend_ceiling_usd` is $10, of which $4 is for people who are not signed in, at most $0.67 in an hour. One address can use half of that hour, about $0.33, whether its questions come straight to `/v2`, through the public MCP server, or both. Its day is $0.40 for the first and $2 for the second. Two heavy addresses together can still use up an hour, and then new questions are refused for everyone who is not signed in until the next hour. The alert "Model spend on /v2 near its limit" opens at 80% of a shared amount.
 - Erasing the text of version 1 shares that were already taken down, for good (after step 20), and the website's old copy of every imported share (step 26).
 - Erasing the assistant's copy of every deleted Studio conversation, for good (step 24).

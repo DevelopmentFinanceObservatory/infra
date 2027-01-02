@@ -369,6 +369,9 @@ module "apis_service" {
     # Sets the size of the Jev call semaphore in each process, once
     # var.search_jev_max_concurrency is set. Unset leaves the dfo-apis default.
     var.search_jev_max_concurrency != null ? { SEARCH_JEV_MAX_CONCURRENCY = tostring(var.search_jev_max_concurrency) } : {},
+    # On the API alone: the worker and the maintenance Job admit one frame
+    # holder at a time and size that themselves.
+    var.datasets_materialise_budget_bytes != null ? { DATASETS_MATERIALISE_BUDGET_BYTES = tostring(var.datasets_materialise_budget_bytes) } : {},
     # The publish and recipe routes refuse a version 1 recipe the rewrite
     # cannot bring to version 2, once var.datasets_recipe_write_fence is true.
     var.datasets_recipe_write_fence ? { DATASETS_RECIPE_WRITE_FENCE = "true" } : {},

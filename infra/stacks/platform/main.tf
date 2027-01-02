@@ -90,7 +90,7 @@ resource "google_sql_database_instance" "platform" {
       #   ai          10 * 2 = 20
       #   maintenance 10 * 3 = 30  (two tasks run every five minutes, and one more)
       #   reserve          10      (migrations and the built-in users)
-      # That sums to 215, against 200 in dev and 300 in prod. Pools open
+      # That sums to 215, against 300 in dev and 400 in prod. Pools open
       # connections on demand, so the sum is reached only with every pool full.
       # Ten API instances (apis_max_instances) bring it to 275. In a rollout the
       # instances of the old revision keep their connections while they finish

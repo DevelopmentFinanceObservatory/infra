@@ -282,7 +282,7 @@ The apis service and the datasets worker load the release in process and log two
 
 Every graph release policy is disabled while `graph_release_enabled` is false. Incidents auto-close after an hour, except those of the not-running and no-progress policies, which auto-close after 7 days.
 
-The apis service has 4 GiB of memory for the coverage index and its temporary reload copies.
+The apis service has 4 GiB of memory for the coverage index and its temporary reload copies. `datasets_materialise_budget_bytes` keeps the frames it renders at once within what is left.
 
 ## Search catalogue
 
