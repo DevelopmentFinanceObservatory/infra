@@ -111,7 +111,7 @@ Ready and green, for both environments:
 - The docs corpus, the libraries' release, and the notice.
 - The edit of step 21, as a pull request straight into `main` with the website's line alone. Open and plan it after step 19, and bring it up to date with a new plan after step 20 and every later merge into `main`. Without it, going back waits about 45 minutes for an edit.
 
-In each environment, before step 8, ask `/api` the questions of [step 10's check](#step-10-check-version-1-with-v2-off) and keep the figures. Save also the addresses and figures of what version 1 made: two conversations, every live share, twenty cards at random, a snapshot, a Library page, a link to a version, and a file address. Line 6 compares them. An address opens its share, so keep the list out of pull requests.
+In each environment, before step 8, ask `/api` the questions of [step 10's check](#step-10-check-version-1-with-v2-off) and keep the figures. Save also the addresses and figures of what version 1 made: two conversations, every live share, twenty cards at random, a snapshot, a Library page, a link to a version, and a file address. On dev take also pictures, at 1440 and 390 px, of the pages that the [product tests](product-tests.md) cannot open on production. Line 6 and those tests compare them. An address opens its share, so keep the list out of pull requests.
 
 From the owner, in writing:
 

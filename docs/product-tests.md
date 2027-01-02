@@ -20,20 +20,20 @@ What people do with each product, as steps with a result that can be seen. [The 
 | S | By script, without a browser |
 | H | By a person |
 
-**Beside production.** For each B line, do the same steps on production and on the site under test, and keep a picture of both at both widths. `scripts/compare-pages.mjs` opens the pages of both, asks the same question, opens the menus it is given, and lists each heading, button, link, field and column that one has and the other lacks, each page wider than its window, and each error. A line passes when:
+**Beside production.** For each B line, do the same steps on production and on the site under test, and keep a picture of both at both widths. `scripts/compare-pages.mjs` opens the pages of both, asks the same question, opens the menus it is given, and lists each heading, button, link, field and column that production alone has, the figures that production alone shows, each page wider than its window, and each error. Its head says how to call it. The longer journeys need steps of their own, and compare their pages in the same way. A line passes when:
 
 - Nothing that production shows is missing, or the line's **Production** column names the change.
 - The steps end in the stated result at both widths, by mouse, by touch, and for menus and dialogs by keyboard.
 - The figures are equal, or the difference has a written reason.
 - The page logs no error, no request answers 5xx, and the page is no wider than its window.
 
-Then look at both pictures. The script does not see a cut label, an overlap, a wrong order, or a chart that is drawn badly.
+Then look at both pictures. The script does not see a cut label, an overlap, a wrong order, a figure in the wrong place, or a chart that is drawn badly.
 
 **Browsers.** Chromium runs every B line. Run lines W1, G1, G4, G7, S1, S4, S7 and P2 in Firefox and WebKit too, and once by hand on an iPhone and an Android phone.
 
-**What is made on production.** Signed out, only pages and questions. Where a line saves something, use one test account that holds nothing else, and delete the account at the end, which is line A7. Block analytics and consent scripts, as the script does, so that the usage reports do not count the run. Keep addresses of shares out of pull requests.
+**What is made on production.** Signed out, only pages and questions. Where a line saves something, use one test account that holds nothing else, and delete the account at the end, which is line A7. Put its address in `INTERNAL_ENG_EMAILS` first, so that the usage reports leave it out. They count the opening of a share on the server, so open there only shares of the test account, and read those of L3 from the saved list. Lines W3 (the vote and the request), A5 (the second account), A6, B1, B3 and L5 run on dev alone. For those, compare with the recorded pages of version 1 on dev from before its step 8. Keep addresses of shares out of pull requests.
 
-**Signing in.** Dev and production have a real bot check, which refuses automated browsers. A person signs in once for each account, in a window that the script opens, and saves the session (`storageState` in Playwright). The scripts use it from then on.
+**Signing in.** Dev and production have a real bot check, which refuses automated browsers. Studio asks it of each guest too. A person signs in once for each account, passes the check once as a guest, in a browser that Playwright opens, and saves each session (`context.storageState`). The scripts use them from then on.
 
 **A fault.** It fails the line, whoever finds it. Mend it in `v2`, then follow "A line that fails" in the switch plan, and run the line's whole product again.
 
@@ -65,7 +65,7 @@ Then look at both pictures. The script does not see a cut label, an overlap, a w
 
 ## Studio as a guest
 
-A guest has five prompts a day for each network, so run S1 to S4 and S7 as a guest, then S9 and S10. A2 covers the other lines with an account, which has 75 a day.
+A guest has five prompts a day for each network, and each width spends its own. As a guest run S1, S2 and S10, S3 at one width, and S9 last. A2 runs S3 to S8 with an account, which has 75 a day. On a local copy the allowance can be raised, so run all of them there as a guest.
 
 | # | Steps | What should be seen | Production | How | v2 |
 | --- | --- | --- | --- | --- | --- |
@@ -85,7 +85,7 @@ A guest has five prompts a day for each network, so run S1 to S4 and S7 as a gue
 | # | Steps | What should be seen | Production | How | v2 |
 | --- | --- | --- | --- | --- | --- |
 | A1 | Sign in with Google, GitHub, Microsoft and an e-mailed code. Sign out | Each returns to the page that asked. After sign-out no private page opens | Same | H | no |
-| A2 | Run S3 to S8 signed in | As above | Same | B | local |
+| A2 | Run S3 to S8 signed in, at both widths | As above | Same | B | local |
 | A3 | Open "My History": search, open and delete a conversation. Open one in two tabs and ask in both | Both tabs show both answers. The deleted one is gone in both | Same | B | local |
 | A4 | Open a conversation and a canvas that version 1 made, and continue each | The cards have their old figures, and a new question is answered | Same | B | no |
 | A5 | Edit, share, withdraw and restore a page, and read its history. Turn a live link into a snapshot. List and remove earlier links | Each holds after a reload. A second account can do none of it | Page history and the list of links are new | B | local |
@@ -96,8 +96,8 @@ A guest has five prompts a day for each network, so run S1 to S4 and S7 as a gue
 
 | # | Steps | What should be seen | Production | How | v2 |
 | --- | --- | --- | --- | --- | --- |
-| L1 | Open a share of each kind: line, bar, table, key number, text, canvas, conversation and search, live and snapshot | The same figures as in Studio, a date, sources, and the data as a file | Same | B | yes |
-| L2 | Put each embed code in a plain page of another site, at 343, 700 and 1100 px, with and without its script | The card fills its frame, follows the page's width, and shows its fallback without the script | Same | B | yes |
+| L1 | Open a share of each kind: line, bar, table, key number, text, canvas, conversation and search, live and snapshot | The same figures as in Studio, a date, sources, and the data as a file | Same | B | local, searches yes |
+| L2 | Put each embed code in a plain page of another site, at 343, 700 and 1100 px, with and without its script | The card fills its frame, follows the page's width, and shows its fallback without the script | Same | B | local |
 | L3 | Open the saved list of version 1 addresses: every live share, twenty cards, a snapshot, `/s/`, `/embed/`, `/v/`, `data.csv`, and a Library page | Each opens with its old figures | Same | B | no |
 | L4 | Open a withdrawn share, a removed link, an address that never existed, and a share whose data was taken down | Each says what happened, and shows no figure | Same | B | local |
 | L5 | Change a source figure behind a live share, run the daily Job, and open it | The live page moves and the snapshot does not | Same | S | local |
@@ -114,9 +114,9 @@ A guest has five prompts a day for each network, so run S1 to S4 and S7 as a gue
 
 | # | Steps | What should be seen | Production | How | v2 |
 | --- | --- | --- | --- | --- | --- |
-| P1 | With a key and without, call each `/v2` route once from the contract: ask, define, build, rows, files, components, shares, the graph, and jobs | Each answers as the contract says | New | S | yes |
+| P1 | With a key and without, call each `/v2` route once from the contract: ask, define, build, rows, files, components, shares, the graph, and jobs | Each answers as the contract says | New | S | Without a key yes, with one local |
 | P2 | Follow the documentation's quickstart by copying each block. Use "Try it" on three routes | Each block runs as printed | The blocks call `/v2` | B | yes |
-| P3 | Send a wrong, repeated, foreign and deleted key, an unknown parameter, and more calls than the limit | 401 or 400 with the reason, and 429 with the time to wait | An unknown parameter was ignored | S | yes |
+| P3 | Send a wrong, repeated, foreign and deleted key, an unknown parameter, and more calls than the limit | 401 or 400 with the reason, and 429 with the time to wait | An unknown parameter was ignored | S | yes, a deleted key local |
 | P4 | Call the version 1 routes that people use, from the request log | The same answers as before the switch, with `Deprecation` and `Sunset` | Same answers | S | yes |
 | P5 | Install the Python release in an empty project. Run every recipe of its README, the command line, and the live tests. Open a dataset saved by the version people have today | Every recipe prints what the README shows | New names, in its changelog | S | yes |
 | P6 | The same for the TypeScript release, in Node and in a browser page | As P5 | New names, in its changelog | S | yes |
@@ -150,8 +150,8 @@ A guest has five prompts a day for each network, so run S1 to S4 and S7 as a gue
 
 About two and a half hours, in one sitting, with W6, S1, S10, A1, A7, M1 and M2 on dev:
 
-- Sign in with three test accounts on separate inboxes, and save their sessions. An account of an admitted domain for B3 and an administrator for B1 are among them.
-- Allow one test account on production.
+- Sign in with three test accounts on separate inboxes, pass the bot check once as a guest, and save the sessions. An account of an admitted domain for B3 and an administrator for B1 are among them.
+- Allow one test account on production, and add its address to `INTERNAL_ENG_EMAILS` there.
 - Connect the assistants, which needs accounts with Claude and OpenAI.
 - Open the lines under "Browsers" on two phones.
 - Look through the pictures of both sites, and accept in writing each difference that is meant.
