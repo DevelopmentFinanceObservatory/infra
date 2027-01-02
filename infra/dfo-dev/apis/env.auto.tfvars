@@ -102,3 +102,7 @@ v2_settings = {
 # that release and catalogue swaps run with CPU allocated. Set this to false
 # before rolling back to an image without the route.
 apis_refresh_probe = true
+
+# The audience callers mint their Google ID token for. The API logs what each
+# service account would be allowed while DATASETS_PRINCIPAL_SOURCE is "secret".
+datasets_service_token_audience = "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app"
