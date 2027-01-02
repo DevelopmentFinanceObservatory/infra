@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# Scenario tests for terraform-stacks.sh. checks.yml runs them on every pull
-# request through scripts/run-tests.sh. To run them by hand:
-#   scripts/terraform-stacks.test.sh
-#
-# The cases run against a fixture tree in a temporary directory with the
-# shared-code layout: stack code in infra/stacks/<stack>, per-environment
-# roots that symlink to it, and a dev-only pipelines root.
+# Tests for terraform-stacks.sh against a fixture tree with the layout of
+# infra/.
 set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/terraform-stacks.sh"
@@ -37,7 +32,7 @@ touch "$FIXTURE/infra/dfo-dev/pipelines/main.tf"
 
 failures=0
 
-# expect <expected-output> <label> <args...> -- paths come from $PATHS.
+# Paths come from $PATHS.
 expect() {
     local expected="$1" label="$2"
     shift 2
@@ -57,7 +52,6 @@ expect() {
     fi
 }
 
-# expect_failure <label> <args...> -- asserts a non-zero exit and no stdout.
 expect_failure() {
     local label="$1"
     shift
@@ -128,8 +122,7 @@ expect '["apis"]' "renamed stack root, allowed, maps the new root" changed dfo-d
 PATHS="infra/dfo-dev/README.md"
 expect '[]' "file at the environment root" changed dfo-dev
 
-# A module directory deleted while stacks still call it selects those stacks,
-# directly (apis) and through another module (foundation, via nested).
+# Modules deleted while stacks still call them.
 rm -rf "$FIXTURE/infra/modules/cloud-run-service" "$FIXTURE/infra/modules/nested"
 PATHS="infra/modules/cloud-run-service/main.tf"
 expect '["apis"]' "deleted module called directly" changed dfo-prod

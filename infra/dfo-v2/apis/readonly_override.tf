@@ -1,6 +1,6 @@
-# Keep these count changes local to v2 to preserve dev and prod addresses.
-# With use_dev_mixer, the builders read dev's Spanner, BigQuery connection
-# and mixer, read-only, until the drain removes every dev grant.
+# These count changes stay in v2 so that dev and prod addresses do not change.
+# The builders read dev's Spanner, BigQuery connection and mixer, read-only,
+# until the drain removes every dev grant.
 resource "google_spanner_database_iam_member" "graph_release_job_spanner_reader" {
   count = var.replay_drained ? 0 : 1
 }
@@ -35,7 +35,7 @@ resource "google_cloud_run_v2_service_iam_member" "graph_release_job_dc_viewer" 
 
 # Keep the replay configuration at shutdown without retaining service access.
 module "apis_service" {
-  min_instances = var.replay_drained ? 0 : 1
+  min_instances = var.replay_drained ? 0 : var.apis_min_instances
 }
 
 resource "google_cloud_run_v2_service_iam_member" "graph_generation_dc_viewer" {

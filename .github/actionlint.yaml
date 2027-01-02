@@ -1,0 +1,6 @@
+# actionlint 1.7.12 does not know `queue`, which GitHub accepts in a
+# `concurrency` block.
+paths:
+  .github/workflows/{apply-stack,plan}.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

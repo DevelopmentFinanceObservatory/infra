@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
-# Prints the SHA-256 of the changes in a saved Terraform plan, so two plans
-# of the same stack can be compared without moving the plan file between
-# jobs. The hash covers each resource and output change other than no-op:
-# its address, its actions, the top-level attributes whose planned value
-# differs from the current one (with both values), and which attributes stay
-# unknown until apply. Attributes the plan leaves unchanged are out of the
-# hash, so a computed value that moves between two plans, such as a Logpush
-# job's last_complete, gives the same hash while nothing is to change.
-# Run it in the stack's directory after terraform init.
+# Prints the SHA-256 of the changes in a saved Terraform plan, so two plans of
+# the same stack can be compared without moving the plan file between jobs.
+# Attributes the plan leaves unchanged are out of the hash, so a computed value
+# that moves between two plans, such as a Logpush job's last_complete, does not
+# change it. Run it in the stack's directory after terraform init.
 #
-# Usage: plan-changes-sha256.sh <plan-file>
 # Exit: 0 with the hash on stdout, 1 when terraform show or jq fails, 2 on a
 # usage error.
 set -euo pipefail

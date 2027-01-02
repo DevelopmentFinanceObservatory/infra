@@ -18,10 +18,23 @@
 #                   yet record, as the datasets worker renders; run by hand
 #                   after a deploy or a graph release that moves the
 #                   rendering stamp
+#   recover         copies to the pinned bucket the files of v2 versions
+#                   whose keep stalled, and dispatches again to the worker
+#                   queue the v2 jobs whose lease lapsed or whose task was
+#                   lost, and repairs the live share slots a stopped slot
+#                   switch left with two hold rows; runs every five minutes
+#                   once datasets_recover_schedule_enabled is true
+#   reconcile-slot-holds
+#                   brings every live share slot's hold rows in line with
+#                   its share, and queues a background build of each stale
+#                   dataset that only live shares read; runs daily once
+#                   datasets_reconcile_slot_holds_schedule_enabled is true
 #
 # The Job runs as the apis runtime identity: the tasks need exactly what the
 # service has (object create and view on the working and pinned buckets, the
-# runtime Postgres role), and a second identity would repeat those grants. The
+# runtime Postgres role, and for recover the enqueuer and viewer grants on
+# both worker queues and actAs on the worker invoker identity in
+# datasets_worker.tf), and a second identity would repeat those grants. The
 # runtime Postgres role holds SELECT, INSERT, UPDATE and DELETE on every
 # table in the `datasets` schema through dataset_store migration
 # 0001_bootstrap.sql's ALTER DEFAULT PRIVILEGES, so age-operations can update
@@ -101,6 +114,44 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
           value = google_sql_user.datasets_runtime.name
         }
 
+        # The worker queue recover dispatches v2 jobs onto, with the values
+        # the apis service reads (main.tf). The runtime identity already
+        # holds cloudtasks.enqueuer on the queue and actAs on the invoker
+        # identity (datasets_worker.tf). Every other task ignores them.
+        env {
+          name  = "DFO_TASKS_QUEUE"
+          value = google_cloud_tasks_queue.datasets_worker.id
+        }
+
+        # recover re-dispatches a background build on its own queue.
+        env {
+          name  = "DFO_TASKS_BACKGROUND_QUEUE"
+          value = google_cloud_tasks_queue.datasets_worker_background.id
+        }
+
+        env {
+          name  = "DFO_WORKER_URL"
+          value = local.datasets_worker_url
+        }
+
+        env {
+          name  = "DFO_WORKER_INVOKER_SERVICE_ACCOUNT"
+          value = google_service_account.datasets_worker_invoker.email
+        }
+
+        # recover finishes an account deletion that stopped halfway, and needs
+        # the service's key to find the account's model spend. Without it the
+        # spend rows stay.
+        env {
+          name = "DFO_CALLER_HMAC_KEY"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.caller_hmac_key.secret_id
+              version = google_secret_manager_secret_version.caller_hmac_key.version
+            }
+          }
+        }
+
         # The deadline age-operations judges an abandoned operation by, the
         # value the apis service and the worker read.
         env {
@@ -145,14 +196,26 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
           }
         }
 
-        # The website origin and dataset-link flag the apis service and the
-        # datasets worker read (local.datasets_site_env in main.tf).
-        # render-ahead builds the worker's dependencies, which refuse to load
-        # without the origin, and both values enter every bundle's rendition
-        # token, so a render under other values would land under keys no
-        # reader asks for.
+        # Every v2 setting and the principal group, identical to the API service's.
         dynamic "env" {
-          for_each = local.datasets_site_env
+          for_each = local.v2_container_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        dynamic "env" {
+          for_each = local.maintenance_edge_purge_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+
+        # Render the same public links as the API service.
+        dynamic "env" {
+          for_each = local.datasets_runtime_env
           content {
             name  = env.key
             value = env.value
@@ -179,7 +242,14 @@ resource "google_cloud_run_v2_job" "datasets_maintenance" {
     ]
   }
 
+  # module.apis_service grants the runtime account the caller key.
   depends_on = [
+    module.apis_service,
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_enqueuer,
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_viewer,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_viewer,
+    google_service_account_iam_member.datasets_worker_invoker_act_as,
     google_storage_bucket_iam_member.datasets_working_creator,
     google_storage_bucket_iam_member.datasets_working_viewer,
     google_storage_bucket_iam_member.datasets_pinned_creator,
@@ -211,6 +281,39 @@ resource "google_cloud_run_v2_job_iam_member" "datasets_maintenance_deployer_run
   member   = "serviceAccount:${data.google_service_account.apis_deployer.email}"
 }
 
+# On a rollback to the datasets v2 floor the deployer pauses the enabled
+# schedules of this Job after the rollback preflight (apis
+# .github/scripts/deploy_quiesce.sh), resumes them when the rollback stops
+# before traffic moves, and reads the Cloud SQL instance's state before the
+# build (deploy_database_state.sh). It also reads the preflight execution it
+# started and its task, and waits until no maintenance execution runs: gcloud
+# lists executions and tasks at the project, where the job-scoped
+# roles/run.developer does not reach. Cloud Scheduler has no per-job IAM
+# either, so the role is project-scoped; it carries no create, update, delete
+# or run permission, no read of service or job configuration, and no Cloud
+# SQL login or Data API access.
+resource "google_project_iam_custom_role" "apis_deployer_quiesce" {
+  project     = var.project_id
+  role_id     = "dfoApisDeployerQuiesce"
+  title       = "Pause and resume Cloud Scheduler jobs, read Cloud Run executions and Cloud SQL instance state"
+  description = "cloudscheduler.jobs list, pause and enable, run.executions get and list, run.tasks.list, and cloudsql.instances.get, for the apis deployer's floor rollback."
+  permissions = [
+    "cloudscheduler.jobs.enable",
+    "cloudscheduler.jobs.list",
+    "cloudscheduler.jobs.pause",
+    "cloudsql.instances.get",
+    "run.executions.get",
+    "run.executions.list",
+    "run.tasks.list",
+  ]
+}
+
+resource "google_project_iam_member" "apis_deployer_quiesce" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.apis_deployer_quiesce.id
+  member  = "serviceAccount:${data.google_service_account.apis_deployer.email}"
+}
+
 output "datasets_maintenance_job_name" {
   description = "Name of the maintenance Job. Run a task by hand with `gcloud run jobs execute <name> --args=<task>`."
   value       = google_cloud_run_v2_job.datasets_maintenance.name
@@ -240,6 +343,23 @@ resource "google_cloud_run_v2_job_iam_member" "datasets_maintenance_scheduler_ex
   member   = google_service_account.datasets_maintenance_scheduler.member
 }
 
+# recover's five-minute trigger. Off by default, so the Job exists with the
+# queue settings but nothing runs recover until an environment turns it on,
+# after its apis image carries the task.
+variable "datasets_recover_schedule_enabled" {
+  description = "Whether Cloud Scheduler runs the maintenance Job's `recover` task every five minutes. Requires an apis image whose datasets-maintenance has the task; an older image fails each run on the unknown task name."
+  type        = bool
+  default     = false
+}
+
+# reconcile-slot-holds's daily trigger. Off by default for the same reason
+# as recover's.
+variable "datasets_reconcile_slot_holds_schedule_enabled" {
+  description = "Whether Cloud Scheduler runs the maintenance Job's `reconcile-slot-holds` task daily. Requires an apis image whose datasets-maintenance has the task; an older image fails each run on the unknown task name."
+  type        = bool
+  default     = false
+}
+
 locals {
   # Daily, half an hour apart so the daily tasks never share the database
   # connection budget, plus the export claim sweep every five minutes. Each
@@ -247,12 +367,19 @@ locals {
   # the recently read renderings a dataset's head lacks, the ones the worker's
   # own render-ahead after a refresh missed, and renders nothing when none
   # is missing.
-  datasets_maintenance_schedules = {
-    sweep               = "0 3 * * *"
-    age-operations      = "30 3 * * *"
-    render-ahead        = "0 4 * * *"
-    sweep-export-claims = "*/5 * * * *"
-  }
+  # recover joins every five minutes once datasets_recover_schedule_enabled
+  # is set, and reconcile-slot-holds daily once
+  # datasets_reconcile_slot_holds_schedule_enabled is.
+  datasets_maintenance_schedules = merge(
+    {
+      sweep               = "0 3 * * *"
+      age-operations      = "30 3 * * *"
+      render-ahead        = "0 4 * * *"
+      sweep-export-claims = "*/5 * * * *"
+    },
+    var.datasets_recover_schedule_enabled ? { recover = "*/5 * * * *" } : {},
+    var.datasets_reconcile_slot_holds_schedule_enabled ? { reconcile-slot-holds = "30 4 * * *" } : {},
+  )
 }
 
 # Cloud Run Admin API's run call with a container args override, the same
@@ -289,4 +416,21 @@ resource "google_cloud_scheduler_job" "datasets_maintenance" {
     google_project_service.cloudscheduler,
     google_cloud_run_v2_job_iam_member.datasets_maintenance_scheduler_executor,
   ]
+}
+
+# admin cited-frames-gate and admin backfill-cited-frames read ai's frame
+# objects; the backfill keeps a cited frame that the pinned bucket has lost.
+# The maintenance Job runs as the apis runtime account, so the grant is off
+# except while one of those runs is due.
+variable "datasets_backfill_reads_ai_frames" {
+  description = "Whether the apis runtime account may read ai's materialisation store, for the maintenance Job's `admin cited-frames-gate` and one-off `admin backfill-cited-frames` runs, which both read that bucket."
+  type        = bool
+  default     = false
+}
+
+resource "google_storage_bucket_iam_member" "datasets_backfill_ai_frames_viewer" {
+  count  = var.datasets_backfill_reads_ai_frames ? 1 : 0
+  bucket = "${var.project_id}-ai-materialisation-store"
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${module.apis_service.runtime_service_account_email}"
 }

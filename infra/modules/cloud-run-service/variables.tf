@@ -45,6 +45,17 @@ variable "secret_env_vars" {
   default = {}
 }
 
+variable "secret_file_mounts" {
+  description = "Secret Manager files mounted in the container, keyed by Cloud Run volume name. Each entry supplies the directory, relative file name and Secret Manager version."
+  type = map(object({
+    secret_id  = string
+    version    = string
+    mount_path = string
+    file_name  = string
+  }))
+  default = {}
+}
+
 variable "retained_secret_ids" {
   description = "Secret Manager ids the runtime SA keeps secretAccessor on without mounting them: secrets a previous revision still mounts, kept until the rollback window passes, so that revision can start new instances and take rollback traffic. Empty (the default) grants only the secrets in secret_env_vars."
   type        = list(string)
@@ -138,6 +149,17 @@ variable "liveness_http_probe" {
   }
 }
 
+variable "max_request_concurrency" {
+  description = "Most requests one instance serves at once. Null (the default) leaves the service's live value in place, since the provider keeps a value it is not given. A new service then gets Cloud Run's default of 80 at one vCPU or more."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.max_request_concurrency == null || (var.max_request_concurrency >= 1 && var.max_request_concurrency <= 1000)
+    error_message = "max_request_concurrency must be between 1 and 1000, Cloud Run's own bounds."
+  }
+}
+
 variable "timeout_seconds" {
   description = "Maximum time, in seconds, a request may run before Cloud Run cancels it. Raising it lets slow requests finish but holds the serving instance, and its billed resources, occupied for longer."
   type        = number
@@ -167,7 +189,7 @@ variable "ingress" {
 }
 
 variable "vpc_access" {
-  description = "Direct VPC egress onto a consumer's own subnet — network and subnetwork self links, typically a consumer-psc-network module's network_id and subnetwork_id outputs. Null (the default) leaves the service with no VPC configuration at all, which is what ai wants. Egress is always PRIVATE_RANGES_ONLY, not caller-configurable — see README.md for why."
+  description = "Direct VPC egress onto a consumer's own subnet — network and subnetwork self links, typically a consumer-psc-network module's network_id and subnetwork_id outputs. Null (the default) leaves the service with no VPC configuration. Egress is always PRIVATE_RANGES_ONLY, not caller-configurable — see README.md for why."
   type = object({
     network    = string
     subnetwork = string

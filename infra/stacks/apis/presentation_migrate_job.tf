@@ -1,53 +1,24 @@
-# The Cloud Run Job that applies the Presentation API's schema migrations. It
-# runs the same image as the service, overriding the entrypoint to
-# `python -m presentation_store.migrate up`, so the migrations it applies are
-# always the ones packaged with the image being deployed. Structurally this
-# mirrors datasets_migrate_job.tf exactly; see that file's header for why a
-# Job rather than a service-startup step.
-#
-# Runs as the existing `google_service_account.datasets_migration_runner`
-# (datasets_access.tf), not a new dedicated identity. That account's id,
-# `dfo-dev-migration-runner`, was already left generic rather than named for
-# Datasets specifically, and it holds no Cloud SQL IAM role of its own — only
-# Secret Manager reads scoped to the one password secret each migrator needs
-# — so reusing it here adds a secret grant rather than a second superuser-
-# capable service account.
+# Applies the Presentation API's migrations as datasets_migrate_job.tf does for
+# Datasets, and as the same account. That account has no Cloud SQL role and
+# reads only the migrators' passwords, so sharing it adds one secret grant and
+# no second account with superuser reach.
 
-# The migrator's Postgres username, a plain value in env.auto.tfvars rather
-# than a remote-state read, the same rationale variables.tf records for this stack's other
-# cross-stack values. The `dcp` stack builds it as
-# "${var.namespace}-presentation-migrator" and publishes no output for it, so
-# this is a copy of the resulting name.
+# A copy: the `dcp` stack builds the name and publishes no output for it.
 variable "presentation_migrator_db_user" {
   description = "Postgres username of the built-in migrator role declared as google_sql_user.presentation_migrator in the `dcp` stack."
   type        = string
 }
 
-# Bootstrap only. An operator points the Job at the image being deployed with
-# `gcloud run jobs update --image` before each execution, and
-# lifecycle.ignore_changes below keeps that from reading as drift. Migrations
-# run by hand rather than from CI because they are forward-only with no
-# rollback, which is the same reason max_retries is 0 below.
-#
-# The tag has to carry `presentation_store`, which entered the dfo-apis image
-# later than `dataset_store` did. An image predating that module exits on
-# `No module named presentation_store`, which is what an operator executing
-# the freshly created Job sees before the pipeline has moved it.
-# local.live_apis_image (main.tf) always satisfies this: the deploy pipeline
-# builds one image per commit for the whole app, and presentation_store has
-# been part of that image since before this stack's own datasets_worker
-# resources existed.
+# The image must have the `presentation_store` module, or the Job exits on `No
+# module named presentation_store`. local.live_apis_image has it.
 variable "presentation_migrate_bootstrap_image" {
   description = "Overrides the image the migration Job is created with. The deploy pipeline replaces it per execution; null (the default) bootstraps from local.live_apis_image, the tag the apis service is currently running — always a real dfo-apis image that carries presentation_store."
   type        = string
   default     = null
 }
 
-# Scoped to the one secret the runner needs, not a project-level grant —
-# mirrors datasets_migrator_secret_reader in datasets_access.tf. The runner
-# reaches the instance over plain TCP at its PSC endpoint address and
-# authenticates as the presentation migrator user with this password, so it
-# takes no Cloud SQL IAM role or google_sql_user here.
+# The runner logs in with this password over TCP at the PSC endpoint, so it
+# needs no Cloud SQL IAM role and no google_sql_user.
 resource "google_secret_manager_secret_iam_member" "presentation_migrator_secret_reader" {
   secret_id = var.presentation_migrator_secret_id
   role      = "roles/secretmanager.secretAccessor"
@@ -65,9 +36,8 @@ resource "google_cloud_run_v2_job" "presentation_migrate" {
     template {
       service_account = google_service_account.datasets_migration_runner.email
 
-      # Forward-only migrations with no rollback command: a retry of a failed
-      # run would re-enter a database whose state the failure left unknown.
-      # An operator reads the logs and decides instead.
+      # Migrations go forward only, with no rollback. A retry would re-enter a
+      # database in an unknown state, so an operator reads the logs and decides.
       max_retries = 0
       timeout     = "600s"
 
@@ -76,11 +46,16 @@ resource "google_cloud_run_v2_job" "presentation_migrate" {
         command = ["python"]
         args    = ["-m", "presentation_store.migrate", "up"]
 
-        # Plain TCP straight to the PSC endpoint address, deliberately without
-        # PRESENTATION_STORE_INSTANCE_CONNECTION_NAME. Setting it would route
-        # the connection through the Cloud SQL Python Connector instead, which
-        # buys nothing here. The migrator is a BUILT_IN password user, so
-        # there's no IAM token for the connector to mint.
+        dynamic "env" {
+          for_each = local.v2_container_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+        # PRESENTATION_STORE_INSTANCE_CONNECTION_NAME is left out on purpose: it
+        # would route through the Cloud SQL connector, which does nothing for a
+        # password user.
         env {
           name  = "PRESENTATION_STORE_HOST"
           value = module.psc_network.endpoint_ip_address
@@ -101,10 +76,8 @@ resource "google_cloud_run_v2_job" "presentation_migrate" {
           value = var.presentation_migrator_db_user
         }
 
-        # The runner substitutes this into the migrations' GRANT statements.
-        # It names the role the grants target — the shared apis runtime user
-        # (google_sql_user.datasets_runtime), not the identity this Job
-        # authenticates as.
+        # The role that the migrations grant to, which the Datasets and
+        # Presentation APIs share. The Job logs in as the migrator.
         env {
           name  = "PRESENTATION_STORE_RUNTIME_DB_USER"
           value = google_sql_user.datasets_runtime.name
@@ -121,10 +94,6 @@ resource "google_cloud_run_v2_job" "presentation_migrate" {
         }
       }
 
-      # Direct VPC egress onto this stack's PSC subnet, the same path the
-      # service and the datasets migration Job use. PRIVATE_RANGES_ONLY keeps
-      # everything else on the default internet route: the Job needs no
-      # outbound public access.
       vpc_access {
         network_interfaces {
           network    = module.psc_network.network_id
@@ -148,9 +117,6 @@ resource "google_cloud_run_v2_job" "presentation_migrate" {
   depends_on = [google_secret_manager_secret_iam_member.presentation_migrator_secret_reader]
 }
 
-# The deployer updates this Job's image and executes it with `--wait`. Cloud
-# Run Developer supplies that Job-scoped access. The deployer's actAs grant on
-# the runner is in datasets_access.tf.
 resource "google_cloud_run_v2_job_iam_member" "presentation_migrate_deployer_run_developer" {
   project  = google_cloud_run_v2_job.presentation_migrate.project
   location = google_cloud_run_v2_job.presentation_migrate.location

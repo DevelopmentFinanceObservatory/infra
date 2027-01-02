@@ -26,7 +26,6 @@ variable "serving" {
   }
 }
 
-# The shared storage and database files take their coordinates as inputs.
 # A mistaken dev or production variable file must fail at plan time.
 variable "project_id" {
   type    = string
@@ -40,7 +39,6 @@ variable "project_id" {
       var.storage_artifacts_bucket_name == "dfo-v2-dc-artifacts-v2-fin-observatory" &&
       var.datasets_working_bucket_name == "v2-fin-observatory-datasets-working" &&
       var.datasets_pinned_bucket_name == "v2-fin-observatory-datasets-pinned" &&
-      length(var.datasets_cors_origins) == 0 &&
       var.platform_postgres_instance_name == "dfo-v2-platform-postgres" &&
       var.platform_postgres_connection_name == "v2-fin-observatory:northamerica-northeast1:dfo-v2-platform-postgres" &&
       var.datasets_database_name == "datasets" &&

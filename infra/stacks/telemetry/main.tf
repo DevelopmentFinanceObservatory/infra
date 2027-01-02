@@ -3,15 +3,12 @@ terraform {
 
   required_providers {
     google = {
-      # Every other prod root is locked to 7.x. The cap keeps this one on the
-      # same line until they move together.
+      # The cap keeps this root on 7.x with the other prod roots until they move
+      # together.
       source  = "hashicorp/google"
       version = ">= 5.11.0, < 8.0.0"
     }
     time = {
-      # time_sleep in analytics_jobs.tf, which waits out a new log-based
-      # metric's propagation to Cloud Monitoring before an alert policy names
-      # it.
       source  = "hashicorp/time"
       version = ">= 0.9.0"
     }
@@ -34,18 +31,15 @@ resource "google_project_service" "apis" {
   disable_on_destroy = false
 }
 
-# Every telemetry source lands in the EU multi-region, so views in
-# dfo_reporting can read all of them in one query. Cloud Logging and BigQuery
-# spell the same location differently.
+# Every source lands in the EU multi-region, so that one query in
+# `dfo_reporting` can read them all. Cloud Logging and BigQuery spell the
+# location differently.
 locals {
   log_location      = "eu"
   bigquery_location = "EU"
 }
 
-# The reporting readers (reporting.tf) and analytics developers (analytics.tf),
-# read from a hand-made secret. The module holds
-# the rules and this stack's schema, and scripts/bootstrap-principals.sh
-# writes it.
+# Read from a hand-made secret, which scripts/bootstrap-principals.sh writes.
 module "principals" {
   source = "../../modules/principals-secret"
 
@@ -58,14 +52,11 @@ locals {
   principals = module.principals.principals
 }
 
-# Readers and analytics developers both run BigQuery jobs, and a project
-# binding is one per member and role, so roles/bigquery.jobUser is granted
-# once per label over the union of the two objects. A person in both carries
-# the same label in each, so removing them from one object leaves the label,
-# and the grant, in place while the other still lists them. The precondition
-# refuses a label that names two members and a member under two labels, either
-# of which would put one binding under two instances, where destroying one
-# revokes the other.
+# A project binding is one per member and role, so roles/bigquery.jobUser is
+# granted once per label over the union of the two objects. The precondition
+# refuses a label that names two members, and a member under two labels: either
+# would put one binding under two instances, and destroying one would revoke the
+# other.
 locals {
   people_job_user_principals = {
     for label in setunion(nonsensitive(keys(local.principals.readers)), nonsensitive(keys(local.principals.analytics_developers))) :
@@ -93,8 +84,6 @@ resource "google_project_iam_member" "people_job_user" {
   }
 }
 
-# The readers' grants were reporting_readers_job_user in reporting.tf, keyed
-# by the same labels, so their live bindings move with no change.
 moved {
   from = google_project_iam_member.reporting_readers_job_user
   to   = google_project_iam_member.people_job_user

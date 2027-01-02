@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Scenario tests for mask-principals.sh against a stub `gcloud`, so nothing
-# reaches GCP. The stub serves secrets from files in a fixture directory and
-# logs every call. checks.yml runs it on every pull request through
-# scripts/run-tests.sh. To run it by hand:
-#   scripts/mask-principals.test.sh
+# Tests for mask-principals.sh against a stub `gcloud` that serves secrets from
+# files in $STUB_SECRETS.
 set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mask-principals.sh"
@@ -12,9 +9,6 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir "$WORK/bin" "$WORK/secrets"
 export STUB_LOG="$WORK/calls.log" STUB_SECRETS="$WORK/secrets"
 
-# gcloud: `secrets list` prints one file name per line from $STUB_SECRETS,
-# or fails when $STUB_FAIL_LIST is set. `secrets versions access latest
-# --secret=NAME` prints that file, or fails when NAME is $STUB_FAIL_ACCESS.
 cat >"$WORK/bin/gcloud" <<'STUB'
 #!/usr/bin/env bash
 echo "gcloud $*" >>"$STUB_LOG"
@@ -39,9 +33,6 @@ export PATH="$WORK/bin:$PATH"
 failures=0
 OUT_FILE="$WORK/addresses"
 
-# run <args...>: runs the script with a fresh log and output file, leaving
-# its status in $status, its output in $out, the file in $file and the log
-# in $calls.
 run() {
     : >"$STUB_LOG"
     rm -f "$OUT_FILE"
@@ -73,8 +64,7 @@ lacks() { [[ "$calls" != *"$1"* ]] && echo true || echo false; }
 # Output lines other than ::add-mask:: commands, where a value must not appear.
 plain() { printf '%s\n' "$out" | grep -v '^::add-mask::' || true; }
 
-# 1. A project with no principals secrets masks nothing and writes an empty
-# file. A secret named `-principal`, singular, is not one.
+# A secret named `-principal`, singular, is not a principals secret.
 printf 'not-a-member-list' >"$WORK/secrets/ns-apis-live-refresh-principal"
 run example-project "$OUT_FILE"
 check "no principals secrets exits 0" "$(is "$status" 0)"
@@ -83,9 +73,6 @@ check "no principals secrets prints no mask" "$(is "$(printf '%s\n' "$out" | gre
 check "a -principal secret is not read" "$(lacks 'versions access')"
 check "listing names the project" "$(has 'secrets list --project=example-project')"
 
-# 2. Each value is masked whole and without its type prefix, at any depth,
-# each lower-cased and URL-encoded from both cases, and the file holds the
-# same set once each.
 cat >"$WORK/secrets/ns-apis-principals" <<'JSON'
 {"invokers": {"devs": "group:devs@example.org", "lead": "Lead.Person@Example.org"}}
 JSON
@@ -114,8 +101,7 @@ check "the summary counts values and secrets" "$(says 'Masked 21 principal value
 # and BSD find, where `stat` takes different flags on Linux and macOS.
 check "the file is private" "$(is "$(find "$OUT_FILE" -perm 600)" "$OUT_FILE")"
 
-# The URL-encoded form escapes what encodeURIComponent escapes, and keeps
-# the !'()* that jq's @uri would also escape.
+# encodeURIComponent keeps the !'()* that jq's @uri would escape.
 printf '%s' '{"a": {"b": "user:O'"'"'Neil+(x)@example.org"}}' >"$WORK/secrets/ns-ai-principals"
 run example-project "$OUT_FILE"
 rm "$WORK/secrets/ns-ai-principals"
@@ -123,8 +109,7 @@ check "an address with reserved characters exits 0" "$(is "$status" 0)"
 check "it is URL-encoded as encodeURIComponent does" "$(is "$(grep -cx "O'Neil%2B(x)%40example.org" <<<"$file" || true)" 1)"
 check "and lower-cased" "$(is "$(grep -cx "user%3ao'neil%2b(x)%40example.org" <<<"$file" || true)" 1)"
 
-# A value with a prefix the schemas do not accept is masked whole and as an
-# address, the same as one they accept.
+# The schemas do not accept this prefix.
 printf '%s' '{"a": {"b": "team:Lead@example.org"}}' >"$WORK/secrets/ns-ai-principals"
 run example-project "$OUT_FILE"
 rm "$WORK/secrets/ns-ai-principals"
@@ -132,14 +117,12 @@ check "a value with an unaccepted prefix exits 0" "$(is "$status" 0)"
 check "it is masked whole" "$(is "$(grep -cx 'team:Lead@example.org' <<<"$file" || true)" 1)"
 check "and as an address" "$(is "$(grep -cx 'Lead@example.org' <<<"$file" || true)" 1)"
 
-# 3. A failed listing fails, and writes no file.
 export STUB_FAIL_LIST=1
 run example-project "$OUT_FILE"
 unset STUB_FAIL_LIST
 check "a failed listing exits 1" "$(is "$status" 1)"
 check "a failed listing writes no file" "$(is "$file" "<missing>")"
 
-# 4. A secret that cannot be read fails, naming it.
 export STUB_FAIL_ACCESS=ns-website-principals
 run example-project "$OUT_FILE"
 unset STUB_FAIL_ACCESS
@@ -148,7 +131,6 @@ check "an unreadable secret is named" "$(says 'ns-website-principals')"
 check "an unreadable secret writes no file" "$(is "$file" "<missing>")"
 check "an unreadable secret prints no mask" "$(is "$(printf '%s\n' "$out" | grep -c '^::add-mask::' || true)" 0)"
 
-# 5. A secret that is not a JSON object fails without printing its content.
 printf '["group:devs@example.org"]' >"$WORK/secrets/ns-apis-principals"
 run example-project "$OUT_FILE"
 check "a JSON array exits 1" "$(is "$status" 1)"
@@ -158,7 +140,6 @@ run example-project "$OUT_FILE"
 check "a non-JSON secret exits 1" "$(is "$status" 1)"
 check "a non-JSON secret is not printed" "$(is "$(plain | grep -c 'example\.org' || true)" 0)"
 
-# 6. A value GitHub cannot mask fails without printing it.
 printf '{"a": {"b": "abc"}}' >"$WORK/secrets/ns-apis-principals"
 run example-project "$OUT_FILE"
 check "a 3-character value exits 1" "$(is "$status" 1)"
@@ -171,7 +152,6 @@ run example-project "$OUT_FILE"
 check "a value spanning lines exits 1" "$(is "$status" 1)"
 check "a value spanning lines is not printed" "$(is "$(plain | grep -c 'example\.org' || true)" 0)"
 
-# 7. Arguments.
 run example-project
 check "a missing out-file exits 1" "$(is "$status" 1)"
 check "a missing out-file makes no gcloud call" "$(is "$calls" "")"

@@ -1,10 +1,10 @@
 # Data Commons and application stores for the v2 gate
 
-This root uses the v2 project and its own state. The shared DFO files define the two SQL databases, their migrators, garbage collection access and the private buckets. The Spanner and serving modules come from the same upstream DCP v1.1.7 commit as the other environments. Using these modules directly leaves out ingestion jobs, the prototype, Maps and the auth module that stores key material in Terraform state.
+This root uses the v2 project and its own state. The Spanner and serving modules come from the same upstream DCP v1.1.7 commit as the other environments. Using these modules directly leaves out ingestion jobs, the prototype, Maps and the auth module that stores key material in Terraform state.
 
 ## Review before spending
 
-Run `terraform init -backend=false -lockfile=readonly`, `terraform validate` and `terraform test` from this directory. The tests plan with mocked Google providers. With empty state, the default first phase plans 27 additions and the full configuration plans 34 in total. Replay alone plans 15 additions. No mock plan checks live IAM, quota, regional availability, image compatibility or the contents of a snapshot.
+Run `terraform init -backend=false -lockfile=readonly`, `terraform validate` and `terraform test` from this directory. The tests plan with mocked Google providers. No mock plan checks live IAM, quota, regional availability, image compatibility or the contents of a snapshot.
 
 Before a live plan, use the v2 state backend and confirm the foundation and platform roots have completed. Only the two SQL provision scripts use the v2 applier identity. Review the saved plan and obtain spend approval before applying anything. In the default configuration, Spanner Enterprise runs at 1,000 processing units, and the BigQuery reservation has zero baseline slots and can scale to 100. The serving phase adds one to two Cloud Run instances at 4 CPUs and 16 GB each.
 

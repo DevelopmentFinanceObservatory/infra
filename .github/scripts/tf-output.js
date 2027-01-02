@@ -1,6 +1,5 @@
-// The stdout and stderr that scripts/tf-capture.sh kept for one Terraform step,
-// read from $TF_OUTPUT_DIR, else $RUNNER_TEMP/tf-output. A step that did not run
-// left no file and reads as empty.
+// One Terraform step's output, as scripts/tf-capture.sh kept it. A step that did not run left no
+// file and reads as empty.
 const fs = require("node:fs");
 const path = require("node:path");
 

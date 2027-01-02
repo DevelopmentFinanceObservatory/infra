@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# Tests sql/billing_dfo_costs.sql, the view billing_dfo.costs, against literal
-# rows in Cloud Billing's standard usage cost export schema, cut to the fields
-# the view reads, with two projects in spend_callers. Not wired into CI. Run by
-# hand after touching the view:
+# Tests sql/billing_dfo_costs.sql against literal rows, with two projects in
+# spend_callers. CI does not run it. Run it by hand after touching the view:
 #   infra/stacks/telemetry/tests/billing_dfo_costs.test.sh [project]
-#
-# one-website is on the billing account and not in spend_callers, so its line
-# is left out. Each kept line keeps its own row, labelled with its caller, and
-# its credits are summed, 0 for a line with none.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

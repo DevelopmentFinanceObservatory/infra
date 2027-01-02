@@ -105,15 +105,9 @@ data "google_service_account" "ai_deployer" {
 }
 
 locals {
-  # The website origin and the dataset-link flag every process that renders
-  # a dataset bundle reads: the apis service, the datasets worker
-  # (datasets_worker.tf) and the maintenance Job's `render-ahead`
-  # (datasets_maintenance_job.tf). Both values are part of every bundle's
-  # rendition token, so a process that read others would render under keys
-  # the service never asks for. dfo-apis refuses to start a rendering
-  # process without DFO_PUBLIC_SITE_URL. Turning the flag on re-renders each
-  # bundle once, on its next request.
-  datasets_site_env = {
+  # Share rendition settings with the worker and the maintenance Job's
+  # render-ahead task so they generate the same public links.
+  datasets_runtime_env = {
     DFO_PUBLIC_SITE_URL    = var.dfo_public_site_url
     DFO_SITE_DATASET_LINKS = "true"
   }
@@ -131,6 +125,7 @@ module "apis_service" {
   bootstrap_image     = "gcr.io/cloudrun/hello"
   container_port      = 8080
   retained_secret_ids = var.gemini_api_key_retained_secret_ids
+  secret_file_mounts  = local.token_verify_mount
 
   secret_env_vars = merge({
     # The engine warm-loads its Gemini client at startup, so a missing or
@@ -224,7 +219,7 @@ module "apis_service" {
     # environment needs no TypeSafe secret.
     for name, secret_id in { TYPESAFE_API_KEY = one(data.google_secret_manager_secret.typesafe[*].secret_id) } :
     name => { secret_id = secret_id } if var.search_binder != "gemini"
-  })
+  }, local.records_principal_secret_env)
 
   env_vars = merge({
     # The project Cloud Logging's trace field names. dfo-apis writes JSON log
@@ -235,6 +230,8 @@ module "apis_service" {
     SEARCH_GRAPH_BASE   = var.search_graph_base
     SEARCH_ENGINE_MODEL = var.search_engine_model
     DFO_CORS_ORIGINS    = var.dfo_cors_origins
+
+    DFO_SPEND_CEILING_USD = tostring(var.model_spend_ceiling_usd)
 
     # TYPESAFE_API_KEY above is mounted whenever SEARCH_BINDER is not gemini.
     SEARCH_BINDER          = var.search_binder
@@ -327,6 +324,9 @@ module "apis_service" {
     DFO_WORKER_URL                     = local.datasets_worker_url
     DFO_WORKER_INVOKER_SERVICE_ACCOUNT = google_service_account.datasets_worker_invoker.email
     DFO_TASKS_QUEUE                    = google_cloud_tasks_queue.datasets_worker.id
+    # The queue v2 builds asked at priority=background go to, one at a time
+    # (datasets_worker.tf).
+    DFO_TASKS_BACKGROUND_QUEUE = google_cloud_tasks_queue.datasets_worker_background.id
 
     # dfo-apis's deadline for one submission of an operation
     # (datasets_worker.tf), built from the locals the queue's retry_config
@@ -341,9 +341,12 @@ module "apis_service" {
     # operation deadline above.
     DATASETS_OPERATION_BACKLOG_MAX = tostring(local.datasets_operation_backlog_max)
     },
-    # The website origin and the dataset-link flag, shared with the datasets
-    # worker and the maintenance Job (local.datasets_site_env above).
-    local.datasets_site_env,
+    local.datasets_runtime_env,
+    local.token_verify_env,
+    # Every v2 setting, on or off, as each environment's tfvars lists it, and
+    # the principal group.
+    local.v2_container_env,
+    local.v1_notices_env,
     # graph_release.tf's bucket, once var.graph_release_serving is true. The
     # service loads the release the pointer names at startup and refuses to
     # start when none is published, so it stays unset until the builder has
@@ -353,7 +356,6 @@ module "apis_service" {
     # var.graph_release_coverage is true.
     var.graph_release_coverage ? { GRAPH_RELEASE_COVERAGE = "1" } : {},
     var.search_measurement ? { DFO_REQUEST_METRICS = "true", DFO_STARTUP_TIMINGS = "true" } : {},
-    var.v2_answer_memo ? { DFO_V2_ANSWER_MEMO = "true" } : {},
     var.warm_before_ready ? {
       ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED = tostring(local.document_un_enabled)
       DFO_WARM_BEFORE_READY              = "true"
@@ -381,24 +383,23 @@ module "apis_service" {
 
   deployer_members = ["serviceAccount:${data.google_service_account.apis_deployer.email}"]
 
-  min_instances = 1
-  max_instances = 5
-  # Combined cap across old and new revisions during a rollout, so the
-  # platform stack's max_connections budget holds at the cap.
-  service_max_instances = 5
-  cpu                   = var.apis_cpu
+  min_instances = var.apis_min_instances
+  max_instances = var.apis_max_instances
+  # Combined cap across the revisions that receive traffic, the number the
+  # platform stack's max_connections budget counts.
+  service_max_instances   = var.apis_max_instances
+  max_request_concurrency = var.apis_max_request_concurrency
+  cpu                     = var.apis_cpu
 
   # The coverage-backed Search/Datasets surfaces keep an Arrow index in
   # memory and can temporarily hold both the old and new index during a
-  # recheck. The prior 1Gi limit is below measured reload and broad-lookup
-  # peaks at the current corpus size. Revisit after the serving index stops
-  # rebuilding on unchanged stamps and has a bounded memory profile.
+  # recheck.
   memory = var.apis_memory
 
   timeout_seconds = 300
 
   startup_cpu_boost = true
-  cpu_idle          = !var.warm_before_ready
+  cpu_idle          = !(var.apis_cpu_always_allocated || var.warm_before_ready)
   startup_http_probe = var.warm_before_ready ? {
     path              = "/readyz"
     period_seconds    = 2
@@ -406,14 +407,21 @@ module "apis_service" {
     failure_threshold = 120
   } : null
 
-  # The route swaps to a new graph release or origin catalogue build inside the
-  # probe's request, which holds the instance's CPU for the whole swap. It
-  # answers within 50 seconds, and answers 200 when a swap fails.
+  # Cloud Run takes one liveness probe per container, so at most one of these
+  # is set. The refresh route swaps to a new graph release or origin catalogue
+  # build inside the probe's request, which holds the instance's CPU for the
+  # whole swap. It answers within 50 seconds, and answers 200 when a swap
+  # fails.
   liveness_http_probe = var.apis_refresh_probe ? {
     path              = "/internal/refresh"
     period_seconds    = 60
     timeout_seconds   = 60
     failure_threshold = 5
+    } : var.apis_liveness_probe ? {
+    path              = "/livez"
+    period_seconds    = 10
+    timeout_seconds   = 2
+    failure_threshold = 3
   } : null
 
   allow_unauthenticated = var.allow_unauthenticated
@@ -425,6 +433,17 @@ module "apis_service" {
     network    = module.psc_network.network_id
     subnetwork = module.psc_network.subnetwork_id
   }
+
+  # The service enqueues on both worker queues and names the invoker identity
+  # as each task's OIDC principal (datasets_worker.tf), so a revision waits
+  # for those grants. A module-level depends_on would close a cycle through
+  # runtime_service_account_email. See the module README's "Ordering a
+  # revision on out-of-module resources" section.
+  readiness_dependencies = [
+    google_cloud_tasks_queue_iam_member.datasets_worker_queue_enqueuer.id,
+    google_cloud_tasks_queue_iam_member.datasets_worker_background_queue_enqueuer.id,
+    google_service_account_iam_member.datasets_worker_invoker_act_as.id,
+  ]
 }
 
 # Each member in the principals secret's invokers object, keyed by label, gets

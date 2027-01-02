@@ -13,9 +13,8 @@ terraform {
   }
 }
 
-# user_project_override and billing_project send every call with
-# project_id as the quota project. google_billing_budget requires it: the
-# Cloud Billing Budget API rejects a call with no quota project.
+# google_billing_budget needs these two: the Cloud Billing Budget API rejects a
+# call with no quota project.
 provider "google" {
   project               = var.project_id
   region                = var.region
@@ -46,12 +45,10 @@ resource "google_project_service" "apis" {
   disable_on_destroy = false
 }
 
-# The Workflows service agent. Google creates a service's agent some time
-# after the API is first enabled, and dcp's stack module grants this agent a
-# role and creates a workflow in the same apply that enables Workflows, so on
-# a new project that apply fails with "Workflows service agent does not
-# exist". Foundation applies before dcp, so generating the agent here means it
-# exists by then. On a project that already has the agent, this returns it.
+# Google creates a service's agent some time after the API is first enabled. The
+# dcp stack grants the Workflows agent a role and creates a workflow in one
+# apply, which fails on a new project with "Workflows service agent does not
+# exist". Foundation applies before dcp, so the agent exists by then.
 resource "google_project_service_identity" "workflows" {
   provider = google-beta
   service  = "workflows.googleapis.com"
@@ -59,28 +56,19 @@ resource "google_project_service_identity" "workflows" {
   depends_on = [google_project_service.apis]
 }
 
-# Shared Artifact Registry repo. The dfo-dcp, dfo-ai, and dfo-apis service
-# images all push here, so it belongs to no single stack. Writers push
-# git-SHA tags, but review requirements differ between them. dfo-website
-# pushes to its own repo below rather than here. A consumer that needs the
-# guarantee pins its image to a digest rather than a tag, which keeps it
-# resolving to the exact image it pinned even after a same-tag rebuild.
-# Enforcing immutable tags at the repository would cost more than it buys.
-# Immutable tags also block deletion, so a rebuild that produces a
-# different digest for a SHA already pushed has no way back except a new
-# commit.
+# Shared by the dfo-dcp, dfo-ai and dfo-apis images. Tags are mutable, so a
+# consumer that needs the exact image pins a digest. Immutable tags would also
+# block deletion, and a rebuild with a different digest for a SHA already pushed
+# would then need a new commit.
 resource "google_artifact_registry_repository" "datacommons" {
   location      = var.region
   repository_id = "datacommons"
   format        = "DOCKER"
   description   = "DFO Data Commons service images"
 
-  # A keep rule always wins over a delete rule that matches the same
-  # version, regardless of the order the rules appear below. keep_count
-  # shields the most recent versions from every delete rule. An older
-  # version still survives if no delete rule matches it. keep_count is
-  # what a Cloud Run rollback depends on. A rollback to a revision whose
-  # image this policy has already deleted fails.
+  # A keep rule wins over a delete rule whatever their order. A Cloud Run
+  # rollback depends on `keep_count`: it fails once this policy has deleted the
+  # revision's image.
   cleanup_policy_dry_run = false
 
   cleanup_policies {
@@ -88,6 +76,16 @@ resource "google_artifact_registry_repository" "datacommons" {
     action = "KEEP"
     most_recent_versions {
       keep_count = 10
+    }
+  }
+
+  # docs/switch-to-v2.md tags the images a way back needs with this prefix.
+  cleanup_policies {
+    id     = "keep-way-back"
+    action = "KEEP"
+    condition {
+      tag_state    = "TAGGED"
+      tag_prefixes = ["way-back-"]
     }
   }
 
@@ -103,10 +101,10 @@ resource "google_artifact_registry_repository" "datacommons" {
   depends_on = [google_project_service.apis]
 }
 
-# dcp's own build-cache repo, separate from `datacommons` so its writer grant
-# below can be scoped to dfo-dcp-deployer alone. AR IAM has no granularity
-# below the repository, and the buildcache tag moves on every push, so
-# sharing it with ai/apis would let either overwrite dcp's cache manifests.
+# Separate from `datacommons` so that only dfo-dcp-deployer can write it.
+# Artifact Registry IAM stops at the repository and the buildcache tag moves on
+# every push, so in a shared one ai or apis could overwrite dcp's cache
+# manifests.
 resource "google_artifact_registry_repository" "dcp_build_cache" {
   location      = var.region
   repository_id = "dfo-dcp-build-cache"
@@ -115,9 +113,8 @@ resource "google_artifact_registry_repository" "dcp_build_cache" {
 
   cleanup_policy_dry_run = false
 
-  # The buildcache tag moves to the newest manifest on every push, so the
-  # manifests this cache can reclaim sit untagged. The condition matches
-  # tag_state ANY to reach them. TAGGED would miss them.
+  # The buildcache tag moves to the newest manifest, so the ones to reclaim are
+  # untagged. `TAGGED` would miss them.
   cleanup_policies {
     id     = "delete-stale"
     action = "DELETE"
@@ -138,11 +135,10 @@ resource "google_artifact_registry_repository" "dcp_build_cache" {
   depends_on = [google_project_service.apis]
 }
 
-# dfo-website's own repo, separate from `datacommons` so its writer grant
-# below can be scoped to the website deployer alone. AR IAM has no
-# granularity below the repository, and dev's `dev` branch deploys on
-# every push with no review gate, so sharing it with dcp/ai/apis would let
-# that push reach their images too.
+# Separate from `datacommons` so that only the website deployer can write it.
+# Artifact Registry IAM stops at the repository, and dev's `dev` branch deploys
+# on every push with no review, so in a shared one that push would reach the
+# dcp, ai and apis images.
 resource "google_artifact_registry_repository" "website" {
   location      = var.region
   repository_id = var.website_artifact_repository_id
@@ -159,6 +155,16 @@ resource "google_artifact_registry_repository" "website" {
     }
   }
 
+  # docs/switch-to-v2.md tags the images a way back needs with this prefix.
+  cleanup_policies {
+    id     = "keep-way-back"
+    action = "KEEP"
+    condition {
+      tag_state    = "TAGGED"
+      tag_prefixes = ["way-back-"]
+    }
+  }
+
   cleanup_policies {
     id     = "delete-stale"
     action = "DELETE"
@@ -171,8 +177,6 @@ resource "google_artifact_registry_repository" "website" {
   depends_on = [google_project_service.apis]
 }
 
-# Single pool for GitHub Actions across every DFO repo. Providers are scoped
-# per repo below via each deployer SA's WIF binding, not per pool.
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = var.pool_id
   display_name              = "GitHub Actions"
@@ -187,52 +191,28 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   workload_identity_pool_provider_id = var.provider_id
   display_name                       = "GitHub OIDC"
 
-  # repo_environment, repo_ref and repo_env_ref exist so a deployer binding
-  # can name one GitHub Environment, one git ref, or both together, without
-  # matching the raw `sub` claim.
+  # The composed attributes let a deployer binding name a GitHub Environment, a
+  # git ref, both, or a workflow file and its ref, without the raw `sub` claim.
+  # GitHub changes the shape of `sub` per repository without notice
+  # (`repo:<owner>/<repo>` or `repo:<owner>@<owner_id>/<repo>@<repo_id>`), and a
+  # binding on it then fails with a 403 at the deploy's auth step.
   #
-  # repo_workflow_ref lets a binding name a workflow file and its ref. A
-  # dispatched PR evaluation and the nightly can both run on refs/heads/dev.
+  # `repo_env_ref` pins environment and ref at once, which an image deployer
+  # needs. The environment's deployment branch policy is in the service
+  # repository, and widening it would let more branches mint the identity while
+  # Terraform plans clean. Requiring the ref as well keeps the boundary in GCP
+  # IAM.
   #
-  # GitHub does not emit one subject shape: dfo-infra still gets the legacy
-  # `repo:<owner>/<repo>` prefix while dfo-ai and dfo-apis already get the
-  # immutable `repo:<owner>@<owner_id>/<repo>@<repo_id>` form, with all three
-  # reporting `use_default: true` — the shape is GitHub's to change, per
-  # repository, without notice. A `principal://.../subject/...` binding
-  # therefore encodes a value this project neither controls nor can observe
-  # drifting, and the failure is a hard 403 at the deploy's auth step.
+  # They compose from `repository_id` because a rename or transfer keeps the id.
+  # A binding on the name would stop matching, and Terraform would still plan
+  # clean.
   #
-  # repo_env_ref pins both at once, which is what an image deployer needs.
-  # A GitHub Environment's deployment branch policy is the only thing
-  # deciding which refs may deploy under it, that policy lives in the service
-  # repository rather than here, and widening it fails open: more branches
-  # mint the identity, Terraform plans clean, CI stays green. Requiring the
-  # ref to match as well moves the boundary into GCP IAM, where this repo
-  # owns it, and turns policy drift into a denied exchange on the offending
-  # run rather than a silent widening.
-  #
-  # The deployer attributes use `repository_id` for the same reason the
-  # attribute condition below gates on ids. A repository rename or
-  # transfer changes the name and preserves the id, so a name-composed
-  # binding would keep exchanging tokens and stop matching anything, with
-  # Terraform planning clean throughout because nothing in this repo changed
-  # — the identical silent failure these attributes exist to end.
-  #
-  # The composed attributes guard on the presence of their claims.
-  # This mapping is evaluated for every token the pool exchanges, including
-  # jobs that declare no `environment:` and so carry no `environment` claim,
-  # such as the apis repository's search eval jobs. An unguarded
-  # concatenation would fail those exchanges. The guard uses `in` and a
-  # ternary, both documented for the restricted CEL subset attribute
-  # mappings accept, unlike the `has()` macro. repo_env_ref nests two of
-  # those guards rather than joining them with `&&`, which is documented for
-  # attribute conditions but not for mappings, and every construct here has
-  # already been exercised by a live exchange on this pool.
-  #
-  # The absent-claim fallback is the bare repository id, not an empty string
-  # or a sentinel: an id is digits only, and every binding composed from
-  # these is `<repository_id>:<value>`, so the fallback cannot collide with a
-  # real binding even if an environment were named to imitate one.
+  # The mapping is evaluated for every token the pool exchanges, including jobs
+  # with no `environment` claim, such as the apis repository's search eval jobs,
+  # and an unguarded concatenation would fail those exchanges. The guards use
+  # `in` and nested ternaries because Google documents both for mappings, unlike
+  # `has()` and `&&`. The fallback is the bare repository id: digits only, so it
+  # cannot equal a binding of the form `<repository_id>:<value>`.
   attribute_mapping = {
     "google.subject"                = "assertion.sub"
     "attribute.repository"          = "assertion.repository"
@@ -244,35 +224,17 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.repo_env_ref"        = "'environment' in assertion ? ('ref' in assertion ? assertion.repository_id + ':' + assertion.environment + ':' + assertion.ref : assertion.repository_id) : assertion.repository_id"
     "attribute.repo_workflow_ref"   = "'workflow_ref' in assertion ? assertion.repository_id + ':' + assertion.workflow_ref : assertion.repository_id"
   }
-  # Required: the GitHub OIDC issuer rejects a provider with no attribute
-  # condition. Gated on the immutable org id and repository ids, not their
-  # names — GitHub org and repository names can be released and
-  # re-registered, so a name-based condition trusts whoever holds the name
-  # when a token is minted, not the account that held it when this
-  # condition was written.
-  # `attribute.repository` stays mapped above because each deployer SA's
-  # own WIF binding (infra/modules/github-deployer) keys its per-repo scoping
-  # off it; `attribute.repository_owner` stays mapped for visibility only,
-  # now that org-level scoping runs on `repository_owner_id` instead. The
-  # repository id is gated here directly, rather than left for per-repo
-  # bindings to enforce on their own, so token exchange itself — not just
-  # impersonation afterward — is limited to the repositories that use this
-  # pool. A `for` over a map visits its keys in sorted order, so the
-  # generated list, and therefore this condition string, is stable across
-  # plans regardless of edits elsewhere in the map.
+  # Required: a provider for the GitHub issuer is rejected without a condition.
+  # It names the immutable owner and repository ids, because a released GitHub
+  # name can be registered by someone else. It limits the token exchange itself,
+  # before any deployer's binding, to the repositories that use this pool. Each
+  # clause pairs one owner's id with that owner's repository ids, so a
+  # repository is admitted only under the owner that lists it.
   #
-  # This is pool-level config shared by every deployer identity below
-  # (planner, applier, ai_deployer, apis_deployer, dcp_deployer,
-  # website_deployer, and site_qa_deployer where the environment
-  # lists the site QA repository). Get it wrong and every
-  # GitHub Actions run loses GCP access, including the applier that would
-  # normally fix it forward — recovery then means a human running Terraform
-  # locally with owner credentials.
-  #
-  # The condition holds one clause per owner, each pairing that owner's id
-  # with that owner's repository ids, so a repository id is admitted only
-  # under the owner that lists it. With a single owner, as in prod, the
-  # condition is that one clause unwrapped.
+  # Every deployer identity below shares this condition. A mistake here cuts off
+  # every GitHub Actions run, including the applier that would fix it, and
+  # recovery then needs a person to run Terraform locally with owner
+  # credentials.
   attribute_condition = length(local.wif_owner_clauses) == 1 ? local.wif_owner_clauses[0] : join(" || ", [for clause in local.wif_owner_clauses : "(${clause})"])
 
   oidc {
@@ -280,32 +242,23 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   }
 }
 
-# Each deployer's `repository` argument below is derived from the same
-# var.github_repositories map that gates the provider's attribute
-# condition above, so the two can't drift: a role missing from the map
-# fails this lookup at plan time — a hard error — rather than deploying a
-# binding whose token the provider condition then rejects at CI time.
-# Adding another deployer means adding its entry to var.github_repositories
-# and referencing it here by role; nothing else needs to change.
+# Each deployer's `repository` comes from the map that gates the provider's
+# condition, so a role missing from the map fails at plan time, before a binding
+# exists whose token the condition would reject. A new deployer needs an entry
+# in `var.github_repositories` and a reference to it here.
 locals {
   repository_owner    = { for role, repo in var.github_repositories : role => repo.owner != null ? repo.owner : { name = var.github_owner, id = var.github_owner_id } }
   deployer_repository = { for role, repo in var.github_repositories : role => "${local.repository_owner[role].name}/${repo.name}" }
 
-  # Repository ids grouped by owner id. A `for` over a map visits roles in
-  # sorted order, so each owner's list, and the condition built from it, is
+  # A `for` over a map visits keys in sorted order, so the condition string is
   # stable across plans.
   owner_repository_ids = { for role, repo in var.github_repositories : local.repository_owner[role].id => repo.id... }
   wif_owner_clauses    = [for owner_id, ids in local.owner_repository_ids : "assertion.repository_owner_id == '${owner_id}' && assertion.repository_id in ${jsonencode(ids)}"]
 }
 
-# Project-level roles for the applier SA, one entry per resource type the
-# dcp stack (and this stack) declare, plus the reads its `data` sources need.
-# Keep this list in sync with what `../dcp` actually provisions — see
-# infra/modules/README.md for the module inventory.
-#
-# The applier deliberately has no `roles/viewer`, so unlike the planner it does
-# not get resource reads for free: every `data` source the stacks resolve at
-# apply time needs its permission listed here explicitly.
+# The applier's project roles. Keep them in step with the resource types the
+# stacks declare. The applier has no `roles/viewer`, so each `data` source that
+# a stack reads at apply time needs its permission here too.
 locals {
   applier_project_roles = [
     "roles/run.admin",                            # Cloud Run services + ingestion jobs (dcp, ai, website)
@@ -341,21 +294,16 @@ locals {
   ]
 }
 
-# Stacks this repository owns state for, i.e. the state prefixes the planner
-# is allowed to read the contents of. It lists the stacks of every
-# environment, so it is a superset of what either one plans. plan.yml and
-# plan-prod.yml derive their matrices from scripts/terraform-stacks.sh;
-# this list is kept in sync with the stack directories by hand. edge-logs is
-# left out: no pull-request plan runs it (plan-prod.yml, "Apply-only
-# stacks"), so the planner has no reason to read its state.
+# The state prefixes the planner may read, for the stacks of every environment.
+# Kept in step with the stack directories by hand. edge-logs is left out because
+# no pull-request plan runs it (plan-prod.yml, "Apply-only stacks").
 locals {
   state_bucket_stacks = ["foundation", "ai", "apis", "website", "dcp", "platform", "pipelines", "edge", "telemetry"]
 }
 
-# Read-only plan on pull requests: can see everything but change nothing.
-# var.planner_wif_ref and var.planner_wif_environment set its WIF binding per
-# environment. In prod a planner job runs PR code on the main ref, so the
-# binding also names the `plan` environment, which the applier's never does.
+# Read-only plan on pull requests. In prod a planner job runs pull-request code
+# on the main ref, so its binding also names the `plan` environment, which the
+# applier's never does.
 module "planner" {
   source = "../../modules/github-deployer"
 
@@ -367,32 +315,25 @@ module "planner" {
 
   account_id   = "dfo-infra-planner"
   display_name = "dfo-infra Terraform planner (CI)"
-  # roles/viewer reads resource state; iam.securityReviewer adds the
-  # *.getIamPolicy reads a plan needs to refresh IAM bindings (notably
-  # storage.buckets.getIamPolicy for the state-bucket member below, which
-  # roles/viewer does not grant). serviceUsageConsumer grants
-  # serviceusage.services.use, which the dcp stack's storage-bucket read
-  # needs under user-project-override (viewer omits it). All read-only.
-  project_roles     = ["roles/viewer", "roles/iam.securityReviewer", "roles/serviceusage.serviceUsageConsumer"]
-  state_bucket      = var.state_bucket
-  state_bucket_role = "roles/storage.objectViewer"
-  # Restricted to this repo's own state prefixes rather than the whole
-  # bucket — see the module variable for why the object-scoped condition
-  # this builds is unioned with an unconditioned allow on the Bucket
-  # resource itself.
+  # securityReviewer adds the `*.getIamPolicy` reads that refreshing IAM
+  # bindings needs, and serviceUsageConsumer the `serviceusage.services.use`
+  # that the dcp stack's bucket read needs under user-project-override. All are
+  # read-only.
+  project_roles                = ["roles/viewer", "roles/iam.securityReviewer", "roles/serviceusage.serviceUsageConsumer"]
+  state_bucket                 = var.state_bucket
+  state_bucket_role            = "roles/storage.objectViewer"
   state_bucket_object_prefixes = [for stack in local.state_bucket_stacks : "terraform/state/${var.namespace}/${stack}/"]
   wif_environment              = var.planner_wif_environment
   wif_ref                      = var.planner_wif_ref
 
-  # The SA itself needs iam.googleapis.com; on a fresh project nothing else
-  # orders it after API enablement (the pool_id input only chains the WIF
-  # binding, not the account).
+  # On a new project nothing else orders the account after iam.googleapis.com:
+  # `pool_id` chains only the WIF binding.
   depends_on = [google_project_service.apis]
 }
 
-# Neither roles/viewer nor iam.securityReviewer carries
-# storage.managedFolders.get, which a plan needs to refresh a managed folder
-# (pipelines). The predefined roles that carry it also read every object.
+# Neither roles/viewer nor iam.securityReviewer has storage.managedFolders.get,
+# which a plan needs to refresh a managed folder (pipelines). The predefined
+# roles that have it also read every object.
 resource "google_project_iam_custom_role" "planner_managed_folder_reader" {
   project     = var.project_id
   role_id     = "plannerManagedFolderReader"
@@ -407,25 +348,18 @@ resource "google_project_iam_member" "planner_managed_folder_reader" {
   member  = module.planner.member
 }
 
-# The read-only planner (roles/viewer) cannot read secret *versions*, so grant
-# it resource-scoped access to just the hand-seeded Data Commons API key secret
-# that the dcp stack sources via a data source (see infra/stacks/dcp/dfo.tf).
-# The applier needs no grant — it already holds project-wide
-# roles/secretmanager.admin. This secret is created by hand (owner), not by
-# Terraform, so we reference it by its fully-qualified name.
+# roles/viewer cannot read secret versions. The dcp stack reads this hand-made
+# secret through a data source (infra/stacks/dcp/dfo.tf). The applier already
+# has roles/secretmanager.admin.
 resource "google_secret_manager_secret_iam_member" "dc_key_planner" {
   secret_id = "projects/${var.project_id}/secrets/dc-api-key"
   role      = "roles/secretmanager.secretAccessor"
   member    = module.planner.member
 }
 
-# The same grant on each stack's hand-made principals secret, which holds the
-# addresses that stack grants or notifies. Each listed stack, this one
-# included, reads its <namespace>-<stack>-principals secret through
-# infra/modules/principals-secret, and the planner reads it to plan that
-# stack. scripts/bootstrap-principals.sh makes the same grant when it
-# creates the secret and with its grant command, since the stack's first plan
-# can run before this one applies.
+# The same grant on each stack's hand-made principals secret, which the planner
+# reads to plan that stack. scripts/bootstrap-principals.sh makes the same
+# grant, since a stack's first plan can run before this one applies.
 locals {
   principals_secrets = [for stack in var.principals_secret_stacks : "${var.namespace}-${stack}-principals"]
 }
@@ -438,10 +372,7 @@ resource "google_secret_manager_secret_iam_member" "principals_planner" {
   member    = module.planner.member
 }
 
-# This stack's own principals: the applier impersonators, the ingestion
-# operators and the Gemini budget alert recipients (budget.tf), read from a
-# hand-made secret. The module holds the rules and this stack's schema, and
-# scripts/bootstrap-principals.sh writes it.
+# Read from a hand-made secret, which scripts/bootstrap-principals.sh writes.
 module "principals" {
   source = "../../modules/principals-secret"
 
@@ -454,11 +385,9 @@ locals {
   principals = module.principals.principals
 }
 
-# Applies this environment's stacks on a push to its branch. No separate
-# state_bucket grant: roles/storage.admin above already covers the state
-# bucket. var.applier_wif_ref pins the binding to that branch and
-# var.applier_wif_environment to the environment apply-stack.yml declares
-# for it.
+# No state_bucket grant: roles/storage.admin already covers the state bucket.
+# The binding is pinned to this environment's branch and to the environment that
+# apply-stack.yml declares.
 module "applier" {
   source = "../../modules/github-deployer"
 
@@ -477,23 +406,17 @@ module "applier" {
   depends_on = [google_project_service.apis]
 }
 
-# The applier holds the only Postgres login on the shared Cloud SQL instance,
-# and that instance is PSC-only with no route from a laptop, so reading
-# database state (a pg_database ACL, a role's grants, what a provision script
-# actually did) means calling the Cloud SQL Data API as this account. Minting
-# an access token for it is what makes those reads possible.
+# Lets people read database state (a pg_database ACL, a role's grants) through
+# the Cloud SQL Data API. The applier has the only Postgres login on the shared
+# instance, which is PSC-only with no route from a laptop. roles/owner lacks
+# iam.serviceAccounts.getAccessToken, so an owner needs this binding too.
 #
-# roles/owner does not carry iam.serviceAccounts.getAccessToken, so a project
-# owner still needs this binding to impersonate. It grants reach over
-# everything in applier_project_roles above, which is close to the whole
-# project, so it belongs only to people who can already grant themselves
-# those roles directly.
+# It reaches everything in `applier_project_roles`, close to the whole project,
+# so it belongs only to people who can already grant themselves those roles.
 #
-# Calls made with a minted token log under the applier's own principalEmail,
-# the same identity every CI apply writes, so a human read-back blends into
-# automation at a glance. The original caller survives in
-# authenticationInfo.serviceAccountDelegationInfo. Anyone auditing this
-# account's activity has to read that field to tell a person from a pipeline.
+# Calls made with a minted token log under the applier's principalEmail, as CI's
+# do. An auditor must read authenticationInfo.serviceAccountDelegationInfo to
+# tell a person from a pipeline.
 resource "google_service_account_iam_member" "applier_impersonator" {
   for_each = toset(nonsensitive(keys(local.principals.applier_impersonators)))
 
@@ -502,10 +425,10 @@ resource "google_service_account_iam_member" "applier_impersonator" {
   member             = local.principals.applier_impersonators[each.key]
 }
 
-# The resource above and the five ingestion operator resources below were once
-# keyed by member string. Their old state entries are forgotten, so the live
-# bindings stay, and the label-keyed resources re-create the same bindings,
-# which IAM accepts as no change.
+# The resource above and the five ingestion operator resources below were keyed
+# by member string. Forgetting the old state entries leaves the live bindings in
+# place, and the label-keyed resources re-create the same ones, which IAM
+# accepts as no change.
 removed {
   from = google_service_account_iam_member.applier_impersonators
   lifecycle {
@@ -513,8 +436,7 @@ removed {
   }
 }
 
-# The foundation creates dfo-ai's deployer identity and grants its Artifact
-# Registry access. The ai stack grants Cloud Run access on the service itself.
+# The ai stack grants Cloud Run access on the service itself.
 module "ai_deployer" {
   source = "../../modules/github-deployer"
 
@@ -538,15 +460,11 @@ module "ai_deployer" {
   depends_on = [google_project_service.apis]
 }
 
-# Image-only Cloud Run updates from the dfo-dcp repo. The ai and apis stacks
-# grant their deployers Cloud Run access on the exact resources they update.
-# dcp's Cloud Run service is created inside the pinned upstream module
-# (git::https://github.com/datacommonsorg/datacommons.git//infra/dcp/modules/stack),
-# which leaves nothing here to attach `lifecycle.ignore_changes` to, so only
-# a real `terraform apply` can change dcp's image. dfo-dcp's CI only pushes
-# to Artifact Registry and opens a pin PR; dfo-infra's applier runs the
-# apply. This SA needs nothing beyond the AR pushes (image, buildcache): no
-# run.developer, no actAs.
+# dcp's Cloud Run service is created inside the pinned upstream module, which
+# leaves nowhere to put `lifecycle.ignore_changes`, so only a `terraform apply`
+# can change its image. dfo-dcp's CI pushes the image and opens a pin pull
+# request, and the applier runs the apply, so this account needs no
+# run.developer and no actAs.
 module "dcp_deployer" {
   source = "../../modules/github-deployer"
 
@@ -577,9 +495,8 @@ module "dcp_deployer" {
   depends_on = [google_project_service.apis]
 }
 
-# The foundation creates dfo-apis's deployer identity and grants its Artifact
-# Registry access. The apis stack grants Cloud Run access on its service and
-# migration Jobs, plus actAs on their runtime service accounts.
+# The apis stack grants Cloud Run access on its service and Jobs, and actAs on
+# their runtime accounts.
 module "apis_deployer" {
   source = "../../modules/github-deployer"
 
@@ -603,11 +520,9 @@ module "apis_deployer" {
   depends_on = [google_project_service.apis]
 }
 
-# Image-only Cloud Run updates from dfo-website. Dev's `dev`
-# environment auto-deploys on every push to its branch with no review
-# requirement. Bounded to its own Cloud Run service and migrate job (granted
-# in the website stack) and its own Artifact Registry repo, keeping that
-# push from reaching anything else.
+# Dev's `dev` environment deploys on every push with no review. This account
+# reaches only the website's service and migrate Job (granted in the website
+# stack) and its Artifact Registry repository.
 module "website_deployer" {
   source = "../../modules/github-deployer"
 
@@ -641,11 +556,9 @@ moved {
   to   = module.website_deployer
 }
 
-# The site QA repository's Firebase deploy: its Hosting site and the rules
-# and indexes of the site-qa Firestore database, on every push to main. The
-# tracker exists only in dev, so the account exists only in an environment
-# whose github_repositories lists site_qa, which stays private under its
-# original owner. Its WIF binding is pinned to refs/heads/main.
+# The site QA repository's Firebase deploy, on every push to main. The tracker
+# exists only in dev, so the account exists only where `github_repositories`
+# lists `site_qa`.
 module "site_qa_deployer" {
   count  = contains(keys(var.github_repositories), "site_qa") ? 1 : 0
   source = "../../modules/github-deployer"
@@ -669,13 +582,11 @@ module "site_qa_deployer" {
   depends_on = [google_project_service.apis]
 }
 
-# Grants for the people who run Dagster ingestion into this environment's
-# Data Commons. Dagster starts the dcp ingestion workflow as the workflow's
-# own service account, stages import bundles in the artifacts bucket, and
-# reads the Spanner database to check what landed. All four resources
-# belong to the dcp stack, which applies after this one, so their names
-# arrive as variables and the secret's ingestion_operators object stays empty
-# until dcp exists. Each resource is keyed by the operator's label.
+# Grants for the people who run Dagster ingestion. Dagster starts the dcp
+# workflow as the workflow's service account, stages import bundles in the
+# artifacts bucket, and reads Spanner to check what landed. The dcp stack
+# applies after this one, so its names arrive as variables, and the secret's
+# `ingestion_operators` object stays empty until dcp exists.
 locals {
   ingestion_operators = toset(nonsensitive(keys(local.principals.ingestion_operators)))
 }
@@ -710,9 +621,8 @@ resource "google_storage_bucket_iam_member" "ingestion_artifacts_writer" {
   }
 }
 
-# Cloud Workflows has no per-workflow IAM resource in the provider, so the
-# invoker grant is project-wide. The ingestion workflow is the only workflow
-# in the project.
+# The provider has no IAM resource for one workflow, so the grant is
+# project-wide. The ingestion workflow is the only one in the project.
 resource "google_project_iam_member" "ingestion_workflow_invoker" {
   for_each = local.ingestion_operators
 
@@ -721,14 +631,8 @@ resource "google_project_iam_member" "ingestion_workflow_invoker" {
   member  = local.principals.ingestion_operators[each.key]
 }
 
-# Read access to follow a run: the workflow and its executions, the bucket
-# list the console needs, the logs the workflow and its jobs write, the
-# Cloud Run job executions, the Cloud Batch preprocessing jobs, the Dataflow
-# jobs the workflow launches, the project's metrics, and the Spanner
-# instance and database in the console.
-# serviceUsageConsumer lets an operator's gcloud and client libraries bill
-# their API calls to this project. The writes stay as above, on the
-# artifacts bucket's objects and on starting the workflow.
+# Read access to follow a run. serviceUsageConsumer lets an operator's gcloud
+# and client libraries bill their API calls to this project.
 locals {
   ingestion_operator_viewer_roles = [
     "roles/workflows.viewer",

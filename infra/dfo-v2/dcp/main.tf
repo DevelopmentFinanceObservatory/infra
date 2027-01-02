@@ -33,8 +33,8 @@ resource "google_project_service" "backend" {
   disable_on_destroy = false
 }
 
-# Use the two upstream v1.1.7 modules directly. The ingestion workflow,
-# keys stored as plaintext in state and Maps are unnecessary for replay.
+# Two upstream modules, used directly: replay needs no ingestion workflow or
+# Maps, and the full stack stores keys as plaintext in state.
 module "spanner" {
   count  = var.application_stores_only ? 0 : 1
   source = "git::https://github.com/datacommonsorg/datacommons.git//infra/dcp/modules/spanner?ref=d78e300413ffe76e1fc161cbc19a68b954ba0128"

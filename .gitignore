@@ -1,15 +1,16 @@
-# Secrets — never commit (terraform.tfvars holds the DC API key)
+# terraform.tfvars has the Data Commons API key.
 **/terraform.tfvars
 
-# Terraform working files (remote state lives in GCS)
+# Remote state lives in GCS.
 **/.terraform/
 *.tfstate
 *.tfstate.*
 crash.log
+# A saved plan holds every value in plain text.
+tfplan*
 
-# Keep .terraform.lock.hcl committed to pin provider versions.
+# Commit .terraform.lock.hcl, which pins provider versions.
 
-# Python
 __pycache__/
 *.py[cod]
 .venv/
@@ -17,7 +18,6 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 
-# OS / editor cruft
 .DS_Store
 /.idea
 /.claude

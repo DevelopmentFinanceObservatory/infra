@@ -1,59 +1,37 @@
 # shellcheck shell=bash
-# The one table of facts about the DevelopmentFinanceObservatory repos and
-# their GitHub Environments, shared by every script that writes or audits
-# GitHub settings, so they cannot disagree:
-#   scripts/setup-github-repos.sh         creates each environment with its
-#                                         branch policy and reviewers
-#   scripts/handoff.sh                    writes Terraform outputs into them
-#   scripts/setup-github-apps.sh          writes App credentials into them
-#   scripts/check-deploy-branch-policy.sh audits the deploy environments
+# The one table of the DevelopmentFinanceObservatory repos and their GitHub
+# Environments, sourced by every script that writes or audits GitHub settings,
+# so they cannot disagree. It targets bash 3.2 (macOS's), which has no
+# associative arrays.
 #
-# dfo-dev and dfo-prod deploy from the same repos: dfo-dev from each repo's
-# `dev` branch through GitHub Environment `dev`, dfo-prod from `main`
-# through `production`. Branches are pinned here rather than read from
-# GitHub's default_branch, or a repo-settings change could move which
-# branch mints the WIF-trusted deployer identity with nothing here
-# reporting it.
-#
-# The branches mirror the deploy_branch fields of var.github_repositories in
-# each environment's foundation stack (infra/<env>/foundation/env.auto.tfvars),
-# which compose the ref half of each deployer's WIF binding. That binding
-# enforces the boundary; the deployment branch policy is a second line in
-# front of it, and the two disagreeing fails the next deploy at the auth
-# step.
-#
-# Sourced by other scripts. It targets bash 3.2 (macOS's shipped bash), hence
-# case statements and string tables instead of associative arrays.
+# Branches are pinned here. If they were read from GitHub's default_branch, a
+# repo-settings change could move which branch mints the WIF-trusted deployer
+# identity with nothing here reporting it. They mirror the deploy_branch fields
+# of var.github_repositories in infra/<env>/foundation/env.auto.tfvars, which
+# form the ref half of each deployer's WIF binding. That binding enforces the
+# boundary. When the two disagree, the next deploy fails at the auth step.
 
 GITHUB_OWNER=DevelopmentFinanceObservatory
 
-# Every GitHub Environment the repos hold, one per line:
+# Every GitHub Environment, one per line:
 #   <repo> <environment> <branch> <reviewers>
 # <branch> is the one branch the environment admits, or `-` for no branch
-# policy. <reviewers> is the org team whose approval a job in the
-# environment waits for, or `-` for none.
+# policy. <reviewers> is the org team whose approval each job waits for, or `-`
+# for none.
 #
-# infra's four environments are the contract its workflows code to. infra
-# holds no repo-level WIF values, so a job that declares no environment
+# infra has no repo-level WIF values, so a job that declares no environment
 # cannot authenticate:
-#   dev-plan    dev WIF_PROVIDER and WIF_PLAN_SA. No branch policy, since
-#               plan.yml runs on pull_request, whose refs/pull/<n>/merge ref
-#               any branch policy refuses.
-#   dev         dev WIF_PROVIDER and WIF_APPLY_SA, for apply.yml on dev.
-#   plan        prod WIF_PROVIDER, WIF_PLAN_SA and CLOUDFLARE_API_TOKEN, for
-#               plan-prod.yml's plan job. The token is read-only, with no
-#               Logs permission.
-#   production  prod WIF_PROVIDER, WIF_APPLY_SA and CLOUDFLARE_API_TOKEN,
-#               for apply.yml on main. The token needs Logs Write on the
-#               zone for the edge-logs stack.
-# Each service repo deploys through `dev` and `production`. dcp's `dev`
-# also holds the dfo-pin App key and its `production` the dfo-release key.
-# docs' `corpus-staging` and `corpus-production` hold the corpus bucket and
-# publisher identity the publish workflow reads. Staging takes them from
-# dfo-dev's website stack and admits dev, and production takes them from
-# dfo-prod's and admits main.
-# corpus-production also holds the staging bucket name, from dfo-dev's website
-# stack, for the promote job.
+#   dev-plan    the dev planner. No branch policy, since plan.yml runs on
+#               pull_request, whose refs/pull/<n>/merge ref any branch
+#               policy refuses.
+#   dev         the dev applier.
+#   plan        the prod planner, and a CLOUDFLARE_API_TOKEN that is
+#               read-only, with no Logs permission.
+#   production  the prod applier, and a CLOUDFLARE_API_TOKEN that needs Logs
+#               Write on the zone for the edge-logs stack.
+# dcp's `dev` also has the dfo-pin App key and its `production` the dfo-release
+# key. docs' environments have the corpus bucket and publisher identity, and
+# corpus-production also has dfo-dev's bucket name, for the promote job.
 REPO_ENVIRONMENTS="
 infra    dev-plan    -     -
 infra    dev         dev   -
@@ -71,13 +49,10 @@ docs     corpus-staging     dev   -
 docs     corpus-production  main  release
 "
 
-# org_repos prints the ten repos' short names, space-separated.
 org_repos() {
     printf '%s' "infra dcp apis ai website pipelines docs ontology spec-kit skills"
 }
 
-# org_repo <name> prints <owner>/<name> for a short name from org_repos.
-# Returns 1, printing nothing, for any other name.
 org_repo() {
     case " $(org_repos) " in
     *" ${1:-} "*) [ -n "${1:-}" ] && printf '%s/%s' "$GITHUB_OWNER" "$1" ;;
@@ -85,8 +60,7 @@ org_repo() {
     esac
 }
 
-# default_branch <name> prints the repo's default branch: `main` for infra,
-# whose prod plans and applies run from main, and `dev` everywhere else, so workflow_run and
+# infra's prod plans and applies run from main. Elsewhere, workflow_run and
 # scheduled workflows run the code dfo-dev runs.
 default_branch() {
     org_repo "${1:-}" >/dev/null || return 1
@@ -96,17 +70,11 @@ default_branch() {
     esac
 }
 
-# repo_environments <name> prints the repo's rows of REPO_ENVIRONMENTS as
-# `<environment> <branch> <reviewers>` lines. A repo with no environment
-# prints nothing. An unknown repo returns 1.
 repo_environments() {
     org_repo "${1:-}" >/dev/null || return 1
     printf '%s\n' "$REPO_ENVIRONMENTS" | awk -v r="$1" '$1 == r { print $2, $3, $4 }'
 }
 
-# environment_branch <name> <environment> prints the branch the environment
-# admits, or `-`. Returns 1, printing nothing, for an environment the table
-# does not list.
 environment_branch() {
     local branch
     branch="$(repo_environments "${1:-}" | awk -v e="${2:-}" '$1 == e { print $2 }')" || return 1
@@ -114,8 +82,6 @@ environment_branch() {
     printf '%s' "$branch"
 }
 
-# deploy_environment <env> prints the GitHub Environment a Terraform
-# environment's deploy and apply jobs run in. Returns 1 for an unknown one.
 deploy_environment() {
     case "${1:-}" in
     dfo-dev) printf 'dev' ;;
@@ -124,8 +90,6 @@ deploy_environment() {
     esac
 }
 
-# plan_environment <env> prints the infra environment a Terraform
-# environment's planner runs in. Returns 1 for an unknown one.
 plan_environment() {
     case "${1:-}" in
     dfo-dev) printf 'dev-plan' ;;
@@ -134,8 +98,6 @@ plan_environment() {
     esac
 }
 
-# The stacks that deploy to a service repo in <env>, space-separated on
-# stdout. Returns 1, printing nothing, for an unknown environment.
 deploy_stacks() {
     case "${1:-}" in
     dfo-dev | dfo-prod) printf '%s' "ai apis dcp website" ;;
@@ -143,9 +105,7 @@ deploy_stacks() {
     esac
 }
 
-# Terraform root for <stack> in <env>, relative to the repository root. A
-# <stack> of the form <env>/<stack> names another environment's root, which
-# wins over <env>.
+# A <stack> of the form <env>/<stack> names another environment's root.
 deploy_tf_dir() {
     case "$2" in
     */*) printf '%s' "infra/$2" ;;
@@ -153,13 +113,8 @@ deploy_tf_dir() {
     esac
 }
 
-# load_deploy_target <env> <stack> sets, in the caller's shell:
-#   DEPLOY_REPO           <owner>/<name> of the service repo
-#   DEPLOY_GH_ENV         GitHub Environment the deploy job runs in
-#   DEPLOY_BRANCH         the one branch allowed to deploy to it
-# Returns 1 with a message on stderr for an unknown environment, or a stack
-# that does not deploy to a service repo in that environment, and leaves the
-# variables empty.
+# load_deploy_target <env> <stack> sets DEPLOY_REPO, DEPLOY_GH_ENV and
+# DEPLOY_BRANCH in the caller's shell. When it returns 1 they are empty.
 # shellcheck disable=SC2034 # the DEPLOY_* outputs are read by the sourcing script
 load_deploy_target() {
     local env="${1:-}" stack="${2:-}" stacks gh_env branch
@@ -186,15 +141,10 @@ load_deploy_target() {
     DEPLOY_BRANCH="$branch"
 }
 
-# handoff_targets <env> <stack> prints, one per line, where scripts/handoff.sh
-# writes <stack>'s values in <env>:
+# handoff_targets <env> <stack> prints where scripts/handoff.sh writes the
+# stack's values, one per line:
 #   <owner>/<repo> <environment> <branch> <values>
-# <values> is the deploy_values key for that environment. A service stack
-# has one line, its deploy environment. infra has two: the planner's
-# environment with infra-plan and the applier's with infra-apply. docs-corpus
-# has one, its corpus-staging (dfo-dev) or corpus-production (dfo-prod)
-# environment. Returns 1 with a message on stderr, printing nothing, as
-# load_deploy_target does.
+# <values> is the deploy_values key for that environment.
 handoff_targets() {
     local env="${1:-}" stack="${2:-}" plan_env apply_env corpus_env
     if [ "$stack" = docs-corpus ]; then
@@ -224,36 +174,25 @@ handoff_targets() {
     printf '%s %s %s %s\n' "$DEPLOY_REPO" "$DEPLOY_GH_ENV" "$DEPLOY_BRANCH" "$stack"
 }
 
-# deploy_values <values> <env> prints, one per line, every GitHub variable
-# and secret one environment's workflows read in Terraform environment <env>
-# (dfo-dev or dfo-prod), as
+# deploy_values <values> <env> prints every GitHub variable and secret one
+# environment's workflows read, one per line:
 #   <var|secret> <NAME> <root> <output>
-# where <root> is the stack whose Terraform root holds <output> in <env>, or
-# <env>/<stack> for a root in a named environment.
-# <values> is a service stack, infra-plan or infra-apply for infra's planner
-# and applier environments, or docs-corpus for docs' corpus-staging and
-# corpus-production environments.
-# Returns 1, printing nothing, for an unknown <values> or <env>.
+# <root> is the stack whose Terraform root has <output> in <env>, or
+# <env>/<stack> for a root in a named environment. <values> is a service stack,
+# infra-plan, infra-apply or docs-corpus.
 #
-# Names and outputs are the same in both environments, except for rows under
-# a `[ "$2" = dfo-prod ]` guard: values whose resource exists in dfo-prod
-# alone. Terraform stores no null output, so an output whose resource is off
-# is missing from that environment's state exactly as an unapplied output is
-# missing anywhere, and handoff.sh cannot tell the two apart. Naming the
-# environment here keeps every listed output required, so a dfo-prod handoff
-# run before the apply that creates the output still fails. Each guard
-# mirrors a flag in the stack's tfvars, on in dfo-prod and off in dfo-dev:
-#   JOB_LANGFUSE_EXPORT  langfuse_export_enabled (ai)
-#   EXPORT_JOB_WEBSITE   event_export_enabled (website)
-# DOCS_CORPUS_STAGING_BUCKET is the one dfo-prod row with no flag. The promote
-# job in corpus-production copies a version out of dfo-dev's bucket, so the
-# row reads dfo-dev's website root by name.
+# Terraform stores no null output, so an output whose resource is off looks the
+# same as one that is not applied. The `[ "$2" = dfo-prod ]` guards keep every
+# listed output required, so a dfo-prod handoff before the apply that creates
+# the output still fails. JOB_LANGFUSE_EXPORT (langfuse_export_enabled) and
+# EXPORT_JOB_WEBSITE (event_export_enabled) have a resource in dfo-prod alone,
+# by a flag in the stack's tfvars. DOCS_CORPUS_STAGING_BUCKET is dfo-dev's
+# bucket, which the promote job copies a version out of.
 #
-# REGION and PROJECT_ID come from foundation, which owns the Artifact
-# Registry repos the image path names, so the image path and AR_REPO cannot
-# disagree. DFO_SITE_ORIGIN, the website origin whose proxy the dcp
-# prototype calls, is baked into the dcp image at build time, so the dcp
-# handoff needs the website stack applied first.
+# REGION and PROJECT_ID come from foundation, which owns the Artifact Registry
+# repos the image path names, so the image path and AR_REPO cannot disagree.
+# DFO_SITE_ORIGIN is baked into the dcp image at build time, so the dcp handoff
+# needs the website stack applied first.
 deploy_values() {
     local common
     case "${2:-}" in
@@ -288,7 +227,8 @@ secret WIF_SA foundation ${1:-}_deployer_service_account"
         printf '%s\n' "$common" \
             "var AR_REPO foundation artifact_registry_datacommons_repository_id" \
             "var SERVICE_AI ai service_name" \
-            "var JOB_DATASETS_REFERENCE_GATE apis datasets_reference_gate_job_name"
+            "var JOB_DATASETS_REFERENCE_GATE apis datasets_reference_gate_job_name" \
+            "var JOBS_HARNESS_MAINTENANCE ai harness_maintenance_job_list"
         if [ "$2" = dfo-prod ]; then
             printf '%s\n' "var JOB_LANGFUSE_EXPORT ai langfuse_export_job_name"
         fi
@@ -318,7 +258,8 @@ secret WIF_SA foundation ${1:-}_deployer_service_account"
             "var SERVICE_WEBSITE website service_name" \
             "var MIGRATE_JOB_WEBSITE website migrate_job_name" \
             "var SHARE_MIGRATE_JOB_WEBSITE website share_migrate_job_name" \
-            "var LIBRARY_SHARE_CHECK_JOB_WEBSITE website library_share_check_job_name"
+            "var LIBRARY_SHARE_CHECK_JOB_WEBSITE website library_share_check_job_name" \
+            "var CONVERSATION_ERASE_JOB_WEBSITE website conversation_erase_job_name"
         if [ "$2" = dfo-prod ]; then
             printf '%s\n' "var EXPORT_JOB_WEBSITE website export_job_name"
         fi

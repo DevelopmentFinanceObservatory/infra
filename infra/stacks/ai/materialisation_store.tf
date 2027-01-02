@@ -1,6 +1,5 @@
-# Analysis frames the AI runtime creates and reads. A derived frame's object
-# holds the only copy of its op-spec, which recomputing the frame on newer
-# data replays, so the bucket has no age rule.
+# No age rule: the admin command `backfill-cited-frames` in dfo-apis reads these
+# objects to restore a cited frame that the pinned bucket lost.
 resource "google_storage_bucket" "materialisation_store" {
   name     = "${var.project_id}-ai-materialisation-store"
   location = var.region

@@ -1,0 +1,1 @@
+../../stacks/apis/component_rollout.tf

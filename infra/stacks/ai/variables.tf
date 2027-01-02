@@ -13,10 +13,9 @@ variable "namespace" {
   type        = string
 }
 
-# Each Gemini caller reads its own key through its own secret. Prod's keys sit
-# in one AI Studio project, gen-lang-client-0530528735, and dev's in
-# dev-fin-observatory, so Monitoring's request counts by credential split
-# spend by caller. The billing export splits it only by project.
+# Each Gemini caller has its own key and secret, so that Monitoring's request
+# counts by credential split spend by caller. The billing export splits it only
+# by project.
 variable "gemini_api_key_secret_id" {
   description = "Secret Manager id of the Gemini API key the ai service mounts as GOOGLE_API_KEY, which serves the harness and its direct genai calls, such as dfo-prod-ai-gemini-api-key. The secret is created outside Terraform and must hold a version before apply."
   type        = string
@@ -33,11 +32,9 @@ variable "cloudsql_login_role_id" {
   type        = string
 }
 
-# The values below reach this stack as plain values in each environment's
-# env.auto.tfvars rather than through `terraform_remote_state`. A plain
-# value copied from the owning stack's output keeps this stack's plan from
-# ever depending on that stack having applied, the same rationale the `apis`
-# stack records for its own copies.
+# Copied from the owning stacks' outputs into env.auto.tfvars, not read through
+# `terraform_remote_state`, so that this stack's plan never depends on those
+# stacks having applied.
 
 variable "dfo_apis_url" {
   description = "Base URL of the apis stack's Cloud Run service, which serves both the Search and Datasets APIs behind /api/search and /api/datasets. Copied from the `apis` stack's `service_url` output. A bare host with no path suffix — data-mcp holds the two path prefixes and appends them itself."
@@ -113,5 +110,44 @@ variable "studio_tool_transport" {
   validation {
     condition     = var.studio_tool_transport == null ? true : contains(["in_process", "loopback"], var.studio_tool_transport)
     error_message = "studio_tool_transport must be null, \"in_process\" or \"loopback\"."
+  }
+}
+
+variable "harness_v2" {
+  description = "Which dfo-apis v2 operations the harness uses. graph_enabled reads graph nodes and names through /internal/graph, presentation_enabled reads the Presentation catalogue from /internal/presentation, and components_enabled stores charts as v2 components. Each needs the matching DFO_V2_MOUNT_* setting on the API first, and the live-refresh principal or, under account authority, the ai runtime account in the API's refresh grant."
+  type = object({
+    graph_enabled        = optional(bool, false)
+    presentation_enabled = optional(bool, false)
+    components_enabled   = optional(bool, false)
+  })
+  default  = {}
+  nullable = false
+}
+
+variable "jev_key_enabled" {
+  description = "Mounts TypeSafe's API key (the <namespace>-ai-typesafe-api-key secret, created by hand) as DFO_JEV_API_KEY. With it the harness outlines the card a Studio question is likely to draw, titles Studio sessions and ranks the public MCP's Next: lines. False does not read the secret, and the harness does none of the three."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "jev_secret" {
+  description = "The project and id of a secret in another project to mount as DFO_JEV_API_KEY, in place of <namespace>-ai-typesafe-api-key. The apply grants the runtime service account secretAccessor on it, so whoever applies must be able to set IAM on that secret. Null mounts this project's own."
+  type = object({
+    project   = string
+    secret_id = string
+  })
+  default = null
+}
+
+variable "langfuse_tracing_enabled" {
+  description = "Mounts the Langfuse key pair (the <namespace>-langfuse-public-key and -secret-key secrets, created by hand) and the Langfuse settings on the service, so the harness exports traces. False reads neither secret and the harness exports nothing. The export Job (langfuse_export.tf) reads the same secrets, so it needs this on."
+  type        = bool
+  default     = true
+  nullable    = false
+
+  validation {
+    condition     = var.langfuse_tracing_enabled || !var.langfuse_export_enabled
+    error_message = "langfuse_export_enabled needs langfuse_tracing_enabled, since the export Job reads the same Langfuse keys."
   }
 }

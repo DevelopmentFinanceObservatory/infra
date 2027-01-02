@@ -1,35 +1,25 @@
 #!/usr/bin/env bash
 # Estimates reads of the dataset paths at the Cloudflare edge, per UTC day, path
-# kind and cache status, with the bytes served. It queries Cloudflare's GraphQL
-# Analytics API and changes nothing. Requests that Cloudflare answers from its
-# cache never reach the website, so its request log undercounts them; this
-# estimate includes them.
-# httpRequestsAdaptiveGroups is an adaptive dataset, so Cloudflare samples it at
-# a rate the caller cannot set
-# (https://developers.cloudflare.com/analytics/graphql-api/sampling/) and the
-# counts and bytes are estimates scaled up from the sample. Use them for cache
-# hit share and bytes served from the edge. Keep them apart from dataset uses
-# (dfo-apis delivery lines) and never add the two. The sampled column is the
-# avg { sampleInterval } of each group
-# (https://developers.cloudflare.com/analytics/graphql-api/migration-guides/zone-analytics-colos/):
-# 1 means unsampled, 10 means one request in ten was sampled. Where rows fold
-# together it is the request-weighted mean, to two decimals.
+# kind and cache status, with the bytes served. It includes requests Cloudflare
+# answers from its cache, which never reach the website's request log. It
+# changes nothing.
 #
-# Usage: edge-usage.sh <start_date> <end_date>
-#   edge-usage.sh 2026-11-01 2026-11-18
-# Dates are UTC days, YYYY-MM-DD, both inclusive. Adaptive datasets keep at
-# least 31 days, so a start date older than that returns nothing.
-# Output is tab-separated with a header row: day, prefix (/api/datasets or /api/v1/datasets),
-# kind (file, derived_file for a derived frame's file, manifest, heads for the
-# heads lookup, or selector for the /file route and any other path),
-# cache status, [referer host,] requests, bytes (edgeResponseBytes) and sampled.
-# EDGE_USAGE_BY_REFERER=1 adds the clientRefererHost dimension and column. The
-# field is not documented on the pages the README cites, so check it against
-# the schema (introspection) before relying on it; Cloudflare rejects an
-# unknown field with an error, which this script prints.
-# CLOUDFLARE_ANALYTICS_API_TOKEN overrides the keychain service
-# dfo-cloudflare-edge-analytics (Account Analytics Read, or Analytics Read on
-# the zone). EDGE_ZONE_ID overrides the developmentfinance.org zone.
+# Cloudflare samples httpRequestsAdaptiveGroups at a rate the caller cannot set,
+# so the counts and bytes are estimates. Use them for cache hit share and bytes
+# served from the edge, and never add them to dataset uses (dfo-apis delivery
+# lines). The sampled column is the request-weighted mean sample interval: 1
+# means unsampled, 10 means one request in ten was sampled.
+#
+# Example: edge-usage.sh 2026-11-01 2026-11-18
+# Dates are UTC days, both inclusive. Adaptive datasets keep at least 31 days,
+# so a start date older than that returns nothing. In the kind column,
+# derived_file is a derived frame's file, and selector is the /file route and
+# any other path. EDGE_USAGE_BY_REFERER=1 adds the clientRefererHost column. The
+# field is not documented on the pages the README cites, so check it against the
+# schema (introspection) before relying on it. CLOUDFLARE_ANALYTICS_API_TOKEN
+# overrides the keychain service dfo-cloudflare-edge-analytics (Account
+# Analytics Read, or Analytics Read on the zone). EDGE_ZONE_ID overrides the
+# developmentfinance.org zone.
 # Exit: 0 on success, 1 on an API error or an answer cut at the row limit,
 # 2 on a usage error.
 set -euo pipefail
@@ -88,7 +78,6 @@ rows="$(jq '.data.viewer.zones[0].httpRequestsAdaptiveGroups // empty' <<<"$resp
     exit 1
 }
 
-# The table's header row, then one row per group.
 if [ "${EDGE_USAGE_BY_REFERER:-}" = 1 ]; then
     printf 'day\tprefix\tkind\tcache_status\treferer_host\trequests\tbytes\tsampled\n'
 else

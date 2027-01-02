@@ -86,13 +86,35 @@ variable "search_jev_traffic_pct" {
 
 # Comma-separated browser-origin allowlist for CORS, applied platform-wide
 # across every surface this service mounts. Empty means no CORS headers
-# are added at all — a wildcard is never used. This stays empty until the
-# in-container Search API is retired and the Data Commons service's
-# browser-side prototypes start calling this service cross-origin.
+# are added at all, and a wildcard is never used. It is also the first-party
+# list each /v2 route that takes a browser write checks a request's Origin
+# against, refusing any other 403. The website's gateway forwards the
+# browser's Origin, so a plan that mounts /v2 search or datasets for the
+# website lists the website's origin: dfo-prod/apis/v2-on.tfvars and
+# dfo-v2/apis/consumers.tfvars do, and scripts/apis-settings-parity.test.sh
+# checks it. The default renders keep it empty.
 variable "dfo_cors_origins" {
   description = "Comma-separated allowlist of browser origins permitted to call the API cross-origin, applied platform-wide across every mounted surface. Empty disables CORS headers entirely; never set to a wildcard."
   type        = string
   default     = ""
+}
+
+# What /v2 may spend on search models in one UTC day, for all callers together.
+# dfo-apis keeps 40% of it for callers who are not signed in, of which a sixth
+# may go in one clock hour (SpendSettings in its v2/limits/prices.py). One
+# caller may use a tenth of its share, and an MCP service's address half. An
+# address has half of the hour, its MCP calls included. Once
+# a share or a caller's part is spent, new questions of its callers answer 429
+# until the window ends. Version 1 search has no ceiling. The default is dfo-apis's own.
+variable "model_spend_ceiling_usd" {
+  description = "Most US dollars /v2 may spend on search models in one UTC day."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.model_spend_ceiling_usd >= 0
+    error_message = "model_spend_ceiling_usd must be 0 or more. At 0, /v2 answers no new question."
+  }
 }
 
 # Two variables for one value. The graph and SDMX endpoints are separate
@@ -399,6 +421,71 @@ variable "warm_before_ready" {
   }
 }
 
+variable "apis_cpu" {
+  description = "vCPU limit of each API instance. Cloud Run allows at most 4 GiB of memory on one vCPU and 8 GiB on two. The inline build slots follow it: one per vCPU, with one kept for signed-in callers from two vCPUs up."
+  type        = string
+  default     = "1"
+
+  validation {
+    condition     = contains(["1", "2", "4"], var.apis_cpu)
+    error_message = "Set apis_cpu to \"1\", \"2\" or \"4\"."
+  }
+}
+
+variable "apis_memory" {
+  description = "Memory limit of each API instance, in Mi or Gi. The coverage-backed Search and Datasets surfaces can hold the old and new index at once during a recheck, so the limit covers that peak. A graph release swap holds the old and new release in memory at once as well."
+  type        = string
+  default     = "4Gi"
+
+  validation {
+    condition     = can(regex("^[0-9]+(Mi|Gi)$", var.apis_memory))
+    error_message = "Give apis_memory in Mi or Gi, for example \"4Gi\"."
+  }
+
+  validation {
+    condition = try(
+      tonumber(regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[0]) * (regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[1] == "Gi" ? 1024 : 1) <= lookup({ "1" = 4096, "2" = 8192, "4" = 16384 }, var.apis_cpu, 0),
+      false
+    )
+    error_message = "Cloud Run allows at most 4 GiB of memory on one vCPU, 8 GiB on two and 16 GiB on four. Raise apis_cpu for more."
+  }
+}
+
+variable "apis_min_instances" {
+  description = "API instances kept running without traffic. Each is billed all month."
+  type        = number
+  default     = 1
+}
+
+variable "apis_max_instances" {
+  description = "Most API instances over the revisions that receive traffic. Each can hold 12 database connections, so raise it only with the max_connections budget in infra/stacks/platform/main.tf."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.apis_max_instances >= max(var.apis_min_instances, 1)
+    error_message = "apis_max_instances must be at least 1 and at least apis_min_instances."
+  }
+}
+
+variable "apis_cpu_always_allocated" {
+  description = "Keep the API's CPU allocated between requests. warm_before_ready keeps it allocated as well."
+  type        = bool
+  default     = false
+}
+
+variable "apis_max_request_concurrency" {
+  description = "Most requests one API instance serves at once. Null leaves the service's live value in place, since the provider keeps a value it is not given. Production's API runs at 160, a value no file in this repository sets."
+  type        = number
+  default     = null
+}
+
+variable "apis_liveness_probe" {
+  description = "Restart an API instance whose GET /livez fails three checks in a row, 10 seconds apart. Turn on only for an image that serves /livez."
+  type        = bool
+  default     = false
+}
+
 variable "graph_bound_reads" {
   description = "Default foreground Search graph reads to 2.5 seconds after admission when the caller provides no explicit deadline. The request deadline always applies."
   type        = bool
@@ -421,47 +508,13 @@ variable "search_stream_accepted" {
   default     = false
 }
 
-variable "v2_answer_memo" {
-  description = "Enable shared Search readings and answers for the isolated v2 measurement."
-  type        = bool
-  default     = false
-
-  validation {
-    condition = !var.v2_answer_memo || (
-      var.project_id == "v2-fin-observatory" && !var.allow_unauthenticated &&
-      var.search_measurement && (var.graph_release_enabled || var.use_dev_mixer) && var.graph_release_coverage && var.graph_release_origin
-    )
-    error_message = "The Step 1 memo requires a private v2 API with request metrics, published serving views and either an active release builder or the read-only dev mixer."
-  }
-}
-
 variable "apis_refresh_probe" {
   description = "Call the API's GET /internal/refresh on every instance each minute, so graph release and origin catalogue swaps run with CPU allocated. Set it only once the serving image has the route: five failures in a row restart the instance. Unset it before rolling back to an image without the route."
   type        = bool
   default     = false
-}
-
-variable "apis_cpu" {
-  description = "vCPU limit of each API instance. Cloud Run allows at most 4 GiB of memory on one vCPU and 8 GiB on two."
-  type        = string
-  default     = "1"
-}
-
-variable "apis_memory" {
-  description = "Memory limit of each API instance, in Mi or Gi. The coverage-backed Search and Datasets surfaces can hold the old and new index at once during a recheck, so the limit covers that peak."
-  type        = string
-  default     = "4Gi"
 
   validation {
-    condition     = can(regex("^[0-9]+(Mi|Gi)$", var.apis_memory))
-    error_message = "Give apis_memory in Mi or Gi, for example \"4Gi\"."
-  }
-
-  validation {
-    condition = var.apis_cpu != "1" || try(
-      tonumber(regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[0]) * (regex("^([0-9]+)(Mi|Gi)$", var.apis_memory)[1] == "Gi" ? 1024 : 1) <= 4096,
-      false
-    )
-    error_message = "Cloud Run allows at most 4 GiB of memory on one vCPU. Set apis_cpu to \"2\" for more."
+    condition     = !(var.apis_refresh_probe && var.apis_liveness_probe)
+    error_message = "Set apis_refresh_probe or apis_liveness_probe, not both: Cloud Run takes one liveness probe per container."
   }
 }

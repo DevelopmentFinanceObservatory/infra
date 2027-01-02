@@ -1,6 +1,5 @@
-# Search Console's bulk data export writes into this dataset once a property
-# owner turns it on in Search Console (README "After the first apply"). The
-# export creates and fills its own tables and sets their partition
+# A property owner turns the export on in Search Console (README "After the
+# first apply"). The export creates its own tables and sets their partition
 # expiration, so the dataset sets none.
 resource "google_bigquery_dataset" "searchconsole" {
   dataset_id  = "searchconsole"

@@ -1,20 +1,13 @@
 #!/usr/bin/env bash
-# Load daily Search Console history from the Search Analytics API into
+# Loads daily Search Console history from the Search Analytics API into
 # web_history, for the days before the bulk data export starts.
 #
-# Usage: scripts/load-search-console-history.sh <site_url> <start_date> <end_date>
-#   scripts/load-search-console-history.sh sc-domain:developmentfinance.org 2026-10-05 2026-10-20
+# Example: scripts/load-search-console-history.sh sc-domain:developmentfinance.org 2026-10-05 2026-10-20
 #
-# <site_url> is the property as Search Console names it: sc-domain:<domain>
-# for a Domain property, or the URL prefix with its trailing slash.
-#
-# Writes web_history.search_console_pages_daily (per day and page) and
-# web_history.search_console_daily (per day, for the whole property), replacing
-# every day from start to end, both inclusive. Re-running a range gives the
-# same tables. It reads final web-search data and requests no query dimension.
-# Days are Pacific Time, as Search Console reports them.
-# Runs as the telemetry stack's web_history_service_account
-# (infra/dfo-prod/telemetry/README.md, "Web history before the exports").
+# <site_url> is the property as Search Console names it: sc-domain:<domain> for
+# a Domain property, or the URL prefix with its trailing slash. A run replaces
+# every day from start to end, both inclusive. Days are Pacific Time, as Search
+# Console reports them. It requests no query dimension.
 set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/web-history-lib.sh
@@ -31,7 +24,6 @@ wh_init https://www.googleapis.com/auth/webmasters.readonly
 
 url="https://searchconsole.googleapis.com/webmasters/v3/sites/$(jq -rn --arg s "$site" '$s | @uri')/searchAnalytics/query"
 
-# request <dimension>...: a query body over the range.
 request() {
     jq -n --arg s "$start" --arg e "$end" '{
         startDate: $s,
@@ -42,14 +34,13 @@ request() {
     }' --args "$@"
 }
 
-# The API reports an average position per row, with the top position as 1.
-# sum_position is on the bulk export's scale, with the top position as 0, and
-# weighted by impressions, so history and export rows sum alike and
-# sum_position / impressions + 1 is the average position.
+# The API reports an average position with the top position as 1. The bulk
+# export's sum_position has the top position as 0 and is weighted by
+# impressions, so history is put on that scale and sums with export rows.
 metrics='def metrics: {clicks, impressions, sum_position: ((.position - 1) * .impressions)};'
 
-# sum_by_url: drops the query string and fragment from each URL and sums the
-# rows that then share a date and URL. All three metrics are additive.
+# Dropping the query string and fragment leaves rows that share a date and URL,
+# so they are summed. All three metrics are additive.
 sum_by_url() {
     jq -sc 'map(.url |= sub("[?#].*$"; ""))
         | group_by([.date, .url])

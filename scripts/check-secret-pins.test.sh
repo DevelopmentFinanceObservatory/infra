@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Scenario tests for check-secret-pins.sh against stub `terraform` and
-# `gcloud`, so nothing reaches GCP. `terraform show -json` prints the fixture
-# plan in $STUB_PLAN, and `gcloud secrets versions describe` answers from
-# $STUB_STATES. checks.yml runs it on every pull request through
-# scripts/run-tests.sh. To run it by hand:
-#   scripts/check-secret-pins.test.sh
+# Tests for check-secret-pins.sh against stub `terraform` and `gcloud`.
 set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-secret-pins.sh"
@@ -19,8 +14,8 @@ cat >"$WORK/bin/terraform" <<'STUB'
 cat "$STUB_PLAN"
 STUB
 
-# gcloud: $STUB_STATES holds lines "project/secret/version STATE". A missing
-# line answers NOT_FOUND, and the STATE `DENIED` answers PERMISSION_DENIED.
+# gcloud: $STUB_STATES has lines "project/secret/version STATE". A missing line
+# answers NOT_FOUND.
 cat >"$WORK/bin/gcloud" <<'STUB'
 #!/usr/bin/env bash
 echo "gcloud $*" >>"$STUB_LOG"
@@ -41,9 +36,7 @@ export PATH="$WORK/bin:$PATH"
 
 failures=0
 
-# plan <secret-creates-json> <env-json...>: writes a plan with one service
-# in project p whose env holds the given entries, and creates the given
-# secrets.
+# plan <secret-creates-json> <env-json...>
 plan() {
     local creates="$1"
     shift
@@ -65,8 +58,8 @@ plan() {
     }' >"$STUB_PLAN"
 }
 
-# add_version <secret-id>: adds to the fixture plan a create of a version of
-# secret <secret-id> in project p, which is already in state.
+# add_version <secret-id>: the plan also creates a version of this secret, which
+# is already in state.
 add_version() {
     jq --arg s "projects/p/secrets/$1" '.resource_changes += [{
       address: "google_secret_manager_secret_version.v",
@@ -79,7 +72,6 @@ ref() { jq -n --arg n "$1" --arg s "$2" --arg v "$3" '{name: $n, value_source: [
 unknown() { jq -n --arg n "$1" --arg s "$2" '{name: $n, value_source: [{secret_key_ref: [{secret: $s}]}]}'; }
 plain() { jq -n --arg n "$1" '{name: $n, value: "x"}'; }
 
-# run [REQUIRED_ENV...]: runs the script on the fixture plan.
 run() {
     : >"$STUB_LOG"
     set +e
@@ -103,8 +95,6 @@ is() { [ "$1" = "$2" ] && echo true || echo false; }
 says() { [[ "$out" == *"$1"* ]] && echo true || echo false; }
 lacks() { [[ "$calls" != *"$1"* ]] && echo true || echo false; }
 
-# 1. Enabled pins pass, and `latest`, unknown versions and plain values are
-# not looked up.
 printf '%s\n' "p/tag/3 ENABLED" "p/admins/2 ENABLED" >"$STUB_STATES"
 plan '[]' "$(ref API_KEY_TAG_SECRETS tag 3)" "$(ref ADMIN_EMAILS admins 2)" \
     "$(ref STUDIO_TOKEN studio latest)" "$(unknown BETTER_AUTH_SECRET auth)" "$(plain TIER)"
@@ -115,7 +105,6 @@ check "the admin pin is reported" "$(says "p/admins version 2")"
 check "latest is not looked up" "$(lacks "--secret=studio")"
 check "an unknown version is not looked up" "$(lacks "--secret=auth")"
 
-# 2. A disabled pin fails with 3 and names the version.
 printf '%s\n' "p/tag/3 DISABLED" "p/admins/2 ENABLED" >"$STUB_STATES"
 plan '[]' "$(ref API_KEY_TAG_SECRETS tag 3)" "$(ref ADMIN_EMAILS admins 2)"
 run
@@ -123,35 +112,28 @@ check "a disabled pin exits 3" "$(is "$status" 3)"
 check "the disabled pin is named" "$(says "p/tag version 3")"
 check "the state is named" "$(says "DISABLED")"
 
-# 3. A destroyed pin fails.
 printf '%s\n' "p/tag/3 ENABLED" "p/admins/1 DESTROYED" >"$STUB_STATES"
 plan '[]' "$(ref API_KEY_TAG_SECRETS tag 3)" "$(ref ADMIN_EMAILS admins 1)"
 run
 check "a destroyed pin exits 3" "$(is "$status" 3)"
 
-# 4. A missing version of an existing secret fails.
 printf '%s\n' "p/tag/3 ENABLED" >"$STUB_STATES"
 plan '[]' "$(ref API_KEY_TAG_SECRETS tag 4)"
 run
 check "a missing version exits 3" "$(is "$status" 3)"
 check "the missing version is named" "$(says "does not exist")"
 
-# 5. Version 1 of a secret this plan creates passes, as on the first apply.
 : >"$STUB_STATES"
 plan '["tag","admins"]' "$(ref API_KEY_TAG_SECRETS tag 1)" "$(ref ADMIN_EMAILS admins 1)"
 run
 check "version 1 of a created secret exits 0" "$(is "$status" 0)"
 check "it says the plan creates it" "$(says "created by this plan")"
 
-# 6. Any other version of a created secret fails.
 plan '["tag"]' "$(ref API_KEY_TAG_SECRETS tag 2)"
 run
 check "version 2 of a created secret exits 3" "$(is "$status" 3)"
 
-# 6a. Version 1 passes when the plan creates that version of a secret already
-# in state, as after a first apply that created the secret and failed before
-# its version. Any other version of that secret, and version 1 of another
-# secret, still fail.
+# As after a first apply that created the secret and failed before its version.
 : >"$STUB_STATES"
 plan '[]' "$(ref ADMIN_EMAILS admins 1)"
 add_version admins
@@ -165,41 +147,35 @@ check "version 2, or another secret's version 1, exits 3" "$(is "$status" 3)"
 check "the other secret's version 1 is named" "$(says "p/tag version 1")"
 check "version 2 is named" "$(says "p/admins version 2")"
 
-# 7. A lookup that fails for another reason is an error, not a pass.
 printf '%s\n' "p/tag/3 DENIED" >"$STUB_STATES"
 plan '[]' "$(ref API_KEY_TAG_SECRETS tag 3)"
 run
 check "a denied lookup exits 1" "$(is "$status" 1)"
 
-# 8. A secret named in full is looked up in its own project.
 printf '%s\n' "other/shared/5 ENABLED" >"$STUB_STATES"
 plan '[]' "$(ref SHARED projects/other/secrets/shared 5)"
 run
 check "a full secret name exits 0" "$(is "$status" 0)"
 check "it is looked up in its project" "$(says "other/shared version 5")"
 
-# 9. A plan with no pinned mounts passes without a lookup.
 plan '[]' "$(plain TIER)"
 run
 check "no pins exits 0" "$(is "$status" 0)"
 check "no pins looks nothing up" "$(is "$calls" "")"
 
-# 10. Required names that are pinned pass, as the workflows call it.
 printf '%s\n' "p/tag/3 ENABLED" "p/admins/2 ENABLED" >"$STUB_STATES"
 plan '[]' "$(ref API_KEY_TAG_SECRETS tag 3)" "$(ref ADMIN_EMAILS admins 2)"
 run API_KEY_TAG_SECRETS ADMIN_EMAILS
 check "required pins found exits 0" "$(is "$status" 0)"
 check "the env name is reported" "$(says "ADMIN_EMAILS: p/admins version 2")"
 
-# 11. A required name mounted at latest fails closed and is named.
 plan '[]' "$(ref API_KEY_TAG_SECRETS tag 3)" "$(ref ADMIN_EMAILS admins latest)"
 run API_KEY_TAG_SECRETS ADMIN_EMAILS
 check "a required pin at latest exits 3" "$(is "$status" 3)"
 check "the missing pin is named" "$(says "No numeric secret pin for ADMIN_EMAILS")"
 check "the found pin is not called missing" "$([[ "$out" != *"pin for API_KEY_TAG_SECRETS"* ]] && echo true || echo false)"
 
-# 12. A plan whose shape the jq path does not match finds no pin, and fails
-# closed rather than passing.
+# The jq path does not match this shape, so the check must fail closed.
 jq -n '{resource_changes: [{
   address: "module.website_service.google_cloud_run_v2_service.this",
   type: "google_cloud_run_v2_service",
@@ -212,12 +188,10 @@ check "an unmatched plan shape exits 3" "$(is "$status" 3)"
 check "both missing pins are named" "$(says "pin for API_KEY_TAG_SECRETS")"
 check "an unmatched plan shape looks nothing up" "$(is "$calls" "")"
 
-# 13. A plan with no Cloud Run resource at all fails when names are required.
 jq -n '{resource_changes: []}' >"$STUB_PLAN"
 run ADMIN_EMAILS
 check "no service with a required name exits 3" "$(is "$status" 3)"
 
-# 14. A Job's pins, one template deeper, are found.
 printf '%s\n' "p/tag/3 ENABLED" >"$STUB_STATES"
 jq -n --argjson env "[$(ref API_KEY_TAG_SECRETS tag 3)]" '{resource_changes: [{
   address: "google_cloud_run_v2_job.j",

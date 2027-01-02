@@ -1,33 +1,22 @@
 #!/usr/bin/env bash
 # Fails when a saved Terraform plan mounts a secret version that is missing,
-# disabled or destroyed.
+# disabled or destroyed. Terraform checks only the format of a pinned version,
+# so such a pin passes plan, then stops the apply's revision from starting, and
+# every later image deploy fails with it.
 #
-# A Cloud Run service or Job that pins a secret env var to a version number
-# (API_KEY_TAG_SECRETS and ADMIN_EMAILS in the website stack, set in
-# env.auto.tfvars) passes plan whatever state that version is in, since the
-# pin is checked only for format. A missing or disabled version then stops the
-# apply's revision from starting, and every later image deploy fails with it.
-# This reads each pinned version's metadata with
-# `gcloud secrets versions describe`, which needs secretmanager.versions.get
-# (roles/viewer holds it) and never reads a payload. A Terraform data source
-# would write the payload to state, so this is not one.
+# It reads each version's metadata, which needs secretmanager.versions.get (in
+# roles/viewer), and never a payload. A Terraform data source would write the
+# payload to state.
 #
-# Only known numeric versions are checked. `latest` and a version the apply
-# will create (unknown at plan, as when a generated secret is rotated) are
-# skipped. Version 1 that does not exist yet passes when this same plan
-# creates the secret, or creates a version of a secret that is in state but
-# has none, as after a first apply that failed between the two creates. The
-# apply writes that version before the revision that mounts it (see the
-# stack's readiness_dependencies).
+# `latest` and a version unknown at plan are skipped. Version 1 that does not
+# exist yet passes when this plan creates the secret, or creates a version of a
+# secret that is in state but has none, as after a first apply that failed
+# between the two creates. The apply writes that version before the revision
+# that mounts it (see the stack's readiness_dependencies).
 #
-# The jq path follows the google provider's schema (7.40.0):
-# template[] > containers[] > env[] (a set, a JSON array in the plan) >
-# value_source[] > secret_key_ref[] {secret, version}, and a Job adds an outer
-# template[]. The search below descends to any depth, so both match.
-#
-# Each REQUIRED_ENV name must turn up as a known numeric pin, or the check
-# fails. That keeps it from passing silently if the plan's shape ever stops
-# matching the jq path above, or a pin moves back to `latest`.
+# Each REQUIRED_ENV name must turn up as a known numeric pin. Otherwise the
+# check would pass silently if the plan's shape changed or a pin moved back to
+# `latest`.
 #
 # Usage: check-secret-pins.sh <planfile> <default-project> [REQUIRED_ENV...]
 #   run from the stack's terraform dir. <default-project> is used only when a
@@ -44,11 +33,13 @@ shift 2
 
 command -v gcloud >/dev/null || { echo "::error::gcloud not found." >&2; exit 1; }
 
-# The JSON goes to a file first, as in check-destroys.sh.
-terraform show -json "$plan" >"$plan.pins.json"
+# To a file the trap removes, as in check-destroys.sh.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+terraform show -json "$plan" >"$work/plan.json"
 
-# One line per pinned mount: project, secret, version, resource address, env
-# name.
+# The search descends to any depth, since a Job has its containers one template
+# deeper than a service.
 pins="$(jq -r --arg project "$default_project" '
   (.resource_changes // [])[]
   | select(.type == "google_cloud_run_v2_service" or .type == "google_cloud_run_v2_job")
@@ -66,12 +57,9 @@ pins="$(jq -r --arg project "$default_project" '
   | select(.version | test("^[0-9]+$"))
   | [$proj, .secret, .version, $addr, $name]
   | @tsv
-' "$plan.pins.json" | sort -u)"
+' "$work/plan.json" | sort -u)"
 
-# Secrets whose first version this plan may write, as project<TAB>secret_id:
-# each secret the plan creates, and each secret in state that the plan
-# creates a version of. A version's secret is the full
-# projects/<p>/secrets/<s> id, known at plan when the secret is in state.
+# Secrets whose first version this plan may write, as project<TAB>secret_id.
 created="$(jq -r --arg project "$default_project" '
   (.resource_changes // [])[]
   | select(.change.actions | index("create"))
@@ -86,7 +74,7 @@ created="$(jq -r --arg project "$default_project" '
       empty
     end
   | @tsv
-' "$plan.pins.json")"
+' "$work/plan.json")"
 
 bad=0
 for required in "$@"; do

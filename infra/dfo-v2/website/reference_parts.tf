@@ -1,0 +1,1 @@
+../../stacks/website/reference_parts.tf

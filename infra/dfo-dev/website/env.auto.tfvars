@@ -1,5 +1,3 @@
-# Values for this environment that the shared stack code in
-# infra/stacks/website declares with no default.
 project_id                          = "dev-fin-observatory"
 region                              = "northamerica-northeast1"
 namespace                           = "dfo-dev"
@@ -25,16 +23,16 @@ posthog_key                         = "phc_nNtsVfPvZAKPJ5JagTFzvGsndUddT3PNXguGQ
 stateless_deletion_protection = false
 
 # The role in ONE's SES account that sends sign-in email. It trusts only
-# dfo-dev-website-staging-run, and only with this token audience. Staging
-# sends real mail from studio@developmentfinance.org, so use test recipients.
+# dfo-dev-website-staging-run, with this token audience. Staging sends real mail
+# from studio@developmentfinance.org, so use test recipients.
 ses = {
   role_arn       = "arn:aws:iam::961128127831:role/development-finance-observatory-ses-sender-staging"
   region         = "us-east-1"
   token_audience = "development-finance-observatory-staging"
 }
 
-# Cloudflare Turnstile widget "DFO website staging" in the ONE Campaign
-# account, for this service's run.app host. Public: the login page renders it.
+# Cloudflare Turnstile widget "DFO website staging" in the ONE Campaign account.
+# Public: the login page renders it.
 turnstile_site_key = "0x4AAAAAAFiLWYsFJwHodJgu"
 
 # Organisations the Graph Explorer secret admits until its full list is added.
@@ -43,21 +41,23 @@ graph_explorer_placeholder_email_domains = ["one.org", "ods.coop", "ode.partners
 # Whether the public sees the Library. Admins can publish to it while it is off.
 library_enabled = false
 
-# Whether Get Data moves questions that need analysis into Studio. True only while this environment's search API serves studio_routing.
+# True only while this environment's search API serves studio_routing.
 studio_routing_enabled = true
 
-# Whether Studio pages draw the Prompt layout, with /studio?studio=classic as the opt-out. True only while this environment's Studio harness serves the Prompt layout's fields.
+# True only while this environment's Studio harness serves the Prompt layout's
+# fields. /studio?studio=classic is the opt-out.
 studio_prompt_enabled = true
 
-# Version of dfo-dev-website-staging-api-key-tag-secrets that the service mounts. A rotation sets this to each new version in turn. See README, "API key tag secrets".
+# A rotation sets this to each new version in turn. See README, "API key tag
+# secrets".
 api_key_tag_secrets_version = "1"
 
-# Version of dfo-dev-website-staging-admin-emails that the service mounts. Each change to the admin list sets this to the new version. See README, "Admin emails".
+# Each change to the admin list sets this to the new version. See README, "Admin
+# emails".
 admin_emails_version = "2"
 
-# dfo-prod's docs publisher, which reads the docs corpus bucket to promote a
-# staging corpus version into production (docs_corpus.tf). It is the dfo-prod
-# website stack's docs_publisher_service_account output. IAM refuses a binding
-# for an account that does not exist, so a dfo-dev apply fails until that
-# stack has created it.
+# dfo-prod's docs publisher, which promotes a staging corpus version into
+# production (docs_corpus.tf): the dfo-prod website stack's
+# docs_publisher_service_account output. IAM refuses a binding for an account
+# that does not exist, so a dfo-dev apply fails until that stack has created it.
 docs_corpus_promoter_service_account = "dfo-prod-docs-publisher@prod-fin-observatory.iam.gserviceaccount.com"

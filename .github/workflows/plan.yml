@@ -1,148 +1,75 @@
-# Terraform plan on pull requests into dev (issue #9).
+# Checks formatting on every pull request, and plans the changed stacks of
+# `infra/dfo-dev` on a pull request into dev. plan-prod.yml plans a pull
+# request into main.
 #
-# What this does
-# ---------------
-# On every pull request, this workflow runs a global
-# `terraform fmt -check -recursive` gate over the whole `infra/` tree. On a
-# pull request into `dev` it also:
-#   1. Detects which stacks under `infra/dfo-dev` changed, and runs
-#      `terraform init/validate/plan` for each changed stack in a matrix.
-#   2. Upserts one PR comment per stack with the plan output.
-#   3. Fails `Changed stacks planned` unless every changed stack planned.
-#
-# Environment
-# -----------
-# `scripts/terraform-stacks.sh environment` maps the PR's base branch to its
-# environment directory, and only `dev`, which maps to `infra/dfo-dev`, plans
-# here. A pull request into `main` is a release to prod, which
-# `.github/workflows/plan-prod.yml` plans on main, dispatched by
-# `.github/workflows/plan-prod-dispatch.yml`.
-#
-# The plan job declares the `dev-plan` GitHub environment, which holds dev's
-# `WIF_PROVIDER` and `WIF_PLAN_SA` and has no branch policy, since a
-# `pull_request` run carries `refs/pull/<n>/merge` and a branch-limited
-# environment would refuse it. The repo holds no WIF values of its own. The
-# dev planner's WIF binding is repo-scoped, with no ref or environment.
-#
-# A fork's pull request gets no OIDC token, so `Detect changed stacks` skips
-# on one and `Changed stacks planned` fails. Push the branch to this repo to
+# Environment: the plan job declares `dev-plan`, which has dev's WIF values and
+# no branch policy, since a `pull_request` run carries `refs/pull/<n>/merge` and
+# a branch-limited environment would refuse it. The dev planner's WIF binding is
+# repo-scoped, with no ref or environment. A fork's pull request gets no OIDC
+# token, so it fails `Changed stacks planned`. Push the branch to this repo to
 # plan it.
 #
-# A stack is any directory under `infra/<env>`. It changes when a file
-# changes under `infra/stacks/<stack>/`, `infra/<env>/<stack>/`, or a module
-# under `infra/modules/` that the stack calls.
+# dcp: every plan shows a diff, from timestamp-based triggers in the stack. The
+# planner has a `secretAccessor` grant on the stack's Data Commons API key
+# alone.
 #
-# dcp
-# ---
-# dcp's non-secret config is committed in `dfo.auto.tfvars`, and its Data
-# Commons API key is sourced from Secret Manager via a data source and merged
-# into `module.stack.auth_config` by an override file — the value is
-# provider-marked `sensitive` and renders as `(sensitive value)` in plan
-# output. The read-only planner holds a resource-scoped `secretAccessor`
-# grant on just that one secret. Note dcp plans always show a diff
-# (timestamp-based triggers in the stack), so the comment never says "No
-# changes" for dcp.
+# Principal addresses: Terraform prints the group and person addresses of the
+# hand-made `<namespace>-<stack>-principals` secrets in IAM member ids, whatever
+# their sensitivity. scripts/mask-principals.sh masks them in logs only, so
+# plan-comment.js strips them from the step summary and the PR comment, and
+# refuses to post output when the list is missing. The planner reads each
+# principals secret through its own secretAccessor grant, so a new one needs that
+# grant before any plan runs, or every plan fails at the mask step.
 #
-# Principal addresses
-# --------------------
-# Stacks read group and person addresses from hand-made
-# `<namespace>-<stack>-principals` secrets, and Terraform prints them in IAM
-# member ids (`<resource>/<role>/<member>`) whatever their sensitivity.
-# `Mask principal addresses` runs scripts/mask-principals.sh before any
-# terraform step: it masks every address in the rest of the job's log and
-# lists them in $RUNNER_TEMP. Masks cover logs only, so
-# .github/scripts/plan-comment.js strips each listed address before it writes
-# the step summary or the PR comment, and refuses to post output when the
-# list is missing. The planner lists secrets through roles/viewer and reads
-# each principals secret through its own secretAccessor grant, so a new
-# principals secret needs that grant before any plan runs, or every plan
-# fails at this step. `pull_request` runs this file and the scripts from the
-# PR's merge commit, so a PR masks with its own copy.
+# The planner cannot write the GCS lock object, so every plan runs with
+# `-lock=false`.
 #
-# Read-only planner / -lock=false
-# --------------------------------
-# Auth uses the `dfo-infra-planner` service account (WIF), which only holds
-# `roles/viewer` + `storage.objectViewer` on the state bucket. It cannot
-# write the GCS lock object, so every plan below runs with `-lock=false`.
+# Destroy guard: scripts/check-destroys.sh fails the job if the plan would
+# delete or replace a data-bearing or consumer-psc-network resource. The
+# `allow-destroy` PR label overrides it for an intentional teardown.
 #
-# Shared concurrency group
-# -------------------------
-# Each matrix job uses `concurrency: terraform-<env>-<stack>`. apply-stack.yml
-# uses the same group name, so a plan and an apply for the same stack can
-# never run concurrently and race on state.
+# Pinned secret versions: the website stack pins API_KEY_TAG_SECRETS and
+# ADMIN_EMAILS to version numbers, which plan checks only for format. With a
+# missing, disabled or destroyed version the apply's revision fails to start,
+# and so does every later image deploy. scripts/check-secret-pins.sh fails the
+# job unless each numeric version the plan mounts is ENABLED, or is version 1
+# that the same plan creates. It reads metadata only, which roles/viewer allows.
+# It also fails unless it finds both names as numeric pins, so a plan shape the
+# script cannot read fails the job. It runs whatever the destroy guard's
+# outcome, so the plan comment reports both.
 #
-# Destroy guard (#18)
-# -------------------
-# After planning, `scripts/check-destroys.sh` fails the job if the plan would
-# delete or replace a data-bearing resource (Spanner, GCS bucket, BigQuery
-# dataset or reservation, Secret Manager secret) or a consumer-psc-network resource (VPC
-# network, subnet, reserved address, DNS managed zone, DNS record set).
-# Ephemeral churn (e.g. dcp's per-run null_resource replace) is ignored. Add
-# the `allow-destroy` PR label to override for an intentional teardown. A red
-# guard fails the plan job, and with it `Changed stacks planned`, which blocks
-# the merge.
+# Settings the running image reads: the service repositories deploy the images,
+# so a plan can remove a v2 setting that the running image still reads, which
+# turns that part of version 2 off. scripts/check-live-settings.sh fails the job
+# when the source of the running image names the setting. No label overrides it.
+# apply-stack.yml runs it again, since the image can change in between.
 #
-# Pinned secret versions
-# ----------------------
-# The website stack pins API_KEY_TAG_SECRETS and ADMIN_EMAILS to version
-# numbers set in env.auto.tfvars, which plan checks only for format. A
-# missing, disabled or destroyed version passes plan, and the apply's
-# revision then fails to start, as does every later image deploy. After
-# planning, `scripts/check-secret-pins.sh` reads the state of every numeric
-# version the plan mounts with `gcloud secrets versions describe` and fails
-# the job unless each is ENABLED. It reads metadata only, which the planner's
-# roles/viewer allows, and no payload reaches state or the log. Version 1
-# passes when the same plan creates its secret or that version, since the
-# apply writes it first. The step names API_KEY_TAG_SECRETS and ADMIN_EMAILS,
-# and the check also fails unless it finds both as numeric pins, so a plan
-# shape the script no longer reads fails the job. The check runs after the
-# destroy guard, whatever the guard's outcome, so the plan comment reports
-# both. apply-stack.yml runs the same check before it applies.
+# Removed stacks: a PR that deletes or renames a stack root fails `Detect
+# changed stacks`, since its resources would stay in state with nothing to
+# manage them. Destroy them first, then add the `allow-destroy` label.
 #
-# Removed stacks
-# --------------
-# A PR into `dev` that deletes or renames a directory under `infra/dfo-dev`
-# fails `Detect changed stacks`, since its resources would stay in state with
-# nothing to manage them. Destroy them first, then add the `allow-destroy`
-# label, which lets detection pass with a warning.
-#
-# Required plan check (`Changed stacks planned`)
-# ----------------------------------------------
-# A plan matrix job only exists for a changed stack, so it cannot be a
-# required check. `Changed stacks planned` always runs and fails unless
-# detection succeeded and every changed stack planned and cleared the destroy
-# guard. A PR that changes no stack in this environment passes it. Make it a
-# required status check on dev. It skips on a pull request into any other
+# Required check: `Changed stacks planned` is required on dev, because a plan
+# job exists only for a changed stack. It skips on a pull request into any other
 # branch, so it must not be required there.
 name: Terraform Plan
 
-# `terraform fmt check` is a required status check on dev and main, and
-# `Changed stacks planned` on dev. A required check that never runs leaves a
-# pull request unmergeable indefinitely rather than failing it. A `paths`
-# filter here is therefore a deadlock for every pull request it excludes, such
-# as docs, scripts and the justfile, so there is none. A pull request that
-# changes no stack still gets every required check and an empty plan matrix,
-# for a few seconds of runner time.
+# No `paths` filter: a required check that never runs leaves a pull request
+# unmergeable.
 #
-# `labeled` and `unlabeled` are in the trigger types because the destroy guard
-# below reads `allow-destroy` from the event payload, and the default types
-# (opened, synchronize, reopened) fire on none of them. Without these, adding
-# the label starts no run and re-running the blocked one replays the payload
-# that predates it, so the documented override is only reachable by pushing an
-# unrelated commit. `unlabeled` is here so removing the label re-blocks rather
-# than leaving the last green run standing.
+# `labeled` and `unlabeled` are in the types because the destroy guard reads
+# `allow-destroy` from the event payload, and re-running a blocked run replays
+# the payload that predates the label. `unlabeled` blocks the PR again when the
+# label is removed.
 #
-# No job runs while the pull request is a draft. `ready_for_review` is in the
-# types so that marking it ready starts the run: without it the skipped jobs
-# would stand as passing required checks on the commit and nothing would have
-# tested it. `draft != true` is false only for a draft pull request, so every
-# job still runs on events that carry no pull request payload.
+# No job runs on a draft. Without `ready_for_review` the skipped jobs would
+# stand as passing required checks once it is marked ready. `draft != true` is
+# false only for a draft, so every job runs on events with no pull request
+# payload.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
 
-# Each job names the permissions it uses. Only the plan matrix gets an OIDC
-# token and may write PR comments.
+# Only the plan matrix gets an OIDC token and may write PR comments.
 permissions: {}
 
 jobs:
@@ -169,15 +96,14 @@ jobs:
 
   detect:
     name: Detect changed stacks
-    # Dev only: plan-prod.yml plans pull requests into main. A fork's pull
-    # request cannot authenticate, so it skips and fails the required check.
+    # A fork's pull request cannot authenticate, so it skips and fails the
+    # required check.
     if: >-
       github.base_ref == 'dev' &&
       github.event.pull_request.draft != true &&
       github.event.pull_request.head.repo.fork != true
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # paths-filter lists a pull request's files through the API.
     permissions:
       contents: read
       pull-requests: read
@@ -228,11 +154,12 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    # Holds dev's planner WIF values and admits any ref; see "Environment".
+    # Has dev's planner WIF values and admits any ref; see "Environment".
     environment: dev-plan
     concurrency:
       group: terraform-${{ needs.detect.outputs.env }}-${{ matrix.stack }}
       cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -270,13 +197,10 @@ jobs:
           # Off, so scripts/tf-capture.sh sees the plain binary's streams.
           terraform_wrapper: false
 
-      # A stack whose state prefix does not exist yet cannot be planned here:
-      # init creates that state, creating it takes a lock, and the read-only
-      # planner has no storage.objects.create on the bucket. -lock=false does
-      # not avoid it — the write is the state creation itself, not the lock.
-      # A new stack therefore needs its state bootstrapped once by an identity
-      # that can write, after which every plan is an ordinary read. See the
-      # stack README for the bootstrap step.
+      # A new stack needs its state bootstrapped once by an identity that can
+      # write (see the stack README). Init creates a missing state, which the
+      # read-only planner cannot do, and -lock=false does not avoid it: the
+      # write is the state itself, not the lock.
       - name: terraform init
         id: init
         run: '"$GITHUB_WORKSPACE/scripts/tf-capture.sh" init terraform init -input=false -lockfile=readonly -no-color'
@@ -313,13 +237,17 @@ jobs:
             exit "$code"
           fi
 
-      # See "Pinned secret versions" above.
       - name: Check pinned secret versions
         id: pins
         if: ${{ !cancelled() && steps.plan.outcome == 'success' && matrix.stack == 'website' }}
         env:
           PROJECT: ${{ steps.auth.outputs.project_id }}
         run: '"$GITHUB_WORKSPACE/scripts/check-secret-pins.sh" tfplan "$PROJECT" API_KEY_TAG_SECRETS ADMIN_EMAILS'
+
+      - name: Check settings the running image reads
+        id: live
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' }}
+        run: '"$GITHUB_WORKSPACE/scripts/check-live-settings.sh" tfplan'
 
       - name: Comment plan on PR
         if: always()
@@ -332,6 +260,7 @@ jobs:
           PLAN_OUTCOME: ${{ steps.plan.outcome }}
           GUARD_OUTCOME: ${{ steps.guard.outcome }}
           PINS_OUTCOME: ${{ steps.pins.outcome }}
+          LIVE_OUTCOME: ${{ steps.live.outcome }}
         with:
           script: |
             const comment = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/plan-comment.js`);

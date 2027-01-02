@@ -1,22 +1,15 @@
-# The Cloud Run Job behind dfo-apis's `datasets-maintenance reference-gate`
-# task. dfo-ai's deploy workflow executes it before an ai image that replays
-# recipe version 2 alone takes traffic, and dfo-apis's recipe cutover runbook
-# (dfo-apis deploy/README.md, "Recipe migration to schema version 2") runs it
-# by hand. The task lists every card and live share slot drawing a frame and
-# exits 0 only when each is served or named in REFERENCE_GATE_ACCEPTS, and no
-# stored recipe row is left for the sweep to settle.
-#
-# The Job's command and arguments are fixed here and its exceptions are an
-# env var of its own definition, so an execution without overrides can run
-# the gate and nothing else, and the caller needs run.jobs.run alone. It runs
-# as its own identity, which reads both databases and the artifact buckets and
-# writes none of them: unlike the maintenance Job, which runs as the apis
-# runtime identity with DML on both schemas.
+# Runs dfo-apis's `datasets-maintenance reference-gate`. dfo-ai's deploy
+# workflow executes it before an ai image that replays recipe version 2 alone
+# takes traffic, and dfo-apis's recipe cutover runbook (deploy/README.md,
+# "Recipe migration to schema version 2") runs it by hand. It exits 0 only when
+# every frame that a card or live share slot draws is served or named in
+# REFERENCE_GATE_ACCEPTS, and no stored recipe row is left to settle.
+# The command, arguments and exceptions are fixed here, so a caller with
+# run.jobs.run alone can run the gate and nothing else. Its identity reads both
+# databases and the artifact buckets and writes neither.
 
-# Exceptions the gate accepts, per environment: dfo-apis's `--accept` form of
-# `list-frame-references`, `SPEC_ID@CONTENT_VERSION=DISPOSITION`, one entry
-# per frame pair. dfo-apis parses them; a malformed entry makes the task exit
-# 2, so the gate refuses rather than passes.
+# One entry per frame pair. A malformed entry makes the task exit 2, so the gate
+# refuses.
 variable "datasets_reference_gate_accepts" {
   description = "Frame pairs the reference gate accepts, each `SPEC_ID@CONTENT_VERSION=DISPOSITION`, set on the Job as REFERENCE_GATE_ACCEPTS. The owner of the references settles each one."
   type        = list(string)
@@ -37,9 +30,7 @@ resource "google_service_account" "datasets_reference_gate" {
   description  = "Runs datasets-maintenance reference-gate; reads the datasets and presentation databases and the artifact buckets, writes none of them"
 }
 
-# Object metadata reads on both artifact tiers: the task checks that each
-# drawable frame's object is still in its bucket. objectViewer carries get
-# and list, and no create or delete.
+# The task checks that each drawable frame's object is in its bucket.
 resource "google_storage_bucket_iam_member" "datasets_reference_gate_working_viewer" {
   bucket = var.datasets_working_bucket_name
   role   = "roles/storage.objectViewer"
@@ -52,9 +43,7 @@ resource "google_storage_bucket_iam_member" "datasets_reference_gate_pinned_view
   member = google_service_account.datasets_reference_gate.member
 }
 
-# The connection and IAM login grants datasets_access.tf gives the runtime
-# identity, for the same project-scoped reason it records: the custom login
-# role leaves out the Data API's executeSql.
+# The custom login role leaves out executeSql (datasets_access.tf).
 resource "google_project_iam_member" "datasets_reference_gate_cloudsql_client" {
   project = var.project_id
   role    = "roles/cloudsql.client"
@@ -76,26 +65,19 @@ resource "google_sql_user" "datasets_reference_gate" {
 }
 
 locals {
-  # The role dfo-apis's migrations grant the gate's reads to: dataset_store's
-  # 0053_reference_gate_reader.sql grants SELECT on the nine `datasets` tables
-  # the gate reads, and presentation_store's 0021_reference_gate_reader.sql
-  # the five `presentation` tables, each with USAGE on its schema. One name in
-  # every tier, so the migrations need no templating. Roles are instance-wide
-  # in Postgres, and both databases sit on the one platform instance.
+  # dfo-apis's migrations grant this role its reads: dataset_store
+  # 0053_reference_gate_reader.sql and presentation_store
+  # 0021_reference_gate_reader.sql. They name it literally, so it is the same in
+  # every environment.
   datasets_reference_gate_reader_role = "reference_gate_reader"
 }
 
-# Creates the read-only role and makes the gate's IAM user a member, as
-# website/event_export.tf does for its exporter. Every privilege sits on the
-# role: CONNECT on both databases here, and USAGE and SELECT from dfo-apis's
-# migrations, which own the schemas and tables. Those migrations fail while
-# the role is missing, so this stack applies before an apis release carrying
-# them. The `dcp` stack revokes PUBLIC's CONNECT on both databases, so the
-# role's CONNECT is the user's only way in. Postgres has no CREATE ROLE IF NOT
-# EXISTS, so the DO block keeps a re-run from failing. The script connects to
-# `postgres`, as runtime_connect does, since roles and pg_database are shared
-# catalogs. The applier creates the role, and Postgres 16 and later give a
-# CREATEROLE creator ADMIN OPTION on it, which the GRANT to the user needs.
+# Those migrations fail while the role is missing, so this stack applies before
+# the apis release that has them. `dcp` revokes PUBLIC's CONNECT on both
+# databases, so the role's CONNECT is the user's only way in. Postgres has no
+# CREATE ROLE IF NOT EXISTS, hence the DO block. The GRANT to the user needs
+# ADMIN OPTION on the role, which Postgres 16 and later give its creator, the
+# applier.
 resource "google_sql_provision_script" "datasets_reference_gate_read" {
   project     = var.project_id
   instance    = var.platform_postgres_instance_name
@@ -127,8 +109,7 @@ resource "google_cloud_run_v2_job" "datasets_reference_gate" {
     template {
       service_account = google_service_account.datasets_reference_gate.email
 
-      # The gate reads and writes nothing, so a failed execution is run again
-      # by its caller.
+      # The gate writes nothing, so its caller can run it again.
       max_retries = 0
       timeout     = "3600s"
 
@@ -137,8 +118,14 @@ resource "google_cloud_run_v2_job" "datasets_reference_gate" {
         command = ["datasets-maintenance"]
         args    = ["reference-gate"]
 
-        # The task reads every unswept recipe body at once, as the sweep
-        # does on the maintenance Job.
+        dynamic "env" {
+          for_each = local.v2_container_env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
+        # The task reads every unswept recipe body at once.
         resources {
           limits = {
             cpu    = "1"
@@ -159,8 +146,16 @@ resource "google_cloud_run_v2_job" "datasets_reference_gate" {
           }
         }
 
-        # The maintenance Job's connection settings, logging in as this
-        # Job's own IAM user.
+        env {
+          name  = "DATASETS_ARTIFACT_BUCKET_WORKING"
+          value = var.datasets_working_bucket_name
+        }
+
+        env {
+          name  = "DATASETS_ARTIFACT_BUCKET_PINNED"
+          value = var.datasets_pinned_bucket_name
+        }
+
         env {
           name  = "DATASET_STORE_INSTANCE_CONNECTION_NAME"
           value = var.platform_postgres_connection_name
@@ -192,8 +187,8 @@ resource "google_cloud_run_v2_job" "datasets_reference_gate" {
     }
   }
 
-  # dfo-apis's recipe cutover runbook points the Job at an image that holds
-  # the task; the apis deploy workflow leaves it alone.
+  # The runbook points the Job at an image that has the task. The apis deploy
+  # workflow leaves it alone.
   lifecycle {
     ignore_changes = [
       template[0].template[0].containers[0].image,
@@ -211,10 +206,8 @@ resource "google_cloud_run_v2_job" "datasets_reference_gate" {
   ]
 }
 
-# dfo-ai's deployer executes the Job and waits for the execution.
-# roles/run.invoker carries run.jobs.run, which an execution without
-# overrides needs, and no runWithOverrides; roles/run.viewer carries the get
-# and list permissions `--wait` polls with. Neither lets it change the Job.
+# run.invoker runs the Job without overrides, and run.viewer lets `--wait` poll.
+# Neither can change the Job.
 resource "google_cloud_run_v2_job_iam_member" "datasets_reference_gate_ai_deployer" {
   for_each = toset(["roles/run.invoker", "roles/run.viewer"])
 
@@ -225,8 +218,6 @@ resource "google_cloud_run_v2_job_iam_member" "datasets_reference_gate_ai_deploy
   member   = "serviceAccount:${data.google_service_account.ai_deployer.email}"
 }
 
-# The apis deployer points the Job at a new image, as it does the
-# maintenance Job, and attaches this identity to it.
 resource "google_cloud_run_v2_job_iam_member" "datasets_reference_gate_deployer_run_developer" {
   project  = google_cloud_run_v2_job.datasets_reference_gate.project
   location = google_cloud_run_v2_job.datasets_reference_gate.location

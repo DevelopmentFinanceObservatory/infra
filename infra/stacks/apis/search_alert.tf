@@ -1,16 +1,8 @@
-# Alerting on search failures in the apis service: engine infrastructure
-# errors in the service log, and 5xx answers on POST /api/search/resolve in
-# Cloud Run's request log. A revision can pass its startup probe and take
-# traffic while every search fails, and these log metrics are then the only
-# alert. A Gemini key that Gemini rejects is one such case: every resolve logs
-# an engine infrastructure error and answers 503.
+# A revision can pass its startup probe while every search fails, for example on
+# a key that Gemini rejects. These log metrics are then the only alert.
 
-# The apis service logs one line at ERROR for every EngineInfraError a search
-# route raises, such as Gemini rejecting the key or the graph answering 500,
-# with the field `event` set to `search_engine_infra_error`. The streaming
-# resolve and the JSON routes write it on different loggers with different
-# message text, and both carry the field. Cloud Run parses the service's JSON
-# log lines, so the field lands in jsonPayload.
+# The streaming resolve and the JSON routes log on different loggers with
+# different text. Both set the field `event`.
 resource "google_logging_metric" "search_engine_infra_error" {
   name    = "${var.namespace}-search-engine-infra-error"
   project = var.project_id
@@ -29,9 +21,10 @@ resource "google_logging_metric" "search_engine_infra_error" {
   }
 }
 
-# The request log also counts the 5xx answers that never reach the engine's
-# error handler: a crash, a timeout at the Cloud Run front end, an instance
-# that failed to start. The anchored path leaves out the other search routes.
+# Also counts the 5xx answers that never reach the engine's error handler: a
+# crash, a timeout at the Cloud Run front end, an instance that failed to start.
+# The website's /api/legacy-search/search/resolve proxy calls
+# /api/search/resolve, and edited links call /internal/search/restore.
 resource "google_logging_metric" "search_resolve_5xx" {
   name    = "${var.namespace}-search-resolve-5xx"
   project = var.project_id
@@ -40,7 +33,8 @@ resource "google_logging_metric" "search_resolve_5xx" {
     resource.labels.service_name="${module.apis_service.service_name}"
     resource.labels.location="${var.region}"
     log_id("run.googleapis.com/requests")
-    httpRequest.requestUrl=~"/api/search/resolve([?]|$)"
+    httpRequest.requestMethod="POST"
+    httpRequest.requestUrl=~"^(https?://[^/?#]+)?/((api|v2)/search/resolve|internal/search/restore)([?]|$)"
     httpRequest.status>=500
   EOT
 
@@ -51,8 +45,8 @@ resource "google_logging_metric" "search_resolve_5xx" {
   }
 }
 
-# Waits out the log-based metrics' propagation to Cloud Monitoring before
-# the alert policy names them; graph_release.tf explains the failure this avoids.
+# A new log metric takes minutes to reach Cloud Monitoring, and an alert policy
+# created before that fails with a 404 (graph_release.tf).
 resource "time_sleep" "search_metric_propagation" {
   depends_on = [
     google_logging_metric.search_engine_infra_error,
@@ -61,16 +55,10 @@ resource "time_sleep" "search_metric_propagation" {
   create_duration = "120s"
 }
 
-# Each condition sums its metric across the service's revisions over a rolling
-# 5 minutes and opens at three or more, so a rollout that splits the failures
-# between two revisions still counts them together. Search traffic is light
-# and bursty: over the 14 days to 2026-10-24, prod served about 540 resolves
-# a day. One or two failures in 5 minutes happened there 17 times outside
-# outages and are left alone. Three or more happened only in outages: the
-# graph answering 500 on /v2/resolve three times, and the rejected Gemini key,
-# whose first 5 minutes held nine failed resolves. An outage therefore opens the incident with the
-# first three searches that fail, inside 5 minutes while anyone is searching.
-# An outage with no traffic fails no one and opens nothing until the next
+# Each condition sums its metric across revisions, so a rollout does not split
+# the failures. Search traffic is light: in two weeks of prod, one or two
+# failures in 5 minutes happened 17 times outside outages, and three or more
+# only in outages. An outage with no traffic opens nothing until the next
 # searches arrive.
 resource "google_monitoring_alert_policy" "search_failing" {
   project      = var.project_id
@@ -98,7 +86,7 @@ resource "google_monitoring_alert_policy" "search_failing" {
   }
 
   conditions {
-    display_name = "3 or more 5xx answers on /api/search/resolve in 5 minutes"
+    display_name = "3 or more 5xx answers on search or edited links in 5 minutes"
 
     condition_threshold {
       filter          = "resource.type=\"cloud_run_revision\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.search_resolve_5xx.name}\""
@@ -130,5 +118,157 @@ resource "google_monitoring_alert_policy" "search_failing" {
 
   alert_strategy {
     auto_close = "3600s"
+  }
+}
+
+# A search answer must show no figure from a withdrawn dataset.
+# One part, answer or stream event that could not be rebuilt without its figures
+# and went out bare, or not at all. No withdrawn figure is shown, but the code
+# has a fault.
+resource "google_logging_metric" "search_withholding_failed" {
+  name    = "${var.namespace}-search-withholding-failed"
+  project = var.project_id
+  filter  = <<-EOT
+    resource.type="cloud_run_revision"
+    resource.labels.service_name="${module.apis_service.service_name}"
+    resource.labels.location="${var.region}"
+    severity=ERROR
+    jsonPayload.event="withholding_failed"
+  EOT
+
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    unit        = "1"
+  }
+}
+
+# An instance's reads of the withdrawn datasets have failed for 2 minutes. It
+# uses the last set until that is 10 minutes old, so it misses a takedown made
+# meanwhile. After that it shows no figure at all.
+resource "google_logging_metric" "search_withdrawn_datasets_stale" {
+  name    = "${var.namespace}-search-withdrawn-datasets-stale"
+  project = var.project_id
+  filter  = <<-EOT
+    resource.type="cloud_run_revision"
+    resource.labels.service_name="${module.apis_service.service_name}"
+    resource.labels.location="${var.region}"
+    severity=ERROR
+    jsonPayload.event="withdrawn_datasets_stale"
+  EOT
+
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    unit        = "1"
+  }
+}
+
+# A separate wait, so that adding these metrics leaves the search failure
+# policy's wait in place.
+resource "time_sleep" "search_withheld_metric_propagation" {
+  depends_on = [
+    google_logging_metric.search_withholding_failed,
+    google_logging_metric.search_withdrawn_datasets_stale,
+  ]
+  triggers = {
+    metrics = join(",", [
+      google_logging_metric.search_withholding_failed.name,
+      google_logging_metric.search_withdrawn_datasets_stale.name,
+    ])
+  }
+  create_duration = "120s"
+}
+
+# No answer should fail to rebuild, so one line opens the incident. The hour's
+# window keeps one incident open over failures less than an hour apart.
+resource "google_monitoring_alert_policy" "search_withholding_failed" {
+  project      = var.project_id
+  display_name = "Search could not rebuild an answer without withdrawn figures"
+  combiner     = "OR"
+
+  depends_on = [time_sleep.search_withheld_metric_propagation]
+
+  conditions {
+    display_name = "withholding_failed logged"
+
+    condition_threshold {
+      filter          = "resource.type=\"cloud_run_revision\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.search_withholding_failed.name}\""
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "0s"
+
+      aggregations {
+        alignment_period     = "3600s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+        group_by_fields      = ["resource.label.service_name"]
+      }
+    }
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = <<-EOT
+      Search on ${module.apis_service.service_name} could not rebuild an answer without the figures of a withdrawn dataset. The figures were not shown. The reader got a bare answer, or lost part of one.
+
+      Read where it failed: `gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="${module.apis_service.service_name}" AND severity=ERROR AND jsonPayload.event="withholding_failed"' --project=${var.project_id} --freshness=1d --limit=20`. Each line gives `shown`, what went out in place of the answer, `error`, the class of the exception, and `at`, the function and line that raised it. `unruled` is set when the error is `UnruledField`: it names the model or field that `search.engine.withheld_fields.FIELDS` has no ruling for, and the fix is to add one there. Any other error is a fault in the code of `search.engine.withheld_figures` or of what it calls, and it repeats for each question that meets the same shape of answer until a fix is deployed.
+    EOT
+  }
+
+  notification_channels = local.alert_notification_channels
+
+  alert_strategy {
+    auto_close = "3600s"
+  }
+}
+
+# One line opens the incident, and 10 minutes without one closes it. The metric
+# then has a gap and no zeros, and auto_close cannot be under 30 minutes, so the
+# condition reads missing data as false. Cloud Monitoring allows that only with
+# a duration of at least 60 s, and the 600 s window keeps a single line true for
+# longer than that. Reads run only while searches arrive, so 10 minutes without
+# a search also closes it.
+resource "google_monitoring_alert_policy" "search_withdrawn_datasets_stale" {
+  project      = var.project_id
+  display_name = "Search cannot read which datasets are withdrawn"
+  combiner     = "OR"
+
+  depends_on = [time_sleep.search_withheld_metric_propagation]
+
+  conditions {
+    display_name = "withdrawn_datasets_stale logged"
+
+    condition_threshold {
+      filter                  = "resource.type=\"cloud_run_revision\" AND metric.type=\"logging.googleapis.com/user/${google_logging_metric.search_withdrawn_datasets_stale.name}\""
+      comparison              = "COMPARISON_GT"
+      threshold_value         = 0
+      duration                = "60s"
+      evaluation_missing_data = "EVALUATION_MISSING_DATA_INACTIVE"
+
+      aggregations {
+        alignment_period     = "600s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+        group_by_fields      = ["resource.label.service_name"]
+      }
+    }
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    content   = <<-EOT
+      Search on ${module.apis_service.service_name} has failed for at least 2 minutes to read which datasets are withdrawn from the Datasets store. While `figures_shown` is `true`, an instance uses the last set it read, so a dataset withdrawn since then still shows its figures. When that set is 10 minutes old the lines give `figures_shown` as `false`, and the instance's search answers show no figures until a read succeeds.
+
+      Read the cause: `gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="${module.apis_service.service_name}" AND (jsonPayload.event="withdrawn_datasets_stale" OR jsonPayload.message=~"^withdrawn_datasets_read_failed ")' --project=${var.project_id} --freshness=1h --limit=40`. The `withdrawn_datasets_read_failed` lines give the class of the error. A timeout or a connection error points at the Cloud SQL instance or the private path to it, and the Datasets routes of the same service then fail too. A pool timeout with the instance healthy points at too few connections.
+
+      The incident closes 10 minutes after the last line. If a dataset was withdrawn while it was open, search for it once it closes and check that its figures are gone.
+    EOT
+  }
+
+  notification_channels = local.alert_notification_channels
+
+  alert_strategy {
+    auto_close = "1800s"
   }
 }

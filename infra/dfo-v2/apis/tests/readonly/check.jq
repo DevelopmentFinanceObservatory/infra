@@ -1,5 +1,3 @@
-# The API is a child module. Inspect the final container environment alongside
-# the worker and jobs, including resources added outside the root module.
 def check($ok; $message): if $ok then . else error($message) end;
 def dev: "dev-fin-observatory";
 def mixer: "dfo-dev-dc-datacommons-service";
@@ -8,9 +6,9 @@ def base: "https://\(mixer)-zms5lj4zhq-nn.a.run.app";
 def api: base + "/core/api";
 
 def sa($id): "serviceAccount:dfo-v2-\($id)@v2-fin-observatory.iam.gserviceaccount.com";
+def deployer: "serviceAccount:dfo-apis-deployer@v2-fin-observatory.iam.gserviceaccount.com";
 
-# Each dev resource as [role, member, scope]. The scope names the mixer, the
-# Data Commons database, its instance, its BigQuery connection or the project.
+# Each dev resource as [role, member, scope].
 def scope:
   if .type == "google_cloud_run_v2_service_iam_member" then "\(.location)/\(.name)"
   elif .type == "google_spanner_database_iam_member" then "\(.instance)/\(.database)"
@@ -23,8 +21,6 @@ def service: "northamerica-northeast1/\(mixer)";
 def database: "dfo-dev-dc-instance/dfo-dev-dc-db";
 def connection: "northamerica-northeast1/dfo_dev_dc_spanner_connection";
 
-# Every reader invokes the mixer. The serving identities and the graph builder
-# read its revision. Only the two builders read Spanner and BigQuery.
 def grants:
   [(("apis-run", "datasets-worker-run", "search-catalogue-job", "graph-release-job",
      "origin-catalogue-job") | ["roles/run.invoker", sa(.), service]),
@@ -41,6 +37,16 @@ def check_plan($memo):
           "Unexpected publisher access outside dev")
   | check(all(.[]; .project == null or .project == "v2-fin-observatory" or .project == dev);
           "Unexpected application project")
+  | check([.[] | select(.address == "google_cloud_run_v2_service.parser[0]")
+           | .template[0].containers[0].image
+           | startswith("northamerica-northeast1-docker.pkg.dev/v2-fin-observatory/search-parser/")] == [true];
+          "The search query parser must run an image from the v2 project")
+  # Without the probe an idle instance swaps its release with hardly any CPU.
+  | check([.[] | select(.type == "google_cloud_run_v2_service" and .name == "dfo-v2-apis")
+           | .template[0].containers[0].liveness_probe[]
+           | [.http_get[0].path, .period_seconds, .timeout_seconds, .failure_threshold]]
+            == [["/internal/refresh", 60, 60, 5]];
+          "The API must have the refresh route as its liveness probe")
   | check(([.[] | select(.project == dev) | [.role, .member, scope]] | sort) == grants;
           "Unexpected dev IAM principals, roles or scopes")
   | check(([.[] | select(.type == "google_cloud_scheduler_job" and
@@ -48,6 +54,30 @@ def check_plan($memo):
             | [.name, .paused]] | sort) ==
           [["dfo-v2-graph-release-tick", true], ["dfo-v2-origin-catalogue-tick", true]];
           "Expected paused publication jobs and no search tick")
+  # The takedown account can delete every object in both Datasets buckets, so no
+  # principal may act as it or change its Job. Its name must be known in the
+  # plan, or a grant on it would not be seen.
+  | check(all(.[] | select(.address == "google_service_account.datasets_takedown[0]");
+              (.name // "") | endswith("/dfo-v2-datasets-takedown@v2-fin-observatory.iam.gserviceaccount.com")) and
+          ([.[] | select((.type | startswith("google_service_account_iam_")) and
+                         ((.service_account_id // "") | contains("dfo-v2-datasets-takedown@")))] == []) and
+          all(.[] | select((.type | startswith("google_cloud_run_v2_job_iam_")) and .name == "dfo-v2-datasets-takedown");
+              .role == "roles/run.jobsExecutorWithOverrides" and .member == "group:operators@example.invalid");
+          "Only the operators may hold a role on the takedown Job, and nobody on its account")
+  # A project-wide role would reach the same account. Not seen here: a grant in
+  # another root or made by hand, and one whose target the plan does not know.
+  | check([.[] | select((.type | startswith("google_project_iam_")) and .member == deployer) | .address]
+            == ["google_project_iam_member.apis_deployer_quiesce"] and
+          ([.[] | select(.address == "google_project_iam_custom_role.apis_deployer_quiesce") | .permissions | sort]
+            == [["cloudscheduler.jobs.enable", "cloudscheduler.jobs.list", "cloudscheduler.jobs.pause",
+                 "cloudsql.instances.get", "run.executions.get", "run.executions.list", "run.tasks.list"]]);
+          "The apis deployer may hold only the quiesce role on the project")
+  | check(all(.[] | select(.type | startswith("google_project_iam_"));
+              if .type == "google_project_iam_member"
+              then .role == null or (.role | IN("roles/cloudsql.client", "roles/bigquery.jobUser"))
+              else .type == "google_project_iam_custom_role" and
+                   all(.permissions[]; test("^(iam|resourcemanager|run\\.(jobs|services))\\.") | not) end);
+          "Unexpected project-wide role")
   | [.[] | select(.type == "google_cloud_run_v2_job" or .type == "google_cloud_run_v2_service")
      | {key: .name, value: (.template[0] | (.template[0] // .).containers[0].env | from_entries)}]
     | from_entries as $env
@@ -55,7 +85,7 @@ def check_plan($memo):
     | $env["dfo-v2-datasets-worker"] as $worker
     | $env["dfo-v2-graph-release"] as $builder
     | [$env["dfo-v2-origin-catalogue"], $env["dfo-v2-origin-catalogue-candidate"]] as $catalogues
-    | check($apis.DFO_V2_ANSWER_MEMO == (if $memo then "true" else null end); "Wrong memo mode")
+    | check($apis.DFO_V2_ANSWER_MEMO == (if $memo then "true" else "false" end); "Wrong memo mode")
     | check(all($apis, $worker; .DFO_GRAPH_GENERATION_SERVICE == generation and
                 .GOOGLE_CLOUD_PROJECT == "v2-fin-observatory" and
                 .GRAPH_RELEASE_URI == "gs://dfo-v2-graph-release-v2-fin-observatory/" and
@@ -89,10 +119,10 @@ def check_plan($memo):
             "Unexpected dev data or mixer reference")
     | true;
 
-[inputs | if .type == "test_plan" and (."@testrun" == "readonly" or ."@testrun" == "readonly_memo")
+[inputs | if .type == "test_plan" and (."@testrun" as $run | $runs | index($run))
           then ."@testrun" as $run | .test_plan.resource_changes | check_plan($run == "readonly_memo") | $run
           elif .type == "diagnostic" and (.diagnostic.summary != "Invalid value for variable" or
                                            (."@testrun" // "" | startswith("reject_") | not))
           then .diagnostic | debug | empty
           else empty end]
-| check(sort == ["readonly", "readonly_memo"]; "Missing replay plans")
+| check(sort == $runs; "Missing replay plans")

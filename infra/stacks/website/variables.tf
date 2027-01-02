@@ -189,6 +189,99 @@ variable "ses" {
   }
 }
 
+variable "website_v2" {
+  description = "Independent v2 website switches. Set each after its upstream routes, token and account prerequisites are ready."
+  type = object({
+    versions_enabled                  = optional(bool, false)
+    graph_enabled                     = optional(bool, false)
+    visitor_tokens_enabled            = optional(bool, false)
+    component_accounts_enabled        = optional(bool, false)
+    download_citations_enabled        = optional(bool, false)
+    components_enabled                = optional(bool, false)
+    component_share_writes_enabled    = optional(bool, false)
+    component_share_redirects_enabled = optional(bool, false)
+    search_enabled                    = optional(bool, false)
+    studio_seed_enabled               = optional(bool, false)
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = !var.website_v2.visitor_tokens_enabled || var.token_signing_key_version != null
+    error_message = "Visitor tokens require a pinned website signing key version."
+  }
+
+  # A visitor token lets an account create components, which only the
+  # component account calls remove when the account is deleted.
+  validation {
+    condition     = !var.website_v2.visitor_tokens_enabled || var.website_v2.component_accounts_enabled
+    error_message = "Visitor tokens require component accounts, so that deleting an account removes its components."
+  }
+}
+
+variable "guest_issue_daily_max" {
+  description = "Number of guest subjects the website may issue each UTC day per address."
+  type        = number
+  default     = 5
+  nullable    = false
+
+  validation {
+    condition = (
+      var.guest_issue_daily_max >= 1 && var.guest_issue_daily_max <= 9007199254740991 &&
+      floor(var.guest_issue_daily_max) == var.guest_issue_daily_max
+    )
+    error_message = "Guest issuance requires a positive JavaScript safe integer."
+  }
+}
+
+variable "studio_guest_prompts" {
+  description = "Studio prompts a signed-out visitor may send each UTC day, per network address."
+  type        = number
+  default     = 5
+  nullable    = false
+
+  validation {
+    condition     = var.studio_guest_prompts >= 1 && floor(var.studio_guest_prompts) == var.studio_guest_prompts
+    error_message = "studio_guest_prompts must be a whole number of at least 1."
+  }
+}
+
+variable "v1_route_notices" {
+  description = "Legacy group notices with a UTC deprecation date and optional sunset. An empty map sends no notices."
+  type = map(object({
+    deprecated_at = string
+    sunset_at     = optional(string)
+  }))
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for group, notice in var.v1_route_notices :
+      contains(local.v1_route_groups, group) &&
+      can(regex(local.v1_route_timestamp, notice.deprecated_at)) &&
+      can(timecmp(notice.deprecated_at, notice.deprecated_at)) &&
+      (notice.sunset_at == null ? true : (
+        can(regex(local.v1_route_timestamp, notice.sunset_at)) &&
+        try(timecmp(notice.sunset_at, notice.deprecated_at) >= 0, false)
+      ))
+    ])
+    error_message = "Use known legacy groups and UTC YYYY-MM-DDTHH:MM:SSZ dates with sunset at or after deprecation."
+  }
+}
+
+variable "v1_route_retirements" {
+  description = "Legacy route groups cleared for retirement after their notices and destination checks. Empty keeps every existing route."
+  type        = set(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = length(setsubtract(var.v1_route_retirements, local.v1_route_groups)) == 0
+    error_message = "Use only known legacy route groups for retirement."
+  }
+}
+
 variable "turnstile_site_key" {
   description = "Site key of the Cloudflare Turnstile widget on the login page. The login page renders it, so it is public and passed as a plain env var. Null omits TURNSTILE_SITE_KEY, and the app offers no email sign-in. See README, \"Email sign-in\"."
   type        = string
@@ -219,4 +312,16 @@ variable "alert_notification_channel" {
   description = "Display name of an existing Cloud Monitoring notification channel in this project that every alert policy in the stack notifies. Plan fails unless exactly one channel has that name. Null leaves the policies with no channel."
   type        = string
   default     = null
+}
+
+variable "sign_in_providers" {
+  description = "Social sign-in providers the service mounts, each as a <website name>-<provider>-client-id and -client-secret pair that the owner registers by hand (sign_in_providers.tf). The plan fails while a listed provider's secrets are missing. Empty mounts none, and /login offers no social sign-in."
+  type        = list(string)
+  default     = ["google", "github", "microsoft"]
+  nullable    = false
+
+  validation {
+    condition     = length(setsubtract(var.sign_in_providers, ["google", "github", "microsoft"])) == 0 && length(distinct(var.sign_in_providers)) == length(var.sign_in_providers)
+    error_message = "sign_in_providers must list distinct providers from google, github and microsoft."
+  }
 }

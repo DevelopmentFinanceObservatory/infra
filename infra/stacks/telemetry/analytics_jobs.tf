@@ -1,30 +1,7 @@
-# The analytics repository's thirteen scheduled Cloud Run Jobs, their Cloud
-# Scheduler triggers and their alerts. All thirteen run the one image the
-# repository's Deploy workflow pushes to the analytics Artifact Registry
-# repository (analytics.tf), and each Job's args pick the command, since the
-# image has no entrypoint:
-#
-#   dfo-prod-analytics-dbt        dbt build --target prod, every 4 hours at minute 25
-#   dfo-prod-analytics-edge       python -m dfo_analytics.extract.edge, hourly at minute 5
-#   dfo-prod-analytics-grade      python -m dfo_analytics.grade, daily at 04:30 UTC
-#   dfo-prod-analytics-freshness  dbt source freshness --target prod, every 4 hours at minute 50
-#   dfo-prod-analytics-repos      python -m dfo_analytics.repos, Mondays at 04:00 UTC
-#   dfo-prod-analytics-lighthouse python -m dfo_analytics.lighthouse, Mondays at 05:00 UTC
-#   dfo-prod-analytics-replay     python -m dfo_analytics.replay, Mondays at 06:00 UTC
-#   dfo-prod-analytics-citations  python -m dfo_analytics.citations, the 1st of each month at 06:00 UTC
-#   dfo-prod-analytics-topics-variables  python -m dfo_analytics.topics variables, Mondays at 07:00 UTC
-#   dfo-prod-analytics-topics-turns      python -m dfo_analytics.topics turns, daily at 05:45 UTC
-#   dfo-prod-analytics-topics-specs      python -m dfo_analytics.topics specs, daily at 08:00 UTC
-#   dfo-prod-analytics-call-specs        python -m dfo_analytics.extract.observation_specs, hourly at minute 35, except 04:35 to 06:35
-#   dfo-prod-analytics-ga4-user-ranges   python -m dfo_analytics.extract.ga4_user_ranges, daily at 06:00 UTC
-#
-# var.analytics_jobs_enabled creates everything in this file, the
-# freshness Job also waits for var.analytics_dbt_schedule_enabled, and each
-# probe's (each topics pass's, and the call-specs Job's) Scheduler trigger and
-# absence alert wait for its entry in var.analytics_probes_enabled. The
-# datasets the Jobs write, their accounts and those accounts' dataset grants
-# live in analytics.tf and exist whatever the flag says. README "Analytics
-# jobs" gives the order to switch it on.
+# The analytics repository's scheduled Cloud Run Jobs, their Cloud Scheduler
+# triggers and their alerts. All run one image, and each Job's args pick the
+# command, since the image has no entrypoint. `analytics_jobs_enabled` creates
+# everything here. README "Analytics jobs" gives the order to switch it on.
 
 variable "analytics_jobs_enabled" {
   description = "Creates the analytics Jobs, their Scheduler triggers and alerts, and the grants only a running Job needs (the edge logs bucket, the origin catalogue bucket, the secrets, the replay and topics specs Jobs' invoker grants on the apis service, the deployer's). Needs analytics_jobs_image."
@@ -32,10 +9,9 @@ variable "analytics_jobs_enabled" {
   default     = false
 }
 
-# The image a Job is created with. After that the analytics repository's
-# deploy moves each Job to a new image, and lifecycle.ignore_changes keeps
-# that from reading as drift, so a change here reaches only a Job being
-# created.
+# Only a Job being created takes this image. After that the analytics
+# repository's deploy moves it, and `lifecycle.ignore_changes` keeps that from
+# reading as drift.
 variable "analytics_jobs_image" {
   description = "Image the analytics Jobs are created with, a sha-tagged image of the analytics Artifact Registry repository, such as europe-west1-docker.pkg.dev/prod-fin-observatory/analytics/dfo-analytics:<sha>. Required when analytics_jobs_enabled is true."
   type        = string
@@ -47,9 +23,8 @@ variable "analytics_jobs_image" {
   }
 }
 
-# The scheduled dbt build: the dbt Job's 4-hourly trigger, and the freshness
-# Job, which checks the sources that build reads and so runs only beside it.
-# The dbt Job itself exists with analytics_jobs_enabled alone.
+# The freshness Job checks the sources that the scheduled build reads, so it
+# runs only beside it. The dbt Job itself needs `analytics_jobs_enabled` alone.
 variable "analytics_dbt_schedule_enabled" {
   description = "Creates the dbt Job's 4-hourly trigger and its alert, and the source freshness Job with its trigger and alert. Needs analytics_jobs_enabled."
   type        = bool
@@ -61,9 +36,8 @@ variable "analytics_dbt_schedule_enabled" {
   }
 }
 
-# One switch per probe for its trigger and its absence alert. The probe's Job,
-# account, secrets and tables exist whatever it says, so a canary execution
-# can run before the trigger does (README "Analytics jobs").
+# A probe's Job, account, secrets and tables exist whatever this says, so a
+# canary execution can run before the trigger does (README "Analytics jobs").
 variable "analytics_probes_enabled" {
   description = "Creates a probe's Cloud Scheduler trigger and its not-succeeding alert, by probe name (repos, lighthouse, replay, citations, topics-variables, topics-turns, topics-specs, call-specs). A probe missing from the map, or false, keeps its Job and has no trigger and no absence alert. Needs analytics_jobs_enabled. Switch a probe on after its canary execution has written valid rows."
   type        = map(bool)
@@ -103,8 +77,6 @@ variable "analytics_grade_decision_backend" {
 }
 
 locals {
-  # Each grader backend's key variable and secret. The grade Job mounts the
-  # selected backend's alone.
   analytics_grade_backend_keys = {
     jev    = { variable = "TYPESAFE_API_KEY", secret = google_secret_manager_secret.analytics_grader_typesafe.secret_id }
     gemini = { variable = "GOOGLE_API_KEY", secret = google_secret_manager_secret.analytics_grader_gemini.secret_id }
@@ -115,12 +87,10 @@ locals {
 locals {
   analytics_jobs_count = var.analytics_jobs_enabled ? 1 : 0
 
-  # The probes, each with the hours its absence alert looks back (the weekly
-  # period plus a day, the monthly period plus four days, or 26 hours for the
-  # daily topics turns and specs passes, which evaluate every 300 s as the
-  # grade alert does) and the least
-  # evaluation interval Cloud Monitoring allows for a PromQL condition that
-  # looks that far back: 1 hour from 8 to 16 days, 6 hours from 32 to 93 days
+  # The hours each absence alert looks back: a week plus a day, a month plus
+  # four days, or a day plus two hours. The interval is the shortest that Cloud
+  # Monitoring allows for a PromQL condition over that window: 1 hour from 8 to
+  # 16 days, 6 hours from 32 to 93 days
   # (docs.cloud.google.com/monitoring/alerts/using-promql).
   analytics_probes = {
     repos      = { lookback_hours = 192, evaluation_interval = "3600s" }
@@ -128,49 +98,39 @@ locals {
     replay     = { lookback_hours = 192, evaluation_interval = "3600s" }
     citations  = { lookback_hours = 840, evaluation_interval = "21600s" }
 
-    # The topics passes: the variables pass weekly like the probes, and the
-    # daily turns and specs passes with the grader's 26-hour window.
     "topics-variables" = { lookback_hours = 192, evaluation_interval = "3600s" }
     "topics-turns"     = { lookback_hours = 26, evaluation_interval = "300s" }
     "topics-specs"     = { lookback_hours = 26, evaluation_interval = "300s" }
   }
 
-  # Every key of var.analytics_probes_enabled. The hourly call-specs Job has a
-  # switch like a probe but alerts through analytics_job_not_succeeding, as
-  # the dbt and edge Jobs do, so it has no entry in local.analytics_probes.
+  # The hourly call-specs Job has a switch like a probe but alerts through
+  # `analytics_job_not_succeeding`, so it has no entry in `analytics_probes`.
   analytics_probe_switches = concat(keys(local.analytics_probes), ["call-specs"])
 
   analytics_probes_active = [for name in local.analytics_probe_switches : name if lookup(var.analytics_probes_enabled, name, false)]
 
-  # Written by the edge-logs Logpush job into the bucket this stack's
-  # edge_logs.tf creates, named here because that file lands on its own
-  # branch. The bucket must exist before the flag is switched on.
+  # Created by edge_logs.tf. The bucket must exist before the flag is switched
+  # on.
   analytics_edge_logs_bucket = "${var.namespace}-edge-logs-${var.project_id}"
 
-  # The apis stack's origin catalogue bucket (origin_catalogue.tf there),
-  # which the topics variables pass reads.
+  # Created by the apis stack (origin_catalogue.tf).
   analytics_origin_catalogue_bucket = "${var.namespace}-origin-catalogue-${var.project_id}"
 
-  # Copied from the ai stack's langfuse_base_url and
-  # langfuse_tracing_environment (infra/stacks/ai/main.tf). The grader reads
-  # the deployed traces langfuse_export holds for that environment and posts
+  # Copied from the ai stack's `langfuse_base_url` and
+  # `langfuse_tracing_environment` (infra/stacks/ai/main.tf). The grader posts
   # its scores to the same Langfuse project.
   analytics_langfuse_base_url    = "https://cloud.langfuse.com"
   analytics_langfuse_environment = "${var.namespace}-ai"
 
-  # The grader's lease lapses after this many minutes, and its README asks for
-  # a task timeout of at most that, so the Job's timeout derives from it.
+  # The grader's lease lapses after this many minutes, and the task timeout may
+  # be at most that, so the Job's timeout derives from it.
   analytics_grade_run_timeout_minutes = 60
 
-  # The apis service the replay Job calls, by its deterministic Cloud Run URL,
-  # which is also the audience of the ID token the Job sends, since prod's
-  # apis service admits only callers holding roles/run.invoker
-  # (analytics_replay_apis_invoker below). The name follows the apis stack's
-  # "${var.namespace}-apis".
+  # The deterministic Cloud Run URL, which is also the audience of the ID token
+  # the Jobs send. The name follows the apis stack's "${var.namespace}-apis".
   analytics_apis_service_name = "${var.namespace}-apis"
   analytics_apis_url          = "https://${local.analytics_apis_service_name}-${data.google_project.this.number}.${var.region}.run.app"
 
-  # The topics passes carry the same project, dataset and cap settings.
   analytics_topics_env = {
     TOPICS_BQ_PROJECT  = var.project_id
     TOPICS_DATASET     = google_bigquery_dataset.analytics_job["topics"].dataset_id
@@ -180,19 +140,17 @@ locals {
     TOPICS_RUN_DEADLINE_MINUTES = "50"
   }
 
-  # The site's launch day, the first day of the GA4 user ranges Job's
-  # since_floor range and of its first week and month.
+  # The site's launch day, where the GA4 user ranges start.
   ga4_user_ranges_floor = "2026-10-05"
 
-  # Every Job has max_retries = 0, so a failed run is one failed execution and
-  # the next scheduled run is the retry. Each Job's timeout keeps one execution
-  # from overlapping the next trigger.
+  # Every Job has `max_retries = 0`, so the next scheduled run is the retry.
+  # Each timeout keeps one execution from overlapping the next trigger.
   analytics_jobs = {
     dbt = {
       account = google_service_account.analytics["runner"]
       args    = ["dbt", "build", "--target", "prod"]
-      # dbt's own per-query timeout is 1800 s (the prod target in the
-      # analytics repository's dbt/profiles.yml).
+      # Above dbt's per-query timeout of 1800 s (the analytics repository's
+      # dbt/profiles.yml).
       timeout  = "2700s"
       memory   = "1Gi"
       schedule = "25 */4 * * *"
@@ -237,9 +195,9 @@ locals {
         (local.analytics_grade_backend_key.variable) = local.analytics_grade_backend_key.secret
       }
     }
-    # Fails when a source's newest row is older than the error threshold its
-    # dbt/models/sources.yml entry sets in the analytics repository. Runs as
-    # the dbt account, which reads every source.
+    # Fails when a source's newest row is older than the error threshold in the
+    # analytics repository's dbt/models/sources.yml. Runs as the dbt account,
+    # which reads every source.
     freshness = {
       account  = google_service_account.analytics["runner"]
       args     = ["dbt", "source", "freshness", "--target", "prod", "--project-dir", "dbt", "--profiles-dir", "dbt"]
@@ -249,8 +207,6 @@ locals {
       env      = {}
       secrets  = {}
     }
-    # The four probes run weekly or monthly, so each timeout is far from the
-    # next trigger and sized to the run alone.
     repos = {
       account  = google_service_account.analytics_job["repos"]
       args     = ["python", "-m", "dfo_analytics.repos"]
@@ -265,11 +221,8 @@ locals {
         GITHUB_TOKEN = google_secret_manager_secret.analytics_probe["repos_github_token"].secret_id
       }
     }
-    # 5 URLs measured 3 times each, 15 measurements in sequence. A measurement
-    # makes up to three PageSpeed Insights calls of up to 180 seconds each,
-    # with a 10 s and a 20 s backoff between them. The worst case is 15 x (3 x
-    # 180 s + 30 s) = 8,550 s, about 2.4 hours, so the timeout is 3 hours. A
-    # run with no failed tries takes a few minutes.
+    # Worst case: 15 measurements x (3 calls x 180 s + 30 s of backoff) = 8,550
+    # s.
     lighthouse = {
       account  = google_service_account.analytics_job["lighthouse"]
       args     = ["python", "-m", "dfo_analytics.lighthouse"]
@@ -284,11 +237,9 @@ locals {
         PSI_API_KEY = google_secret_manager_secret.analytics_probe["lighthouse_psi_api_key"].secret_id
       }
     }
-    # VERIFY_PRINCIPAL is the apis stack's verify principal
-    # (verify_principal.tf), which opens the share sample and the analysis
-    # verify routes alone. EXPORT_ID_HMAC_KEY is the website stack's event
-    # export key (event_export.tf), so the Job's share_digest equals the
-    # export's digest of the same shareId.
+    # `VERIFY_PRINCIPAL` opens the share sample and the analysis verify routes
+    # alone. `EXPORT_ID_HMAC_KEY` is the website's event export key, so the
+    # Job's `share_digest` equals the export's digest of the same `shareId`.
     replay = {
       account  = google_service_account.analytics_job["replay"]
       args     = ["python", "-m", "dfo_analytics.replay"]
@@ -306,10 +257,8 @@ locals {
         EXPORT_ID_HMAC_KEY = "${var.namespace}-website-export-hmac-key"
       }
     }
-    # The three providers run in parallel threads, each asking 60 times in
-    # sequence, and each ask is capped at 20 minutes. A month's run takes
-    # a few hours, bounded by the slowest provider. The 24-hour timeout ends
-    # only a pathological month, far inside the monthly trigger.
+    # Each of three parallel providers asks 60 times in sequence, capped at 20
+    # minutes an ask. The timeout ends only a pathological month.
     citations = {
       account  = google_service_account.analytics_job["citations"]
       args     = ["python", "-m", "dfo_analytics.citations"]
@@ -325,10 +274,8 @@ locals {
         GEMINI_API_KEY = google_secret_manager_secret.analytics_probe["citations_gemini_api_key"].secret_id
       }
     }
-    # Replaces web_history.ga4_user_ranges with GA4 Data API users over each
-    # range. 06:00 UTC, when yesterday has been over for six hours in the
-    # property's time zone (Etc/GMT). A run makes a few Data API calls and
-    # one truncating load job.
+    # At 06:00 UTC yesterday has been over for six hours in the property's time
+    # zone (Etc/GMT).
     "ga4-user-ranges" = {
       account  = google_service_account.analytics_job["ga4-ranges"]
       args     = ["python", "-m", "dfo_analytics.extract.ga4_user_ranges"]
@@ -346,17 +293,14 @@ locals {
   }
 
   analytics_jobs_topics = {
-    # One Job per pass, since each pass has its own account, env, secrets and
-    # schedule, and one Job's absence and failure alerts then name the pass.
-    # The Jobs read the dbt seed dbt/seeds/topic_taxonomy.csv from the image's
-    # /app, so TOPICS_TAXONOMY_PATH is left unset. Each run stops starting
-    # chunks 50 minutes in (TOPICS_RUN_DEADLINE_MINUTES) and exits 0, inside
-    # the 3600 s task timeout. The variables and turns passes and the grader
-    # share the TypeSafe key (specs calls no model), so they do not overlap:
-    # the grader starts at 04:30 with a 60-minute timeout, turns at 05:45
-    # daily, and variables on Mondays at 07:00, after turns' timeout. Specs
-    # runs an hour later. Each variables request carries about 2,000 input
-    # tokens, so its items are capped at 20,000.
+    # One Job per pass, so that each has its own account and schedule, and an
+    # alert names the pass. Each run stops starting chunks at
+    # `TOPICS_RUN_DEADLINE_MINUTES` and exits 0, inside the task timeout. The
+    # variables and turns passes and the grader share the TypeSafe key, so their
+    # times do not overlap: the grader at 04:30 and turns at 05:45 daily, and
+    # variables on Mondays at 07:00, each with a 60-minute timeout. Specs calls
+    # no model. Each variables request takes about 2,000 input tokens, so its
+    # items are capped at 20,000.
     "topics-variables" = {
       account  = google_service_account.analytics_job["topic-vars"]
       args     = ["python", "-m", "dfo_analytics.topics", "variables"]
@@ -390,12 +334,8 @@ locals {
         LANGFUSE_SECRET_KEY = "${var.namespace}-langfuse-secret-key"
       }
     }
-    # The apis service, called as the replay Job calls it, and the analytics
-    # dataset the pass reads request paths from (stg_log_lines). A members
-    # call can materialise the spec, which takes one of the apis instance's
-    # materialise permits (materialise_max_concurrency, 2), and the members
-    # door refuses 503 at once while they are all held. One call at a time
-    # leaves a warm instance a permit for Studio and API readers.
+    # The records credential admits only the members and exact version inputs
+    # reads.
     "topics-specs" = {
       account  = google_service_account.analytics_job["topic-specs"]
       args     = ["python", "-m", "dfo_analytics.topics", "specs"]
@@ -409,22 +349,18 @@ locals {
         TOPICS_ANALYTICS_DATASET = google_bigquery_dataset.analytics["analytics"].dataset_id
         TOPICS_CONCURRENCY       = "1"
       })
-      secrets = {}
+      secrets = {
+        TOPICS_RECORDS_PRINCIPAL = "${var.namespace}-records-principal"
+      }
     }
   }
 
-  # Reads the Langfuse observations langfuse_export holds for the same
-  # environment as the grader and writes their specs to langfuse_specs, which
-  # the Job creates. Hourly at minute 35, after the export (minute 0, 1,800 s
-  # timeout) has finished, so the next dbt build, at minute 25 of the next
-  # 4-hourly mark, reads the run. Observations loaded later are registered on
-  # the next run. The Job
-  # shares the Langfuse key with the export and the grader, and its times keep
-  # them apart: a run's 20-minute deadline ends it by minute 55, clear of the
-  # export at minute 0, and the hours 04:00 to 06:59 are skipped, clear of the
-  # grader (04:30, 60-minute timeout) and the topics turns pass (05:45,
-  # 60-minute timeout). The task timeout of 20 minutes ends any run by minute
-  # 55, before the export starts.
+  # Runs after the hourly export (minute 0, 1,800 s timeout), so that the next
+  # dbt build at minute 25 reads the run. The Job shares the Langfuse key with
+  # the export, the grader and the topics turns pass, and its times keep them
+  # apart. The 20-minute timeout ends a run by minute 55, before the export, and
+  # the schedule skips 04:00 to 06:59, when the grader (04:30) and the turns
+  # pass (05:45) run with 60-minute timeouts.
   analytics_jobs_call_specs = {
     "call-specs" = {
       account  = google_service_account.analytics_job["call-specs"]
@@ -451,24 +387,21 @@ locals {
     if var.analytics_jobs_enabled && (name != "freshness" || var.analytics_dbt_schedule_enabled)
   }
 
-  # One accessor grant per Job and secret it mounts.
   analytics_job_secret_grants = merge([
     for name, job in local.analytics_jobs_created : {
       for env_name, secret in job.secrets : "${name} ${env_name}" => { job = name, secret = secret }
     }
   ]...)
 
-  # The dbt trigger waits for analytics_dbt_schedule_enabled, and a probe's or
-  # the call-specs Job's for its analytics_probes_enabled entry.
   analytics_job_triggers = {
     for name, job in local.analytics_jobs_created : name => job
     if(name != "dbt" || var.analytics_dbt_schedule_enabled) && (!contains(local.analytics_probe_switches, name) || contains(local.analytics_probes_active, name))
   }
 }
 
-# Both APIs are on in prod already (the apis and ai stacks use them). Declaring
-# them here keeps this stack's applies independent of those stacks, and
-# disable_on_destroy = false leaves them on for the other owners.
+# The apis and ai stacks use both APIs too. Declaring them here keeps this
+# stack's applies independent, and `disable_on_destroy = false` leaves them on
+# for the other stacks.
 resource "google_project_service" "analytics_jobs" {
   for_each = var.analytics_jobs_enabled ? toset(["run.googleapis.com", "cloudscheduler.googleapis.com"]) : toset([])
 
@@ -476,12 +409,6 @@ resource "google_project_service" "analytics_jobs" {
   disable_on_destroy = false
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# What only a running Job needs
-# ─────────────────────────────────────────────────────────────────────────────
-
-# objectViewer lists and reads the objects. The extract never reads the
-# bucket's own metadata.
 resource "google_storage_bucket_iam_member" "analytics_edge_logs_reader" {
   count = local.analytics_jobs_count
 
@@ -490,7 +417,6 @@ resource "google_storage_bucket_iam_member" "analytics_edge_logs_reader" {
   member = google_service_account.analytics_job["edge"].member
 }
 
-# The variables pass reads the origin catalogue the apis stack's job writes.
 resource "google_storage_bucket_iam_member" "analytics_origin_catalogue_reader" {
   count = contains(keys(local.analytics_jobs_created), "topics-variables") ? 1 : 0
 
@@ -499,13 +425,11 @@ resource "google_storage_bucket_iam_member" "analytics_origin_catalogue_reader" 
   member = google_service_account.analytics_job["topic-vars"].member
 }
 
-# The caller HMAC key and the verify principal are owned by the apis stack
-# (caller_hmac_key.tf, verify_principal.tf), the export ID key by the website
-# stack (event_export.tf), and the Langfuse keys are made by hand and read by
-# the ai stack, so each grant is on that secret alone. The edge extract mounts
-# the same caller key as the website and dfo-apis, so one client carries one
-# caller in all three. The apis stack applies before this one, and the
-# website stack has created its key wherever event_export_enabled is on.
+# The caller HMAC key and the verify principal belong to the apis stack, which
+# applies before this one, and the export ID key to the website stack, which
+# creates it where `event_export_enabled` is on. The Langfuse keys are made by
+# hand. The edge extract mounts the same caller key as the website and dfo-apis,
+# so one client has one caller id in all three.
 resource "google_secret_manager_secret_iam_member" "analytics_job_secret_accessor" {
   for_each = local.analytics_job_secret_grants
 
@@ -515,10 +439,8 @@ resource "google_secret_manager_secret_iam_member" "analytics_job_secret_accesso
   member    = local.analytics_jobs_created[each.value.job].account.member
 }
 
-# The replay Job calls the apis service with an ID token minted as its own
-# account, and prod's service admits only callers holding roles/run.invoker.
-# The grant lives here, beside the account, as the website's and ai's live in
-# theirs, since the apis stack applies first and cannot name it.
+# Prod's apis service admits only callers with roles/run.invoker. The grant is
+# here because the apis stack applies first and cannot name this account.
 resource "google_cloud_run_v2_service_iam_member" "analytics_replay_apis_invoker" {
   count = contains(keys(local.analytics_jobs_created), "replay") ? 1 : 0
 
@@ -529,7 +451,6 @@ resource "google_cloud_run_v2_service_iam_member" "analytics_replay_apis_invoker
   member   = google_service_account.analytics_job["replay"].member
 }
 
-# The topics specs pass calls the apis service as the replay Job does.
 resource "google_cloud_run_v2_service_iam_member" "analytics_topics_apis_invoker" {
   count = contains(keys(local.analytics_jobs_created), "topics-specs") ? 1 : 0
 
@@ -540,10 +461,6 @@ resource "google_cloud_run_v2_service_iam_member" "analytics_topics_apis_invoker
   member   = google_service_account.analytics_job["topic-specs"].member
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Jobs
-# ─────────────────────────────────────────────────────────────────────────────
-
 resource "google_cloud_run_v2_job" "analytics" {
   for_each = local.analytics_jobs_created
 
@@ -551,7 +468,7 @@ resource "google_cloud_run_v2_job" "analytics" {
   location = var.region
   project  = var.project_id
 
-  # The Jobs hold no state, so switching the flag off may delete them.
+  # The Jobs have no state, so switching the flag off may delete them.
   deletion_protection = false
 
   template {
@@ -579,8 +496,7 @@ resource "google_cloud_run_v2_job" "analytics" {
           }
         }
 
-        # Read at `latest` when an execution starts, as the website mounts
-        # the caller key.
+        # Read at `latest` when an execution starts.
         dynamic "env" {
           for_each = each.value.secrets
           content {
@@ -595,9 +511,7 @@ resource "google_cloud_run_v2_job" "analytics" {
         }
       }
 
-      # No vpc_access. The Jobs reach BigQuery, Cloud Storage, Langfuse Cloud,
-      # the model and search APIs and the apis service's run.app URL over the
-      # public internet.
+      # No `vpc_access`: everything the Jobs reach is on the public internet.
     }
   }
 
@@ -627,10 +541,8 @@ output "analytics_job_names" {
   value       = { for name, job in google_cloud_run_v2_job.analytics : name => job.name }
 }
 
-# The analytics deploy moves each Job to the new image with
-# `gcloud run jobs update --image`, which needs roles/run.developer on the Job
-# and actAs on the account the new revision runs as. Each grant names one Job
-# or one account, as the deployer's registry grant names one repository.
+# `gcloud run jobs update --image` needs roles/run.developer on the Job and
+# actAs on the account the new revision runs as.
 resource "google_cloud_run_v2_job_iam_member" "analytics_deployer_developer" {
   for_each = google_cloud_run_v2_job.analytics
 
@@ -641,9 +553,9 @@ resource "google_cloud_run_v2_job_iam_member" "analytics_deployer_developer" {
   member   = google_service_account.analytics_deployer.member
 }
 
-# One grant per account. The freshness Job runs as the dbt Job's account,
-# whose grant is the dbt entry's, since two resources holding one binding
-# would remove it for both when either is destroyed.
+# The freshness Job runs as the dbt Job's account, whose grant is the dbt
+# entry's. Two resources with one binding would remove it for both when either
+# is destroyed.
 resource "google_service_account_iam_member" "analytics_deployer_act_as" {
   for_each = { for name, job in local.analytics_jobs_created : name => job if name != "freshness" }
 
@@ -652,12 +564,6 @@ resource "google_service_account_iam_member" "analytics_deployer_act_as" {
   member             = google_service_account.analytics_deployer.member
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Scheduler
-# ─────────────────────────────────────────────────────────────────────────────
-
-# One identity for the triggers. It runs as nothing and holds only
-# roles/run.invoker on each Job, which runs it with no overrides.
 resource "google_service_account" "analytics_scheduler" {
   count = local.analytics_jobs_count
 
@@ -676,8 +582,6 @@ resource "google_cloud_run_v2_job_iam_member" "analytics_scheduler_invoker" {
   member   = google_service_account.analytics_scheduler[0].member
 }
 
-# The Cloud Run Admin API's run call, as the ai stack's langfuse_export
-# trigger makes.
 resource "google_cloud_scheduler_job" "analytics" {
   for_each = local.analytics_job_triggers
 
@@ -702,12 +606,6 @@ resource "google_cloud_scheduler_job" "analytics" {
   ]
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Alerts
-# ─────────────────────────────────────────────────────────────────────────────
-
-# The hours each Job's analytics_job_not_succeeding policy looks back, for
-# the Jobs that have one.
 locals {
   analytics_job_not_succeeding_hours = {
     dbt               = 9
@@ -718,27 +616,17 @@ locals {
   }
 }
 
-# The edge Job alerts when no execution has succeeded for three hours, as
-# export_job_not_succeeding (alerts.tf) does for the export Jobs. The 4-hourly
-# dbt and freshness Jobs use nine hours. Two successes are four hours apart, a
-# single failed run stretches that to eight, and the ninth hour is slack. That
-# covers a failing run, a paused trigger and a deleted Job alike. A single failed
-# run raises nothing, since the next one retries it. The dbt build
-# replaces the last three days, and the edge extract reads objects for three
-# days after they land. The freshness Job runs every 4 hours, and
-# analytics_job_failed below also alerts on each failed freshness run. The
-# call-specs Job skips three runs a night, 04:35 to 06:35, so its last
-# success and the next can be four hours apart; its window is five hours,
-# which also covers one failed run beside the gap. The daily GA4 user ranges
-# Job's window is 26 hours, a day's schedule plus two hours, as the grade
-# policy's is. The condition is PromQL, as the grade policy's is: it returns 1 when the window's succeeded
-# executions sum to less than one, and when the series is absent, so it also
-# fires for a Job that has never succeeded, which a condition_absent misses
-# because it needs a data point written after the policy is created. It is
-# evaluated every 5 minutes over stored data, so a policy created with no
-# success in the window before it opens within minutes and closes after the
-# Job's first success. The dbt policy exists once the dbt trigger does, and
-# the call-specs policy once its switch in var.analytics_probes_enabled is on.
+# A single failed run of an hourly or 4-hourly Job raises nothing, since the
+# next run makes it good. The edge Job has three hours. The 4-hourly dbt and
+# freshness Jobs have nine: one failed run puts eight hours between two
+# successes, and the ninth is slack. The call-specs Job skips 04:35 to 06:35, so
+# two successes can be four hours apart, and its fifth hour covers one failed
+# run beside the gap. The daily GA4 user ranges Job has a day plus two hours.
+#
+# The PromQL condition also fires when the series is absent, so it catches a Job
+# that has never succeeded. A `condition_absent` misses that, because it needs a
+# data point written after the policy is created. A new policy with no success
+# in its window opens within minutes and closes after the first success.
 resource "google_monitoring_alert_policy" "analytics_job_not_succeeding" {
   for_each = { for name, job in local.analytics_job_triggers : name => local.analytics_job_not_succeeding_hours[name] if contains(keys(local.analytics_job_not_succeeding_hours), name) }
 
@@ -763,16 +651,12 @@ resource "google_monitoring_alert_policy" "analytics_job_not_succeeding" {
   }
 }
 
-# A failed run of these Jobs alerts at once, as export_job_failed (alerts.tf)
-# does. The grader and the GA4 user ranges Job run once a day, so a failed run
-# waits a day for its retry, and the four probes and the topics passes a week or a month, or a day for
-# the turns pass. A failed freshness run is the
-# alert itself: a source the dbt build reads has stopped arriving, or the
-# build has stopped writing it. A probe whose trigger stops firing fails no
-# run, and analytics_probe_not_succeeding below catches it. The hourly
-# call-specs Job has no failure alert: its next run is the retry, and
-# analytics_job_not_succeeding catches a run of failures, as for the dbt and
-# edge Jobs. The rows it loses alert through analytics_call_specs_lost below.
+# A failed run alerts at once for Jobs whose next run is a day or more away, and
+# for freshness, whose failure is the alert itself: a source the dbt build reads
+# has stopped arriving, or the build has stopped writing it. The dbt, edge and
+# call-specs Jobs are left out, since `analytics_job_not_succeeding` catches a
+# run of failures, and the rows call-specs loses alert through
+# `analytics_call_specs_lost`.
 resource "google_monitoring_alert_policy" "analytics_job_failed" {
   for_each = { for name, job in local.analytics_jobs_created : name => job if contains(["grade", "freshness", "repos", "lighthouse", "replay", "citations", "topics-variables", "topics-turns", "topics-specs", "ga4-user-ranges"], name) }
 
@@ -803,12 +687,10 @@ resource "google_monitoring_alert_policy" "analytics_job_failed" {
   }
 }
 
-# One day's schedule plus two hours' slack. A condition_absent caps the
-# absence at 23.5 hours, so this is a PromQL condition, as
-# export_job_not_succeeding (alerts.tf) is: it returns 1 when the window's
-# succeeded executions sum to less than one, and when the series is absent.
-# It is evaluated over stored data, so it alerts within minutes of the flag
-# being switched on and closes after the Job's first success.
+# One day's schedule plus two hours' slack. A `condition_absent` caps the
+# absence at 23.5 hours, so this is PromQL, as in
+# `analytics_job_not_succeeding`. It opens within minutes of the flag being
+# switched on and closes after the Job's first success.
 resource "google_monitoring_alert_policy" "analytics_grade_not_succeeding" {
   count = local.analytics_jobs_count
 
@@ -833,20 +715,9 @@ resource "google_monitoring_alert_policy" "analytics_grade_not_succeeding" {
   }
 }
 
-# The probes' version of the grade policy: no succeeded execution in a
-# week plus a day for the three weekly probes, and in a month plus four days
-# for the monthly citation probe, and the topics passes use the same shape: a
-# week plus a day for variables and specs, 26 hours for the daily turns pass.
-# It catches a paused trigger or a deleted Job, which fail no run, whether or
-# not the freshness Job exists. It exists only for a probe switched on in
-# var.analytics_probes_enabled, whose canary execution has already succeeded,
-# so it opens only if the probe then stops succeeding. Cloud Monitoring lets a
-# PromQL condition that looks back 8 to 16 days evaluate hourly at most, and
-# one that looks back 32 to 93 days every 6 hours, so the weekly probes and
-# the topics variables pass evaluate every 3600 s, the citation probe every
-# 21600 s, and the turns and specs passes, whose 26-hour window is shorter than
-# that range, every 300 s as the grade policy does (local.analytics_probes). The hourly call-specs Job is not among them: its
-# absence alert is analytics_job_not_succeeding.
+# Catches a paused trigger or a deleted Job, which fail no run. It exists only
+# for a probe switched on in `analytics_probes_enabled`, whose canary execution
+# has already succeeded, so it opens only if the probe then stops succeeding.
 resource "google_monitoring_alert_policy" "analytics_probe_not_succeeding" {
   for_each = { for name in local.analytics_probes_active : name => local.analytics_probes[name] if contains(keys(local.analytics_probes), name) && contains(keys(local.analytics_jobs_created), name) }
 
@@ -871,15 +742,12 @@ resource "google_monitoring_alert_policy" "analytics_probe_not_succeeding" {
   }
 }
 
-# The edge extract records an object it cannot decompress as unreadable, and
-# one EDGE_REJECT_OBJECTS names as rejected, and reads neither again. An
-# object deleted between the listing and the read is skipped unrecorded. In
-# all three cases the object's deliveries are lost however the run ends. The
-# run's last stdout line, `run summary:` followed by key=value counts, carries
-# `rejected=<n>`, `unreadable=<n>` and `deleted=<n>`, and this metric counts
-# the summaries where any of them is above zero, with the filter the analytics
-# repository's README documents. Counts carry no leading zero, so [1-9]
-# matches any count from 1 up.
+# The extract never reads again an object it records as `unreadable` (it cannot
+# be decompressed) or `rejected` (`EDGE_REJECT_OBJECTS` names it), and one
+# `deleted` between the listing and the read is skipped. The object's deliveries
+# are lost however the run ends, so this counts the run summaries where any of
+# the three is above zero. Counts have no leading zero, so [1-9] matches any
+# count from 1 up.
 resource "google_logging_metric" "analytics_edge_objects_lost" {
   count = local.analytics_jobs_count
 
@@ -899,8 +767,7 @@ resource "google_logging_metric" "analytics_edge_objects_lost" {
   }
 }
 
-# Waits out the new metric's propagation to Cloud Monitoring before the alert
-# policy names it.
+# Waits for the new metric to reach Cloud Monitoring before the policy names it.
 resource "time_sleep" "analytics_edge_objects_lost_metric_propagation" {
   count = local.analytics_jobs_count
 
@@ -926,8 +793,8 @@ resource "google_monitoring_alert_policy" "analytics_edge_objects_lost" {
       threshold_value = 0
       duration        = "0s"
 
-      # ALIGN_SUM, since Cloud Logging writes a zero sample in the interval
-      # beside each non-zero one, which ALIGN_COUNT would count as a run.
+      # `ALIGN_SUM`, since Cloud Logging writes a zero sample in the interval
+      # beside each non-zero one, which `ALIGN_COUNT` would count as a run.
       aggregations {
         alignment_period   = "300s"
         per_series_aligner = "ALIGN_SUM"
@@ -942,11 +809,8 @@ resource "google_monitoring_alert_policy" "analytics_edge_objects_lost" {
   }
 }
 
-# The call-specs Job logs one structured line, jsonPayload event
-# "observation_spec_lost" with the fields observation_id and last_status, for
-# each observation row that fails its last attempt. The run itself succeeds, so
-# no Job policy sees it. The metric counts those lines, as
-# analytics_edge_objects_lost does for the edge extract.
+# The Job logs one `observation_spec_lost` line for each observation row that
+# fails its last attempt. The run itself succeeds, so no Job policy sees it.
 resource "google_logging_metric" "analytics_call_specs_lost" {
   count = local.analytics_jobs_count
 
@@ -991,7 +855,6 @@ resource "google_monitoring_alert_policy" "analytics_call_specs_lost" {
       threshold_value = 0
       duration        = "0s"
 
-      # ALIGN_SUM, as for the edge metric.
       aggregations {
         alignment_period   = "300s"
         per_series_aligner = "ALIGN_SUM"
@@ -1006,15 +869,11 @@ resource "google_monitoring_alert_policy" "analytics_call_specs_lost" {
   }
 }
 
-# dbt prints one result line per test, and a test at severity warn that finds
-# rows prints `<n> of <total> WARN <rows> <test name> ...` and lets the build
-# succeed, so no Job policy sees it. The three reconciliation tests compare a
-# producer's feeds per day: assert_reconcile_dfo_apis, assert_reconcile_mcp and
-# assert_reconcile_studio. Two more warn-severity tests guard the delivery-line
-# cutover: assert_backfill_deliveries_counts_are_frozen and
-# assert_delivery_line_cutover_vars_match_the_data. The metric counts their
-# WARN result lines, as analytics_edge_objects_lost does for the edge extract.
-# The dbt Job runs every 4 hours, so a standing warning logs again each run.
+# A dbt test at severity warn that finds rows lets the build succeed, so no Job
+# policy sees it. The metric counts the WARN result lines of three
+# reconciliation tests, which compare a producer's feeds per day, and of two
+# that guard the delivery-line cutover. A standing warning logs again on each
+# 4-hourly run.
 resource "google_logging_metric" "analytics_reconcile_warned" {
   count = local.analytics_jobs_count
 
@@ -1059,14 +918,11 @@ resource "google_monitoring_alert_policy" "analytics_reconcile_warned" {
       threshold_value = 0
       duration        = "0s"
 
-      # ALIGN_SUM, as for the edge metric. The metric writes zero samples
-      # between runs, so a window shorter than the gap between two runs'
-      # WARN lines closes the incident after each run and opens a new one on
-      # the next. Runs start every 4 hours and last at most 2700 s (the Job
-      # timeout), so a standing warning's lines are at most 17100 s apart. The
-      # 18000 s window adds 900 s for Scheduler and start-up latency, and
-      # keeps one incident open for as long as the warning stands. Cloud
-      # Monitoring caps an alert condition's alignment period at 90000 s.
+      # The metric writes zero samples between runs, so a window shorter than
+      # the gap between two runs' WARN lines would close the incident and open a
+      # new one each run. That gap is at most 17100 s: 4 hours plus the 2700 s
+      # Job timeout. The 18000 s window adds 900 s for start-up latency. Cloud
+      # Monitoring caps an alignment period at 90000 s.
       aggregations {
         alignment_period   = "18000s"
         per_series_aligner = "ALIGN_SUM"
@@ -1076,9 +932,8 @@ resource "google_monitoring_alert_policy" "analytics_reconcile_warned" {
 
   notification_channels = local.alert_notification_channels
 
-  # The incident closes once the 18000 s window holds no WARN line, five hours
-  # after the last one. auto_close, also five hours, closes it if the metric
-  # stops reporting.
+  # Closes the incident if the metric stops reporting. Otherwise it closes once
+  # the 18000 s window has no WARN line.
   alert_strategy {
     auto_close = "18000s"
   }
