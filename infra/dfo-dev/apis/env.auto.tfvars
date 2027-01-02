@@ -58,13 +58,13 @@ search_catalogue_gemini_api_key_secret_id = "dfo-dev-search-catalogue-gemini-api
 # identities keep access until the rollback window passes.
 gemini_api_key_retained_secret_ids = ["dfo-dev-gemini-api-key"]
 
-# The servers that production runs, so that dev tests at its size. A server uses
-# about one processor, so a busy one answers slowly, and eight requests each
-# makes Cloud Run spread them. Leaving the concurrency out later keeps the 8.
+# Production's size of server, and fewer of them. A server uses about one
+# processor, so a busy one answers slowly, and eight requests each makes Cloud
+# Run spread them. Leaving the concurrency out later keeps the 8.
 apis_cpu                     = "1"
 apis_memory                  = "4Gi"
-apis_min_instances           = 2
-apis_max_instances           = 10
+apis_min_instances           = 1
+apis_max_instances           = 3
 apis_max_request_concurrency = 8
 
 # 1,000 MiB. Two renders at once under the default of 1,440 MiB can pass 4 GiB.
