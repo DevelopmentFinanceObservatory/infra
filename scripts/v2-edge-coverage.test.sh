@@ -53,7 +53,7 @@ render() {
 on="$(render true)"
 off="$(render false)"
 jq -e '.limit | contains("\"/api/v1/\"") and contains("\"/api/legacy-search/\"") and
-    contains("eq \"/v2\"") and contains("\"/v2/\"") and contains("\"/v2/mcp/\"")' <<<"$on"
+    contains("eq \"/v2\"") and contains("\"/v2/\"") and (contains("mcp") | not)' <<<"$on"
 jq -e '.limit | contains("\"/api/legacy-search/\"") and (contains("\"/v2/\"") | not)' <<<"$off"
 jq -e '.log.where.and | .[0] == {key:"ClientRequestMethod",operator:"eq",value:"GET"} and
     (.[1].or | all(.key == "ClientRequestPath" and .operator == "startsWith")) and

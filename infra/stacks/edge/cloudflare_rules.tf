@@ -7,9 +7,9 @@ locals {
   # one-data-commons. That is ONE's own origin, and the exposure is accepted.
   origin_hosts = [var.domain, local.preview_host, local.mcp_host]
 
-  # /mcp and /v2/mcp have no edge limit: MCP connectors such as Claude.ai and
-  # ChatGPT call them from a few shared egress addresses, so a per-IP limit
-  # would block every user of a connector at once.
+  # /mcp has no edge limit: MCP connectors such as Claude.ai and ChatGPT call it
+  # from a few shared egress addresses, so a per-IP limit would block every user
+  # of a connector at once.
   api_path_prefixes = [
     "/api/v1/",
     "/api/search",
@@ -19,7 +19,6 @@ locals {
 
   # The Pro plan allows two rate-limit rules, so /v2 shares the /api/v1 counter.
   api_v2_path_match   = "lower(http.request.uri.path) eq \"/v2\" or starts_with(lower(http.request.uri.path), \"/v2/\")"
-  mcp_path_match      = "lower(http.request.uri.path) eq \"/v2/mcp\" or starts_with(lower(http.request.uri.path), \"/v2/mcp/\")"
   legacy_search_match = "lower(http.request.uri.path) eq \"/api/legacy-search\" or starts_with(lower(http.request.uri.path), \"/api/legacy-search/\")"
 
   # Each Studio turn runs the model harness, so these have a lower limit.
@@ -33,7 +32,7 @@ locals {
   api_path_match = join(" or ", concat(
     [for prefix in local.api_path_prefixes : "starts_with(lower(http.request.uri.path), \"${prefix}\")"],
     [local.legacy_search_match],
-    var.edge_v2_rate_limit_enabled ? ["((${local.api_v2_path_match}) and not (${local.mcp_path_match}))"] : [],
+    var.edge_v2_rate_limit_enabled ? [local.api_v2_path_match] : [],
   ))
   studio_path_match = join(" or ", [for prefix in local.studio_path_prefixes : "starts_with(lower(http.request.uri.path), \"${prefix}\")"])
 
