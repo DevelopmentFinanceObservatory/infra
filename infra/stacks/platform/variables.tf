@@ -14,7 +14,7 @@ variable "namespace" {
 }
 
 variable "max_connections" {
-  description = "Postgres max_connections, pinned so a tier change never moves it. The default, 200, is below the worst case of 215 (see main.tf), so dev and prod each set 300 in their env.auto.tfvars. Cloud SQL's own default is 400 at 7.5 GB. Changing it restarts the instance."
+  description = "Postgres max_connections, pinned so a tier change never moves it. The default, 200, is below the worst case of 215 (see main.tf), so dev sets 300 and prod 400 in their env.auto.tfvars. Cloud SQL's own default is 400 at 7.5 GB. Changing it restarts the instance."
   type        = number
   default     = 200
 }
