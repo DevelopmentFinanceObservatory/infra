@@ -116,7 +116,7 @@ variable "edge_cache_logpush_check" {
 }
 
 variable "edge_v2_rate_limit_enabled" {
-  description = "Count /v2 requests, except /v2/mcp, against the data API per-IP limit. Off leaves the limit's expression as it is for /api/v1."
+  description = "Count /v2 requests against the data API per-IP limit. Off leaves the limit's expression as it is for /api/v1."
   type        = bool
   default     = false
 }
