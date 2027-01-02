@@ -75,27 +75,28 @@ parser_service = {
   model = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 }
 
-# Every v2 setting this stack renders for the API, all off.
+# The v2 settings of v2-on.tfvars. docs/switch-to-v2.md gives the order in which
+# the last of them come on.
 v2_settings = {
-  DFO_V2_MOUNT_SERVICE      = "false"
-  DFO_V2_MOUNT_DATASETS     = "false"
-  DFO_V2_MOUNT_JOBS         = "false"
-  DFO_V2_MOUNT_SEARCH       = "false"
-  DFO_V2_MOUNT_GRAPH        = "false"
-  DFO_V2_MOUNT_COMPONENTS   = "false"
-  DFO_V2_COMPONENT_WRITES   = "false"
+  DFO_V2_MOUNT_SERVICE      = "true"
+  DFO_V2_MOUNT_DATASETS     = "true"
+  DFO_V2_MOUNT_JOBS         = "true"
+  DFO_V2_MOUNT_SEARCH       = "true"
+  DFO_V2_MOUNT_GRAPH        = "true"
+  DFO_V2_MOUNT_COMPONENTS   = "true"
+  DFO_V2_COMPONENT_WRITES   = "true"
   DFO_V2_IDENTITY           = "false"
-  DFO_V2_KEEPING            = "false"
+  DFO_V2_KEEPING            = "true"
   DFO_V2_DEFINITION_ROWS    = "false"
   DFO_V2_ANSWER_MEMO        = "false"
   DFO_V2_LIVE_SLOT_PASS     = "false"
-  DFO_V2_ANSWER_SHARES      = "false"
+  DFO_V2_ANSWER_SHARES      = "true"
   DFO_V2_DAILY_LIMIT_SCALE  = "1"
   DFO_EMIT_V2_PATHS         = "false"
-  DFO_TAKEDOWN_COMPONENTS   = "false"
-  DFO_SEARCH_CACHE_LAYERS   = "all"
-  DFO_ADMISSION             = "modules"
-  DATASETS_PRINCIPAL_SOURCE = "secret"
+  DFO_TAKEDOWN_COMPONENTS   = "true"
+  DFO_SEARCH_CACHE_LAYERS   = "reduced"
+  DFO_ADMISSION             = "classes"
+  DATASETS_PRINCIPAL_SOURCE = "account"
 }
 
 # Cloud Run calls GET /internal/refresh on every API instance each minute, so
@@ -106,3 +107,20 @@ apis_refresh_probe = true
 # The audience callers mint their Google ID token for. The API logs what each
 # service account would be allowed while DATASETS_PRINCIPAL_SOURCE is "secret".
 datasets_service_token_audience = "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app"
+
+datasets_recover_schedule_enabled              = true
+datasets_reconcile_slot_holds_schedule_enabled = true
+
+# The website's origin (../website website_url). The API refuses a /v2 POST from
+# an Origin this list lacks.
+dfo_cors_origins = "https://dfo-dev-website-staging-zms5lj4zhq-nn.a.run.app"
+
+# The published version of dfo-dev-token-verify-keys, the public ES256 JWKS.
+token_verify_keys_version = "1"
+
+# The API image that a takedown runs.
+datasets_takedown_image = "northamerica-northeast1-docker.pkg.dev/dev-fin-observatory/STAND-IN/apis@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+
+# Lets the maintenance Job read the files that the assistant's conversations
+# cite, while version 1's data is brought across.
+datasets_backfill_reads_ai_frames = true
