@@ -58,6 +58,18 @@ search_catalogue_gemini_api_key_secret_id = "dfo-dev-search-catalogue-gemini-api
 # identities keep access until the rollback window passes.
 gemini_api_key_retained_secret_ids = ["dfo-dev-gemini-api-key"]
 
+# The servers that production runs, so that dev tests at its size. A server uses
+# about one processor, so a busy one answers slowly, and eight requests each
+# makes Cloud Run spread them. Leaving the concurrency out later keeps the 8.
+apis_cpu                     = "1"
+apis_memory                  = "4Gi"
+apis_min_instances           = 2
+apis_max_instances           = 10
+apis_max_request_concurrency = 8
+
+# 1,000 MiB. Two renders at once under the default of 1,440 MiB can pass 4 GiB.
+datasets_materialise_budget_bytes = 1048576000
+
 # The publish and recipe routes refuse a version 1 recipe that the rewrite
 # cannot bring to version 2, and the analysis route refuses with
 # recipe_not_migrated a derived root whose recipe is not stored in format 2.
