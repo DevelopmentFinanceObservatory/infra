@@ -21,7 +21,7 @@ A service behind a load balancer's serverless NEG still needs `allow_unauthentic
 
 ## Service-level instance cap
 
-`max_instances` bounds each revision on its own, so during a rollout the old and new revisions together can reach twice that count. `service_max_instances` is one ceiling across every revision that receives traffic. `apis` sets it to `apis_max_instances` (5 by default, and 3 in dev), `website` to `5` and `ai` to `2`, the totals the platform stack's `max_connections` budget counts (`infra/stacks/platform/main.tf`).
+`max_instances` bounds each revision on its own, so during a rollout the old and new revisions together can reach twice that count. `service_max_instances` is one ceiling across every revision that receives traffic. `apis` sets it to `apis_max_instances` (5 by default, 3 in dev and 10 in prod), `website` to `5` and `ai` to `2`, the totals the platform stack's `max_connections` budget counts (`infra/stacks/platform/main.tf`).
 
 ## Ordering a revision on out-of-module resources
 

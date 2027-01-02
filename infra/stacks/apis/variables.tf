@@ -475,7 +475,7 @@ variable "apis_cpu_always_allocated" {
 }
 
 variable "apis_max_request_concurrency" {
-  description = "Most requests one API instance serves at once. Null leaves the service's live value in place, since the provider keeps a value it is not given. Production's API runs at 160, a value no file in this repository sets."
+  description = "Most requests one API instance serves at once. Null leaves the service's live value in place, since the provider keeps a value it is not given."
   type        = number
   default     = null
 }
